@@ -241,6 +241,9 @@ public class TestObject extends TestCommon {
 		code_v2_("class A { public static Function< => integer> f = function () => integer { return 1 } } return A.f()").equals("1");
 		code_v2_("class A { public static Function< => integer> f = function () => integer { return 1 } } function g() => integer { return A.f() } return g()").equals("1");
 		code_v3_("class A { public static Function< => Array<integer>> | Function<integer => Array<integer>?> f = function (integer a) => Array<integer> { return new Array() as Array<integer> } } function g() => Array<integer>? { return A.f(1) } return g()").equals("[]");
+		// Champ fonction typé : son appel rend le type de retour déclaré (argument d'une méthode typée), hérité ou non
+		code_v4_("class V { x = 2 } class K {} class D { public void set(K key, V? value) {} } class L extends D { public Function<K => V?> cb = function(K _) => V? { return new V() }; m(K key) { this.set(key, this.cb(key)) return 1 } } return new L().m(new K())").equals("1");
+		code_v4_("class V { x = 2 } class D { public Function< => V> cb = function() => V { return new V() } } class L extends D { m() { return this.cb().x } } return new L().m()").equals("2");
 		code_v3_("class A { public static Function< => Array<Array<integer | boolean>>> | Function<integer? => Array<Array<integer | boolean>>?> f = function (integer? a) => Array<Array<integer | boolean>>? { return new Array() as Array<Array<integer | boolean>>? } }	function g() => Array<Array<integer|boolean>>? { return A.f(1) } return g()").equals("[]");
 
 		section("Fields");

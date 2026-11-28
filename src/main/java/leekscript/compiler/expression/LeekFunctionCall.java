@@ -274,6 +274,14 @@ public class LeekFunctionCall extends Expression {
 			if (callSite == LeekFunctions.CallSite.LINE) return JExpr.of((long) location.getStartLine());
 			return JExpr.of(JTypes.javaStringValue(LeekFileContent.javaString(SystemClass.sourcePath(location.getFile().getPath()))));
 		}
+		var call = bytecodeCall(mainblock, writer);
+		// La ligne Java de l'appel prend sa ligne LeekScript, comme JavaWriter.addPosition (celle de
+		// l'instruction, posée ensuite, l'emporte sauf sur une ligne sans repère, cf BytecodeWriter.noLine)
+		writer.position(openParenthesis.getLocation());
+		return call;
+	}
+
+	private JExpr bytecodeCall(MainLeekBlock mainblock, BytecodeWriter writer) {
 		// v5 : `new Ns.Class(args)` et `Ns.func(args)`, dans la classe du module aliasé
 		if (namespaceConstructorClass != null) {
 			var arguments = bytecodeArguments(mainblock, writer, false, false);

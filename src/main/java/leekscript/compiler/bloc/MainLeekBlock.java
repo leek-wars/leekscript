@@ -1142,7 +1142,7 @@ public class MainLeekBlock extends AbstractLeekBlock {
 			for (var clazz : classes) specs.add(clazz.bytecodeSpec(this, bytecodeClassName(clazz.getModule())));
 			var moduleNames = new ArrayList<String>();
 			for (var module : modules) moduleNames.add(bytecodeClassName(module));
-			writer.setStubs(leekscript.compiler.bytecode.ClassStubs.build(className, writer.aiContext.members, moduleNames, specs, writer::runtimeType));
+			writer.setStubs(leekscript.compiler.bytecode.ClassStubs.build(className, writer.aiContext.members, moduleNames, specs, writer::runtimeType), specs);
 		}
 		if (!modules.isEmpty()) {
 			for (var module : modules) {

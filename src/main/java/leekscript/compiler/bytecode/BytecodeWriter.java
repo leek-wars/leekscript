@@ -56,7 +56,11 @@ public class BytecodeWriter {
 	}
 
 	/** Champ public `name` d'un objet quelconque (`o.f`), déclaré dans `owner`. */
-	public record MemberVar(JExpr receiver, Class<?> owner, String name, Class<?> type) implements Slot {}
+	public record MemberVar(JExpr receiver, Class<?> owner, String name, Class<?> type, GType generic) implements Slot {
+		public MemberVar(JExpr receiver, Class<?> owner, String name, Class<?> type) {
+			this(receiver, owner, name, type, null);
+		}
+	}
 
 	/** Champ statique d'une classe générée, en lecture seule (`$contentN` d'une classe racine, écrit par son <clinit>). */
 	public record StaticVar(ClassDesc owner, String name, Class<?> type) implements Slot {}
@@ -108,6 +112,8 @@ public class BytecodeWriter {
 		MethodTypeDesc type;
 		/** Repère posé sans ligne LeekScript, que la prochaine instruction reprend (cf pendingLine). */
 		int pendingLine = 0;
+		/** Repère sans ligne LeekScript en cours (cf noLine) : un appel de fonction lui donne la sienne. */
+		int unmappedLine = 0;
 	}
 
 	public final Options options;
@@ -468,7 +474,26 @@ public class BytecodeWriter {
 
 	/** Repère de ligne sans ligne LeekScript : le code qui suit n'est rattaché à aucune (cadre ignoré). */
 	public void noLine() {
-		cb.lineNumber(nextLine++);
+		method.unmappedLine = nextLine++;
+		cb.lineNumber(method.unmappedLine);
+	}
+
+	/**
+	 * La position d'un appel de fonction (JavaWriter.addPosition) : sur une ligne sans repère, le
+	 * dernier appel écrit lui donne sa ligne LeekScript ; une instruction (line) l'emporte sinon.
+	 */
+	public void position(Location location) {
+		if (method.unmappedLine == 0 || location == null || location.getFile() == null) return;
+		lines.put(method.unmappedLine, new LineMapping(location.getStartLine(), fileIndex(location.getFile())));
+	}
+
+	private int fileIndex(AIFile file) {
+		int index = files.indexOf(file);
+		if (index < 0) {
+			index = files.size();
+			files.add(file);
+		}
+		return index;
 	}
 
 	/** Début d'une méthode : `firstSlot` = premier emplacement libre après this et les paramètres. */
@@ -479,6 +504,7 @@ public class BytecodeWriter {
 		method.nextSlot = firstSlot;
 		method.scopes.clear();
 		method.loops.clear();
+		method.unmappedLine = 0;
 	}
 
 	public CodeBuilder code() {
@@ -731,7 +757,7 @@ public class BytecodeWriter {
 			if (reflected != null) {
 				// Un membre protégé d'une autre classe englobante : javac passerait par une méthode d'accès
 				if (c != context && Modifier.isProtected(reflected.getModifiers())) throw new Unsupported("champ protégé englobant " + name);
-				return new MemberVar(instance(c), reflected.getDeclaringClass(), name, reflected.getType());
+				return new MemberVar(instance(c), reflected.getDeclaringClass(), name, reflected.getType(), memberGeneric(reflected));
 			}
 		}
 		throw new Unsupported("champ inconnu " + name);
@@ -753,7 +779,7 @@ public class BytecodeWriter {
 		try {
 			var f = owner.getField(name);
 			if (Modifier.isStatic(f.getModifiers())) throw new Unsupported("champ statique " + name);
-			return new MemberVar(receiver, owner, name, f.getType());
+			return new MemberVar(receiver, owner, name, f.getType(), memberGeneric(f));
 		} catch (NoSuchFieldException e) {
 			throw new Unsupported("champ " + owner.getSimpleName() + "." + name);
 		}
@@ -799,13 +825,8 @@ public class BytecodeWriter {
 		boolean pending = method.pendingLine != 0;
 		int line = pending ? method.pendingLine : nextLine++;
 		method.pendingLine = 0;
-		var file = location.getFile();
-		int index = files.indexOf(file);
-		if (index < 0) {
-			index = files.size();
-			files.add(file);
-		}
-		lines.put(line, new LineMapping(location.getStartLine(), index));
+		method.unmappedLine = 0;
+		lines.put(line, new LineMapping(location.getStartLine(), fileIndex(location.getFile())));
 		if (!pending) cb.lineNumber(line);
 	}
 
@@ -815,6 +836,7 @@ public class BytecodeWriter {
 	 * se ferme avant (cf endLine).
 	 */
 	public void pendingLine() {
+		method.unmappedLine = 0;
 		method.pendingLine = nextLine++;
 		cb.lineNumber(method.pendingLine);
 	}
@@ -1886,9 +1908,28 @@ public class BytecodeWriter {
 
 	// Talons des classes générées (`u_X` → AI_N$u_X), pour typer comme javac
 	private java.util.Map<String, Class<?>> stubs = java.util.Map.of();
+	// Le type générique des champs des classes utilisateur (`FunctionLeekValue<u_V> cb`), que les
+	// talons n'ont pas : javac le lit dans le source, et run() d'un tel champ rend alors un u_V
+	private final java.util.Map<String, GType> memberGenerics = new java.util.HashMap<>();
 
-	public void setStubs(java.util.Map<String, Class<?>> stubs) {
+	public void setStubs(java.util.Map<String, Class<?>> stubs, List<ClassStubs.ClassSpec> specs) {
 		entry.stubs = stubs;
+		for (var spec : specs) {
+			var stub = stubs.get(spec.typeName());
+			for (var field : spec.fields()) {
+				if (!field.javaType().contains("<")) continue;
+				try {
+					var generic = genericNamed(field.javaType());
+					if (generic != null) entry.memberGenerics.put(stub.getName() + "." + field.name(), generic);
+				} catch (Unsupported e) {
+					// (un nom que la racine en cours ne connaît pas : le champ reste effacé)
+				}
+			}
+		}
+	}
+
+	private GType memberGeneric(java.lang.reflect.Field f) {
+		return ClassStubs.isStub(f.getDeclaringClass()) ? entry.memberGenerics.get(f.getDeclaringClass().getName() + "." + f.getName()) : null;
 	}
 
 	/**
