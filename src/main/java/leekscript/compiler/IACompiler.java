@@ -15,7 +15,6 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
 import tools.jackson.databind.JsonNode;
@@ -66,12 +65,16 @@ public class IACompiler {
 	 * servent à chaque compilation qui le lit. Deux lectures du code d'un même propriétaire ne se
 	 * font donc pas en même temps : seule la lecture, javac compile hors du verrou. Le délai d'une
 	 * analyse (TIMEOUT_MS) part du verrou obtenu, l'attente n'y compte pas. Un fichier sans dossier
-	 * (extrait de code) n'importe rien : rien à attendre.
+	 * (extrait de code) n'importe rien : rien à attendre. Les propriétaires se partagent un nombre
+	 * fixe de verrous : deux qui tombent sur le même ne s'attendent que si leurs lectures se croisent.
 	 */
-	private static final ConcurrentHashMap<Integer, Object> ownerLocks = new ConcurrentHashMap<>();
+	private static final Object[] ownerLocks = new Object[256];
+	static {
+		for (int i = 0; i < ownerLocks.length; i++) ownerLocks[i] = new Object();
+	}
 
 	private static Object ownerLock(AIFile ai) {
-		return ai.getFolder() == null ? new Object() : ownerLocks.computeIfAbsent(ai.getOwner(), owner -> new Object());
+		return ai.getFolder() == null ? new Object() : ownerLocks[ai.getOwner() & (ownerLocks.length - 1)];
 	}
 
 	public IACompiler() {}

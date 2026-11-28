@@ -70,6 +70,17 @@ public class PragmaParser {
 	}
 
 	/**
+	 * Version dans laquelle lire le fichier hors de sa compilation, sans effet de bord : celle qu'il
+	 * déclare, sinon la sienne si son propriétaire y a accès, sinon la version par défaut (comme
+	 * {@link #apply}).
+	 */
+	public static int readVersion(AIFile file) {
+		Integer declared = declaredVersion(file);
+		if (declared != null) return declared;
+		return LeekScript.canUseVersion(file.getVersion(), file.getOwner()) ? file.getVersion() : LeekScript.LATEST_VERSION;
+	}
+
+	/**
 	 * Le fichier se déclare-t-il <code>// @strict</code> ? Même règle qu'{@link #apply} partant d'un
 	 * fichier remis aux valeurs par défaut (comme le fait l'analyse), sans effet de bord.
 	 */

@@ -274,8 +274,7 @@ public class Package {
 	private static LexicalParserTokenStream tokens(AIFile file) {
 		if (file.hasBeenParsed()) return file.getTokenStream();
 		try {
-			var declared = PragmaParser.declaredVersion(file);
-			return new LexicalParser(file, declared != null ? declared : file.getVersion()).parse(error -> {});
+			return new LexicalParser(file, PragmaParser.readVersion(file)).parse(error -> {});
 		} catch (Exception e) {
 			return null;
 		}

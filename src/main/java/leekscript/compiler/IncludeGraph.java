@@ -252,11 +252,9 @@ public class IncludeGraph {
 		var tokens = file.getTokenStream();
 		if (tokens == null) {
 			try {
-				// Dans la version que le fichier déclare, comme sa propre compilation le lirait (un includer
-				// d'une autre version le lirait autrement) ; gardés pour elle, sans rien changer d'autre
-				var declared = PragmaParser.declaredVersion(file);
-				int version = declared != null ? declared : LeekScript.canUseVersion(file.getVersion(), file.getOwner()) ? file.getVersion() : LeekScript.LATEST_VERSION;
-				tokens = file.setTokenStreamIfAbsent(new LexicalParser(file, version).parse(err -> {}));
+				// Dans la version du fichier, comme sa propre compilation le lirait (un includer d'une autre
+				// version le lirait autrement) ; gardés pour elle, sans rien changer d'autre
+				tokens = file.setTokenStreamIfAbsent(new LexicalParser(file, PragmaParser.readVersion(file)).parse(err -> {}));
 			} catch (Exception e) {
 				return result;
 			}

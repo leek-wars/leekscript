@@ -8,12 +8,12 @@ import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
-import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -99,25 +99,19 @@ public class TestConcurrentModuleCompile {
 		new IACompiler().compile(file, file.getJavaClass(), new Options(LeekScript.MAX_VERSION, false, false, true, null, true));
 	}
 
-	/** Les programmes compilés ensemble, ROUNDS fois, partis au même instant ; `during` tourne à côté. Rend les échecs. */
+	/**
+	 * Les programmes compilés ensemble, ROUNDS fois, partis au même instant ; `during` (null : rien)
+	 * tourne en boucle à côté, et son exception fait échouer le test. Rend les échecs.
+	 */
 	private List<String> compileTogether(Runnable during) throws Exception {
-		var failures = new ConcurrentLinkedQueue<String>();
+		var failures = new ArrayList<String>();
 		var stop = new AtomicBoolean();
-		// Une exception du fil d'à côté fait échouer le test : sinon il passerait sans l'avoir fait tourner
-		var sideError = new AtomicReference<Throwable>();
-		var side = new Thread(() -> {
-			try {
-				while (!stop.get()) during.run();
-			} catch (Throwable e) {
-				sideError.set(e);
-			}
-		});
-		side.start();
+		var side = during == null ? CompletableFuture.<Void>completedFuture(null) : CompletableFuture.runAsync(() -> { while (!stop.get()) during.run(); });
 		var pool = Executors.newFixedThreadPool(PROGRAMS);
 		try {
 			for (int round = 0; round < ROUNDS; round++) {
 				var barrier = new CyclicBarrier(PROGRAMS);
-				var tasks = new ArrayList<Callable<Void>>();
+				var tasks = new ArrayList<Callable<String>>();
 				for (int p = 0; p < PROGRAMS; p++) {
 					final int program = p;
 					final String suffix = "_" + round;
@@ -125,22 +119,23 @@ public class TestConcurrentModuleCompile {
 						barrier.await();
 						try {
 							compile(program, suffix);
+							return null;
 						} catch (Throwable e) {
-							failures.add("Main" + program + suffix + " : " + e);
+							return "Main" + program + suffix + " : " + e;
 						}
-						return null;
 					});
 				}
-				for (var future : pool.invokeAll(tasks)) future.get();
+				for (var future : pool.invokeAll(tasks)) {
+					if (future.get() != null) failures.add(future.get());
+				}
 			}
 		} finally {
 			stop.set(true);
-			side.join();
 			pool.shutdown();
 			pool.awaitTermination(1, TimeUnit.MINUTES);
 		}
-		if (sideError.get() != null) throw new AssertionError("fil d'à côté", sideError.get());
-		return new ArrayList<>(failures);
+		side.join();
+		return failures;
 	}
 
 	private static void assertNoFailure(List<String> failures) {
@@ -149,7 +144,7 @@ public class TestConcurrentModuleCompile {
 
 	@Test
 	public void programsImportingTheSamePackageCompileInParallel() throws Exception {
-		assertNoFailure(compileTogether(() -> {}));
+		assertNoFailure(compileTogether(null));
 	}
 
 	// Le graphe des includes relit les jetons d'un fichier modifié (signature du cache des IA
@@ -157,11 +152,11 @@ public class TestConcurrentModuleCompile {
 	@Test
 	public void includeGraphRefreshDuringCompilation() throws Exception {
 		var main = fs.getRoot(0).resolve("Main0");
-		long[] date = { System.currentTimeMillis() };
+		var date = new AtomicLong(System.currentTimeMillis());
 		assertNoFailure(compileTogether(() -> {
 			try {
-				date[0] += 1000;
-				for (int n = 0; n < MODULES; n++) Files.setLastModifiedTime(tmpRoot.resolve("meca/outil" + n + ".leek"), FileTime.fromMillis(date[0]));
+				var time = FileTime.fromMillis(date.addAndGet(1000));
+				for (int n = 0; n < MODULES; n++) Files.setLastModifiedTime(tmpRoot.resolve("meca/outil" + n + ".leek"), time);
 				fs.getIncluders(List.of(main));
 			} catch (Exception e) {
 				throw new RuntimeException(e);
