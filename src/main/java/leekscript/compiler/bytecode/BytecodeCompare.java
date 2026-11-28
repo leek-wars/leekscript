@@ -116,8 +116,11 @@ public final class BytecodeCompare {
 			// Les méthodes appelées et les classes instanciées depuis du code vivant : une méthode privée que
 			// rien n'appelle, une classe anonyme que rien n'instancie, sont du code mort que javac écrit quand
 			// même (enveloppe générique, fonctions anonymes d'une branche `if (false)`, imbriquées comprises)
+			// Une classe nommée est toujours vivante : ses appels comptent d'emblée ; ceux d'une anonyme, si
+			// du code vivant l'instancie
+			var called = new HashSet<String>();
 			var news = new HashMap<String, Set<String>>();
-			var calls = new HashMap<String, Set<String>>();
+			var anonymousCalls = new HashMap<String, Set<String>>();
 			for (var e : models.entrySet()) {
 				var model = e.getValue();
 				model.superclass().ifPresent(c -> supers.put(e.getKey(), c.asInternalName().replace('/', '.')));
@@ -125,13 +128,19 @@ public final class BytecodeCompare {
 				for (var m : model.methods()) members.add(m.methodName().stringValue() + m.methodType().stringValue());
 				for (var f : model.fields()) members.add(f.fieldName().stringValue());
 				declared.put(e.getKey(), members);
-				var created = news.computeIfAbsent(e.getKey(), k -> new HashSet<>());
-				var invoked = calls.computeIfAbsent(e.getKey(), k -> new HashSet<>());
+				var created = new HashSet<String>();
+				news.put(e.getKey(), created);
+				Set<String> invoked = called;
+				if (isAnonymous(e.getKey())) anonymousCalls.put(e.getKey(), invoked = new HashSet<>());
 				for (var m : model.methods()) {
+					var target = invoked;
 					m.code().ifPresent(code -> {
 						for (var element : code) {
-							if (element instanceof NewObjectInstruction n) created.add(n.className().asInternalName().replace('/', '.'));
-							if (element instanceof InvokeInstruction i) invoked.add(callKey(i));
+							if (element instanceof NewObjectInstruction n) {
+								var c = n.className().asInternalName();
+								if (isAnonymous(c) && models.containsKey(c = c.replace('/', '.'))) created.add(c);
+							}
+							if (element instanceof InvokeInstruction i) target.add(callKey(i));
 						}
 					});
 				}
@@ -142,10 +151,10 @@ public final class BytecodeCompare {
 			while (!pending.isEmpty()) {
 				var name = pending.poll();
 				if (!live.add(name)) continue;
-				for (var created : news.get(name)) if (models.containsKey(created)) pending.add(created);
+				pending.addAll(news.get(name));
+				var calls = anonymousCalls.get(name);
+				if (calls != null) called.addAll(calls);
 			}
-			var called = new HashSet<String>();
-			for (var name : live) called.addAll(calls.get(name));
 			// Ce que fait chaque méthode d'accès, compté là où elle est appelée
 			var accessors = new HashMap<String, java.util.List<String>>();
 			for (var e : models.entrySet()) {
@@ -163,8 +172,8 @@ public final class BytecodeCompare {
 			}
 			for (var e : models.entrySet()) {
 				var name = e.getKey();
-				boolean anonymous = isAnonymous(name);
 				if (!live.contains(name)) continue;
+				boolean anonymous = isAnonymous(name);
 				for (var m : e.getValue().methods()) {
 					var methodName = m.methodName().stringValue();
 					// La table des fichiers : chaque compilateur la remplit dans son ordre, cohérent avec ses lignes

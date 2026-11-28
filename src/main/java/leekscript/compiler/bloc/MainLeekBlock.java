@@ -1327,6 +1327,7 @@ public class MainLeekBlock extends AbstractLeekBlock {
 	// v5 : les valeurs fonction (`ufunction_<nom>`) que le Java déclare dans chaque classe, par
 	// module (null : la classe de l'IA). Le backend bytecode déclare les mêmes, dans le même ordre :
 	// la classe d'un package, en cache sous l'empreinte de son Java, ne doit dépendre que de lui.
+	// Rempli par l'écriture du Java (closeClass) : le backend bytecode suppose le Java écrit avant lui.
 	private final HashMap<Module, List<FunctionBlock>> mJavaFunctionValues = new HashMap<>();
 
 	private void closeClass(JavaWriter writer) {
