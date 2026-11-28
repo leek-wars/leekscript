@@ -1363,8 +1363,18 @@ public class LeekExpression extends Expression {
 			return writer.compileConvert(mainblock, 0, mExpression2, type);
 		case Operators.AS:
 			if (asConverts()) return writer.compileConvert(mainblock, AI.CAST_INDEX, mExpression1, type);
-			if (mExpression2 instanceof LeekType lt) return new JExpr.Cast(writer.typeNamed(lt.getType().getJavaPrimitiveName(mainblock.getVersion())), writer.expr(mainblock, mExpression1));
+			if (mExpression2 instanceof LeekType lt) return writer.castTo(lt.getType(), writer.expr(mainblock, mExpression1));
 			throw new Unsupported("as");
+		case Operators.ELVIS: {
+			// writeElvis : `((Object) a) instanceof Object __elvis && bool(__elvis) ? __elvis : ops((Object) (b), n)`
+			// (la locale après l'opérande gauche, dont les locales à lui passent avant, comme pour javac)
+			var left = new JExpr.Cast(Object.class, writer.compileLoad(mainblock, mExpression1));
+			var elvis = writer.declare(new Object(), Object.class, "__elvis");
+			var test = new JExpr.Binary("&&", new JExpr.BindNonNull(left, elvis), JExpr.call("bool", new JExpr.Read(elvis)));
+			JExpr otherwise = new JExpr.Cast(Object.class, writer.expr(mainblock, mExpression2));
+			if (writer.isOperationsEnabled() && mExpression2.getOperations() > 0) otherwise = JExpr.call("ops", otherwise, JExpr.of(mExpression2.getOperations()));
+			return new JExpr.Cond(test, new JExpr.Read(elvis), otherwise);
+		}
 		case Operators.COALESCE: {
 			// a ?? b == (a != null) ? a : b, `a` lié une seule fois s'il a un effet de bord (#5300)
 			if (!mExpression1.getType().canBeNull()) return writer.expr(mainblock, mExpression1);

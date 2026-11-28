@@ -5,6 +5,7 @@ import java.lang.classfile.Label;
 import java.lang.classfile.Opcode;
 import java.lang.classfile.TypeKind;
 import java.lang.classfile.instruction.OperatorInstruction;
+import java.lang.classfile.instruction.SwitchCase;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
@@ -114,6 +115,13 @@ public class BytecodeWriter {
 		int pendingLine = 0;
 		/** Repère sans ligne LeekScript en cours (cf noLine) : un appel de fonction lui donne la sienne. */
 		int unmappedLine = 0;
+		/** Les étiquettes visées par un goto (cf jumpedTo), créé au premier. */
+		java.util.Set<Label> jumped;
+
+		void jumped(Label label) {
+			if (jumped == null) jumped = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+			jumped.add(label);
+		}
 	}
 
 	public final Options options;
@@ -281,12 +289,25 @@ public class BytecodeWriter {
 		return switch (e) {
 			case JExpr.Read r -> r.var().generic();
 			case JExpr.Assign a -> a.var().generic();
+			case JExpr.Cast c -> c.generic();
 			case JExpr.Call c -> {
 				var g = genericOf(c.receiver());
 				yield g != null && g.arg() != null && returnsClassTypeVariable(resolve(c)) ? g.arg() : null;
 			}
 			default -> null;
 		};
+	}
+
+	/** `(T) e` vers le type Java d'un type LeekScript, générique compris (`(FunctionLeekValue<String>) e`). */
+	public JExpr castTo(Type type, JExpr e) {
+		var name = type.getJavaPrimitiveName(version);
+		GType generic;
+		try {
+			generic = genericNamed(name);
+		} catch (Unsupported u) {
+			generic = null; // argument de type que le backend ne connaît pas : le cast effacé, comme avant
+		}
+		return new JExpr.Cast(typeNamed(name), e, generic);
 	}
 
 	private static boolean returnsClassTypeVariable(Resolver.Resolved r) {
@@ -531,7 +552,83 @@ public class BytecodeWriter {
 
 	public void goto_(Label label) {
 		cb.goto_(label);
+		method.jumped(label);
 		method.alive = false;
+	}
+
+	/** Un goto vers `label` a-t-il été émis dans la méthode ? (un `break` vers la fin d'un switch) */
+	public boolean jumpedTo(Label label) {
+		return method.jumped != null && method.jumped.contains(label);
+	}
+
+	/**
+	 * `switch` Java sur l'int en haut de pile, comme javac (Gen.handleSwitch) : tableswitch si son
+	 * coût estimé ne dépasse pas celui d'un lookupswitch, lookupswitch sinon (et sans aucun cas).
+	 */
+	public void intSwitch(List<SwitchCase> cases, Label defaultTarget) {
+		int lo = Integer.MAX_VALUE, hi = Integer.MIN_VALUE;
+		for (var c : cases) {
+			lo = Math.min(lo, c.caseValue());
+			hi = Math.max(hi, c.caseValue());
+		}
+		long n = cases.size();
+		long tableCost = 4 + ((long) hi - lo + 1) + 3 * 3;
+		long lookupCost = 3 + 2 * n + 3 * n;
+		if (n > 0 && tableCost <= lookupCost) {
+			cb.tableswitch(lo, hi, defaultTarget, cases);
+		} else {
+			var sorted = new ArrayList<>(cases);
+			sorted.sort(java.util.Comparator.comparingInt(SwitchCase::caseValue));
+			cb.lookupswitch(defaultTarget, sorted);
+		}
+		method.alive = false;
+	}
+
+	/** Un cas Java d'un switch sur chaîne (`case "a":`, `label` null pour `default:`, qui compte dans les positions) et son entrée. */
+	public record StringCase(String label, Label target) {}
+
+	/**
+	 * `switch (selector)` sur une chaîne non nulle, désucré comme javac (Lower.visitStringSwitch) :
+	 * `final String s$ = selector; int tmp$ = -1;`, un switch sur `s$.hashCode()` dont chaque groupe
+	 * teste ses chaînes par `equals` (la dernière d'abord) et range la position du cas dans `tmp$`,
+	 * puis un switch sur `tmp$`. `defaultTarget` : la cible sans `default:`.
+	 */
+	public void stringSwitch(JExpr selector, List<StringCase> cases, Label defaultTarget) {
+		var s = declare(new Object(), String.class, "s$");
+		emitStatement(new JExpr.Assign(s, selector));
+		var tmp = declare(new Object(), int.class, "tmp$");
+		emitStatement(new JExpr.Assign(tmp, JExpr.of(-1)));
+		var buckets = new java.util.LinkedHashMap<Integer, List<Integer>>();
+		for (int i = 0; i < cases.size(); i++) {
+			if (cases.get(i).label() != null) buckets.computeIfAbsent(cases.get(i).label().hashCode(), k -> new ArrayList<>()).add(i);
+		}
+		emitValue(new JExpr.Call(new JExpr.Read(s), "hashCode", List.of()));
+		var mapped = newLabel();
+		var hashes = new ArrayList<SwitchCase>();
+		for (var hash : buckets.keySet()) hashes.add(SwitchCase.of(hash, newLabel()));
+		intSwitch(hashes, mapped);
+		int b = 0;
+		for (var positions : buckets.values()) {
+			bind(hashes.get(b++).target());
+			for (int k = positions.size() - 1; k >= 0; k--) {
+				int position = positions.get(k);
+				var next = k == 0 ? mapped : newLabel();
+				jump(new JExpr.Call(new JExpr.Read(s), "equals", List.of(JExpr.of(cases.get(position).label()))), false, next);
+				emitStatement(new JExpr.Assign(tmp, JExpr.of(position)));
+				// javac retire le goto vers l'instruction qui le suit (Code.resolve)
+				if (k > 0 || b < hashes.size()) goto_(mapped);
+				if (k > 0) bind(next);
+			}
+		}
+		bind(mapped);
+		emitValue(new JExpr.Read(tmp));
+		var positions = new ArrayList<SwitchCase>();
+		Label otherwise = defaultTarget;
+		for (int i = 0; i < cases.size(); i++) {
+			if (cases.get(i).label() == null) otherwise = cases.get(i).target();
+			else positions.add(SwitchCase.of(i, cases.get(i).target()));
+		}
+		intSwitch(positions, otherwise);
 	}
 
 	/** `ops(n);` de JavaWriter.addCounter. */
@@ -582,7 +679,10 @@ public class BytecodeWriter {
 			key += "_strict";
 			strictGenericFunctions.add(key);
 		}
-		genericFunctions.put(key, versions);
+		// Deux jeux de versions sous la même clé (`intervalMin` : intervalle réel ou entier, même
+		// signature) : JavaWriter garde le dernier écrit, dans son ordre à lui, que le backend ne suit pas
+		var previous = genericFunctions.put(key, versions);
+		if (previous != null && !previous.equals(versions)) throw new Unsupported("enveloppes génériques en conflit");
 		return key;
 	}
 
@@ -677,6 +777,18 @@ public class BytecodeWriter {
 			lazyFields.add(field);
 			lazyInitializers.add(value);
 		}
+		return field;
+	}
+
+	/** Déclare d'avance les fonctions système en valeur du Java de cette classe racine (`<Classe>_<nom>`, cf GenericFunctions.functionValue). */
+	public void predeclareSystemFunctionValues(java.util.Collection<leekscript.runner.LeekFunctions> functions) {
+		for (var function : functions) functionValue(GenericFunctions.valueField(function), () -> GenericFunctions.functionValue(this, function));
+	}
+
+	/** Le champ d'une fonction système en valeur, déclaré d'avance depuis le Java. */
+	public FieldVar systemFunctionValue(leekscript.runner.LeekFunctions function) {
+		var field = functionValues.get(GenericFunctions.valueField(function));
+		if (field == null) throw new Unsupported("fonction système en valeur hors du Java");
 		return field;
 	}
 
@@ -808,9 +920,15 @@ public class BytecodeWriter {
 		method.loops.remove(method.loops.size() - 1);
 	}
 
+	/** La boucle (ou le switch) qui englobe le code en cours, null hors de toute boucle. */
+	public Loop enclosingLoop() {
+		return method.loops.isEmpty() ? null : method.loops.get(method.loops.size() - 1);
+	}
+
 	public Loop currentLoop() {
-		if (method.loops.isEmpty()) throw new Unsupported("break hors boucle");
-		return method.loops.get(method.loops.size() - 1);
+		var loop = enclosingLoop();
+		if (loop == null) throw new Unsupported("break hors boucle");
+		return loop;
 	}
 
 	// ---- Lignes ----
@@ -1468,9 +1586,11 @@ public class BytecodeWriter {
 
 	private void convert(Class<?> stack, Class<?> stat, Class<?> target) {
 		if (stack == void.class) throw new Unsupported("valeur void utilisée");
-		// Résultat effacé d'une méthode générique : casté au type déduit, seulement si la cible l'exige
+		// Résultat effacé d'une méthode générique : casté seulement si la cible l'exige, vers la cible
+		// quand c'est un type référence (javac TransTypes.retype : `f(w.get())` caste vers le paramètre
+		// de f), vers le type déduit sinon (receveur, déballage)
 		if (!stat.isPrimitive() && stack != stat && !JTypes.isNull(stat) && !(target != null && !target.isPrimitive() && JTypes.subtypeRef(stack, target))) {
-			cb.checkcast(JTypes.desc(stat));
+			cb.checkcast(JTypes.desc(target != null && !target.isPrimitive() ? target : stat));
 		}
 		if (target == null || target == stat) return;
 		if (stat.isPrimitive() && target.isPrimitive()) {
@@ -1629,7 +1749,10 @@ public class BytecodeWriter {
 	public void jump(JExpr e, boolean when, Label target) {
 		if (typeOf(e) != boolean.class && typeOf(e) != Boolean.class) throw new Unsupported("condition de type " + typeOf(e));
 		if (constant(e) instanceof Boolean v) {
-			if (v == when) cb.goto_(target);
+			if (v == when) {
+				cb.goto_(target);
+				method.jumped(target);
+			}
 			return;
 		}
 		switch (e) {
@@ -2330,7 +2453,7 @@ public class BytecodeWriter {
 		if (type != Type.ANY) {
 			var v = expr(mainblock, value);
 			if (!type.isPrimitive()) v = new JExpr.Cast(Object.class, v);
-			return new JExpr.Cast(primitiveClass(type), v);
+			return castTo(type, v);
 		}
 		return expr(mainblock, value);
 	}

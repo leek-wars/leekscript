@@ -34,7 +34,8 @@ import java.util.regex.Pattern;
  * (javac y câble aussi les modules que seul du code mort lit) ; un membre hérité de
  * l'IA ou d'AIModule se lit quel que soit le type qui le qualifie ; les contrôles de nullité que javac
  * ajoute (`Objects.requireNonNull`) et le code mort qu'il écrit quand même (classe anonyme jamais
- * instanciée, méthode privée jamais appelée) ne comptent pas ; un cast compte une fois par type.
+ * instanciée, méthode privée jamais appelée) ne comptent pas ; un cast compte une fois par type. Une
+ * anonyme se lit par sa super-classe, son constructeur sans ses captures.
  */
 public final class BytecodeCompare {
 
@@ -106,6 +107,8 @@ public final class BytecodeCompare {
 		// déclare est hérité du runtime (l'IA, AIModule, NativeObjectLeekValue)
 		private final Map<String, Set<String>> declared = new HashMap<>();
 		private final Map<String, String> supers = new HashMap<>();
+		// Le nombre de paramètres du super-constructeur qu'appelle le constructeur de chaque anonyme
+		private final Map<String, Integer> superArity = new HashMap<>();
 		// Les noms et descripteurs déjà normalisés : peu de valeurs distinctes pour beaucoup d'instructions
 		private final Map<String, String> normalized = new HashMap<>();
 
@@ -128,6 +131,17 @@ public final class BytecodeCompare {
 				for (var m : model.methods()) members.add(m.methodName().stringValue() + m.methodType().stringValue());
 				for (var f : model.fields()) members.add(f.fieldName().stringValue());
 				declared.put(e.getKey(), members);
+				var superclass = model.superclass().orElse(null);
+				if (isAnonymous(e.getKey()) && superclass != null) {
+					for (var m : model.methods()) {
+						if (!m.methodName().equalsString("<init>") || m.code().isEmpty()) continue;
+						for (var element : m.code().get()) {
+							if (element instanceof InvokeInstruction i && i.opcode() == Opcode.INVOKESPECIAL && i.name().equalsString("<init>") && i.owner().equals(superclass)) {
+								superArity.put(e.getKey(), i.typeSymbol().parameterCount());
+							}
+						}
+					}
+				}
 				var created = new HashSet<String>();
 				news.put(e.getKey(), created);
 				Set<String> invoked = called;
@@ -210,10 +224,20 @@ public final class BytecodeCompare {
 			return normalized.computeIfAbsent(s, v -> ANONYMOUS.matcher(ACCESSOR.matcher(v).replaceAll("access\\$")).replaceAll("\\$anonyme"));
 		}
 
+		/** Une classe anonyme (nom pointé) par sa super-classe, les autres telles quelles. */
+		private String superOf(String dotted) {
+			return isAnonymous(dotted) && supers.containsKey(dotted) ? supers.get(dotted) : dotted;
+		}
+
+		/** Idem pour un nom interne (`AI_N$3`), converti seulement s'il est celui d'une anonyme. */
+		private String asSuper(String internalName) {
+			return isAnonymous(internalName) ? superOf(internalName.replace('/', '.')).replace('.', '/') : internalName;
+		}
+
 		/** Le type qui qualifie un membre : la classe générée qui le déclare, ou le runtime dont il est hérité. */
 		private String owner(String owner, String member) {
 			// Une classe anonyme se lit par sa super-classe (javac type `new S() { … }` par l'anonyme, le backend par S)
-			if (isAnonymous(owner) && supers.containsKey(owner)) owner = supers.get(owner);
+			owner = superOf(owner);
 			if (declared.containsKey(owner)) {
 				for (var c = owner; c != null && declared.containsKey(c); c = supers.get(c)) {
 					if (declared.get(c).contains(member)) return normalize(c);
@@ -231,7 +255,17 @@ public final class BytecodeCompare {
 					var name = i.name().stringValue();
 					var type = i.typeSymbol().descriptorString();
 					if (owner.equals("java/util/Objects") && name.equals("requireNonNull")) yield null;
-					yield "appel " + owner(owner.replace('/', '.'), name + type) + "." + normalize(name) + normalize(type);
+					// Le constructeur d'une anonyme reçoit ses captures : javac capture aussi les locales que
+					// seul du code mort lit (`if (false)`), que le backend n'émet pas
+					var dotted = owner.replace('/', '.');
+					var arity = name.equals("<init>") ? superArity.get(dotted) : null;
+					if (arity != null) {
+						// (l'instance englobante, puis les paramètres du super-constructeur ; les captures ensuite)
+						var params = i.typeSymbol().parameterList();
+						var kept = java.lang.constant.MethodTypeDesc.of(java.lang.constant.ConstantDescs.CD_void, params.subList(0, Math.min(params.size(), 1 + arity)));
+						yield "appel " + owner(dotted, name + type) + ".<init>" + normalize(kept.descriptorString());
+					}
+					yield "appel " + owner(dotted, name + type) + "." + normalize(name) + normalize(type);
 				}
 				case FieldInstruction f -> {
 					var name = f.name().stringValue();
@@ -243,7 +277,9 @@ public final class BytecodeCompare {
 				case ConstantInstruction c -> c.opcode() == Opcode.ACONST_NULL ? null : "constante " + c.constantValue();
 				case OperatorInstruction o -> o.opcode().name().toLowerCase();
 				case ConvertInstruction c -> c.opcode().name().toLowerCase();
-				case TypeCheckInstruction t -> t.opcode().name().toLowerCase() + " " + normalize(t.type().asInternalName());
+				// Vers une anonyme : vers sa super-classe (javac infère le type de `new S() { … }`, l'anonyme,
+				// pour le T d'un appel générique, `m.set(k, new S() { … })` ; le backend, S)
+				case TypeCheckInstruction t -> t.opcode().name().toLowerCase() + " " + normalize(asSuper(t.type().asInternalName()));
 				case NewObjectInstruction n -> "new " + normalize(n.className().asInternalName());
 				case NewReferenceArrayInstruction n -> "anewarray " + normalize(n.componentType().asInternalName());
 				case NewMultiArrayInstruction n -> "multianewarray " + normalize(n.arrayType().asInternalName());

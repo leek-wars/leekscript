@@ -839,4 +839,19 @@ public class TestFunction extends TestCommon {
 		section("Cast call used as a method receiver (#4839)");
 		code_strict_v4_("class Entity { get_tp() { return 10 } } function f1() => Entity { return new Entity() } function f2() => Entity { return new Entity() } var c = true; var g = c ? f1 : f2; return 'x' + g().get_tp()").equals("\"x10\"");
 	}
+
+	@Test
+	public void testSystemFunctionValue() throws Exception {
+		section("System function as a value");
+		code("var f = abs return f(-3) == 3").equals("true");
+		code("var f = sqrt return f(16) == 4").equals("true");
+		// Plusieurs versions d'arités différentes : celle du nombre d'arguments reçus
+		code("var c = clone var a = [1, [2]] var b = c(a) var d = c(a, 1) return [b == a, d == a]").equals("[true, true]");
+		// Moins d'arguments que la première version : null
+		code("var f = pow return f(2)").equals("null");
+		code("var t = [cos, sin] return t[1](0) == 0").equals("true");
+		code_v2_("class A { m() { var f = abs return f(-2) == 2 } } return new A().m()").equals("true");
+		code("var f = function() { var g = max return g(1, 7) == 7 } return f()").equals("true");
+		code("var f = abs var g = abs return f == g").equals("true");
+	}
 }

@@ -105,6 +105,54 @@ public final class GenericFunctions {
 		}
 	}
 
+	/**
+	 * Une fonction système utilisée comme valeur (JavaWriter.writeAnonymousSystemFunctions) : le champ
+	 * `<Classe>_<nom>`, une FunctionLeekValue anonyme dont `run` facture le coût de la fonction puis
+	 * appelle l'enveloppe générique de la version de même arité (la première si elle seule convient).
+	 * Les enveloppes sont enregistrées ici, avant l'écriture de la classe.
+	 */
+	public static JExpr functionValue(BytecodeWriter writer, leekscript.runner.LeekFunctions function) {
+		var versions = function.getVersions();
+		var keys = new String[versions.length];
+		for (int i = 0; i < versions.length; i++) keys[i] = writer.genericFunction(List.of(versions[i]), false);
+		int count = versions[0].arguments.length;
+		var runParams = List.<Class<?>>of(leekscript.runner.AI.class, Object.class, Object[].class);
+		return writer.anonymous(leekscript.runner.values.FunctionLeekValue.class, List.of(JExpr.of(count), JExpr.of("#Function " + function.getName())),
+			List.of(new BytecodeWriter.AnonymousMethod("run", ClassFile.ACC_PUBLIC | ClassFile.ACC_VARARGS, runParams, Object.class, () -> {
+				var values = new JExpr.Read(new BytecodeWriter.LocalVar(3, Object[].class, "values"));
+				var length = new JExpr.ArrayLength(values);
+				if (function.getOperations() >= 0) writer.counter(function.getOperations());
+				if (versions.length > 1) {
+					for (int i = 0; i < versions.length; i++) {
+						var next = writer.newLabel();
+						writer.jump(new JExpr.Binary("==", length, JExpr.of(versions[i].arguments.length)), false, next);
+						writer.emitReturn(call(writer, List.of(versions[i]), keys[i], valueArguments(writer, values, versions[i].arguments.length)), Object.class);
+						writer.bind(next);
+					}
+				}
+				var enough = writer.newLabel();
+				writer.jump(new JExpr.Binary("<", length, JExpr.of(count)), false, enough);
+				writer.emitReturn(JExpr.nul(), Object.class);
+				writer.bind(enough);
+				writer.emitReturn(call(writer, List.of(versions[0]), keys[0], valueArguments(writer, values, count)), Object.class);
+			})));
+	}
+
+	/** Le champ de la fonction système en valeur, nommé comme JavaWriter.writeAnonymousSystemFunctions. */
+	public static String valueField(leekscript.runner.LeekFunctions function) {
+		return function.getStandardClass() + "_" + function.getName();
+	}
+
+	/** `values[0], values[1]…`, chacun par `load()` en v1. */
+	private static List<JExpr> valueArguments(BytecodeWriter writer, JExpr values, int count) {
+		var args = new ArrayList<JExpr>(count);
+		for (int a = 0; a < count; a++) {
+			JExpr value = new JExpr.ArrayGet(values, JExpr.of(a));
+			args.add(writer.version == 1 ? JExpr.call("load", value) : value);
+		}
+		return args;
+	}
+
 	/** writeFunctionCall : la fonction Java de la version, arguments castés (`x` null) ou convertis. */
 	private static JExpr functionCall(BytecodeWriter writer, CallableVersion version, List<JExpr> a, List<JExpr> x) {
 		var function = version.function;

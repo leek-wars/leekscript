@@ -319,7 +319,17 @@ public class LeekFunctionCall extends Expression {
 				default: break;
 			}
 		}
-		if (mExpression instanceof LeekArrayAccess) throw new Unsupported("appel de LeekArrayAccess");
+		if (mExpression instanceof LeekArrayAccess access) {
+			// `LeekValueManager.executeArrayAccess(ai, t, clé, classe, args…)`
+			if (access.getTabular() instanceof LeekVariable v && v.getVariableType() == VariableType.SUPER) throw new Unsupported("appel de super[…]");
+			var args = new ArrayList<JExpr>();
+			args.add(writer.aiThis());
+			args.add(writer.expr(mainblock, access.getTabular()));
+			args.add(writer.expr(mainblock, access.getCase()));
+			args.add(writer.classVariable(mainblock));
+			args.addAll(bytecodeArguments(mainblock, writer, false, false));
+			return new JExpr.StaticCall(leekscript.runner.LeekValueManager.class, "executeArrayAccess", args);
+		}
 		if (mExpression.getType() instanceof ClassValueType cvt && cvt.getClassDeclaration() != null) {
 			if (LeekVariable.isStaticClassReference(mExpression, writer)) {
 				var constructed = cvt.getClassDeclaration();

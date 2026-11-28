@@ -1,5 +1,6 @@
 package leekscript.compiler.bloc;
 
+import java.lang.classfile.Label;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -10,6 +11,10 @@ import leekscript.compiler.JavaWriter;
 import leekscript.compiler.Location;
 import leekscript.compiler.Token;
 import leekscript.compiler.WordCompiler;
+import leekscript.compiler.bytecode.BytecodeWriter;
+import leekscript.compiler.bytecode.JExpr;
+import leekscript.compiler.bytecode.JTypes;
+import leekscript.compiler.bytecode.Unsupported;
 import leekscript.compiler.exceptions.LeekCompilerException;
 import leekscript.compiler.expression.Expression;
 import leekscript.compiler.expression.LeekExpression;
@@ -200,8 +205,9 @@ public class SwitchBlock extends AbstractLeekBlock {
 		final boolean direct;
 		/** Labels Java déjà formatés, un paquet par case (indexé comme mCases). */
 		final ArrayList<ArrayList<String>> labels = new ArrayList<>();
-		/** Valeur injectée quand le sujet ne peut correspondre à aucun label (direct seulement). */
+		/** Valeur injectée quand le sujet ne peut correspondre à aucun label (direct seulement), et son littéral Java. */
 		String sentinel;
+		int sentinelValue;
 
 		ConstantDispatch(boolean string, boolean direct) {
 			this.string = string;
@@ -290,19 +296,21 @@ public class SwitchBlock extends AbstractLeekBlock {
 		}
 
 		if (direct) {
-			dispatch.sentinel = string ? stringSentinel() : intSentinel(seen);
+			if (string) {
+				dispatch.sentinel = stringSentinel();
+			} else {
+				dispatch.sentinelValue = intSentinel(seen);
+				// Émis symboliquement : `-2147483648` en littéral est un cas particulier du JLS.
+				dispatch.sentinel = dispatch.sentinelValue == Integer.MIN_VALUE ? "Integer.MIN_VALUE" : String.valueOf(dispatch.sentinelValue);
+			}
 		}
 		return dispatch;
 	}
 
 	/** Un int qui n'est label d'aucun case (il en existe toujours un : les labels sont en nombre fini). */
-	private static String intSentinel(Set<String> labels) {
+	private static int intSentinel(Set<String> labels) {
 		for (long value = Integer.MIN_VALUE; value <= Integer.MAX_VALUE; value++) {
-			var candidate = String.valueOf((int) value);
-			if (!labels.contains(candidate)) {
-				// Émis symboliquement : `-2147483648` en littéral est un cas particulier du JLS.
-				return value == Integer.MIN_VALUE ? "Integer.MIN_VALUE" : candidate;
-			}
+			if (!labels.contains(String.valueOf((int) value))) return (int) value;
 		}
 		throw new IllegalStateException("switch: aucune sentinelle entière disponible");
 	}
@@ -497,6 +505,205 @@ public class SwitchBlock extends AbstractLeekBlock {
 		}
 
 		writer.addLine("}"); // end switch
+	}
+
+	/**
+	 * Le bytecode de writeJavaCode, tel que javac le compile : la même forme (chaîne de `eq()`,
+	 * dispatch direct ou gardé), les switch Java en tableswitch / lookupswitch (cf
+	 * BytecodeWriter.intSwitch), ceux sur une chaîne désucrés par `hashCode` (stringSwitch).
+	 */
+	@Override
+	public void writeBytecode(MainLeekBlock mainblock, BytecodeWriter writer) {
+		if (mCases.stream().filter(c -> c.isDefault).count() > 1) throw new Unsupported("switch à deux default");
+		if (mCases.stream().anyMatch(c -> !c.isDefault && c.values.isEmpty())) throw new Unsupported("case sans valeur");
+		writer.openScope();
+		var dispatch = buildConstantDispatch(mainblock);
+		writer.line(getLocation());
+		if (dispatch == null) {
+			var sw = switchSubject(mainblock, writer, Object.class, writer.expr(mainblock, mExpression));
+			var si = writer.declare(new Object(), int.class, "$si");
+			writer.emitStatement(new JExpr.Assign(si, JExpr.of(-1)));
+			indexChainBytecode(mainblock, writer, sw, si);
+			bodiesByIndexBytecode(mainblock, writer, si);
+		} else if (dispatch.direct) {
+			directDispatchBytecode(mainblock, writer, dispatch);
+		} else {
+			guardedDispatchBytecode(mainblock, writer, dispatch);
+		}
+		writer.closeScope();
+	}
+
+	/** `T $sw = <sujet>;` sur la ligne du switch, puis le `ops(n)` du sujet sur la ligne suivante, sans repère. */
+	private BytecodeWriter.LocalVar switchSubject(MainLeekBlock mainblock, BytecodeWriter writer, Class<?> type, JExpr value) {
+		var sw = writer.declare(new Object(), type, "$sw");
+		writer.emitStatement(new JExpr.Assign(sw, value));
+		writer.noLine();
+		if (mExpression.getOperations() > 0) writer.counter(mExpression.getOperations());
+		return sw;
+	}
+
+	private void directDispatchBytecode(MainLeekBlock mainblock, BytecodeWriter writer, ConstantDispatch dispatch) {
+		var sw = dispatch.string
+			? switchSubject(mainblock, writer, String.class, writer.getString(mainblock, mExpression))
+			: switchSubject(mainblock, writer, long.class, writer.getInt(mainblock, mExpression));
+		writer.counter(1);
+		var entries = newLabels(writer, mCases.size());
+		var end = writer.newLabel();
+		if (dispatch.string) {
+			var selector = new JExpr.Cond(new JExpr.Binary("==", new JExpr.Read(sw), JExpr.nul()), JExpr.of("\0"), new JExpr.Read(sw));
+			writer.stringSwitch(selector, stringCases(dispatch, entries, true), end);
+		} else {
+			var sk = writer.declare(new Object(), int.class, "$swk");
+			writer.emitStatement(new JExpr.Assign(sk, new JExpr.Cast(int.class, new JExpr.Read(sw))));
+			writer.emitValue(new JExpr.Cond(new JExpr.Binary("==", new JExpr.Read(sk), new JExpr.Read(sw)), new JExpr.Read(sk), JExpr.of(dispatch.sentinelValue)));
+			Label otherwise = end;
+			for (int i = 0; i < mCases.size(); i++) {
+				if (mCases.get(i).isDefault) otherwise = entries[i];
+			}
+			writer.intSwitch(intCases(dispatch, entries), otherwise);
+		}
+		bodiesBytecode(mainblock, writer, entries, end);
+	}
+
+	/**
+	 * `if ($sw instanceof Long $swv) { ops(1); <switch Java : $si = index> } else { <chaîne> }`, puis
+	 * les corps par l'index. La variable du motif est déclarée avant le `if`, comme javac la remonte.
+	 */
+	private void guardedDispatchBytecode(MainLeekBlock mainblock, BytecodeWriter writer, ConstantDispatch dispatch) {
+		var sw = switchSubject(mainblock, writer, Object.class, writer.expr(mainblock, mExpression));
+		var si = writer.declare(new Object(), int.class, "$si");
+		writer.emitStatement(new JExpr.Assign(si, JExpr.of(-1)));
+		Class<?> type = dispatch.string ? String.class : Long.class;
+		var sv = writer.declare(new Object(), type, "$swv");
+		var otherwise = writer.newLabel();
+		var end = writer.newLabel();
+		writer.jump(new JExpr.InstanceOf(new JExpr.Read(sw), type), false, otherwise);
+		writer.emitStatement(new JExpr.Assign(sv, new JExpr.Cast(type, new JExpr.Read(sw))));
+		writer.counter(1);
+		writer.openScope();
+		var mapped = writer.newLabel();
+		var entries = newLabels(writer, mCases.size());
+		if (dispatch.string) {
+			writer.stringSwitch(new JExpr.Read(sv), stringCases(dispatch, entries, false), mapped);
+		} else {
+			var sk = writer.declare(new Object(), int.class, "$swk");
+			writer.emitStatement(new JExpr.Assign(sk, new JExpr.Cast(int.class, new JExpr.Cast(long.class, new JExpr.Read(sv)))));
+			writer.jump(new JExpr.Binary("==", new JExpr.Read(sk), new JExpr.Cast(long.class, new JExpr.Read(sv))), false, mapped);
+			writer.emitValue(new JExpr.Read(sk));
+			writer.intSwitch(intCases(dispatch, entries), mapped);
+		}
+		int lastLabelled = -1;
+		for (int i = 0; i < mCases.size(); i++) {
+			if (!dispatch.labels.get(i).isEmpty()) lastLabelled = i;
+		}
+		for (int i = 0; i <= lastLabelled; i++) {
+			if (dispatch.labels.get(i).isEmpty()) continue;
+			writer.bind(entries[i]);
+			writer.emitStatement(new JExpr.Assign(si, JExpr.of(i)));
+			// `$si = i; break;` : javac retire le break du dernier cas, un goto vers l'instruction suivante
+			if (i < lastLabelled) writer.goto_(mapped);
+		}
+		writer.bind(mapped);
+		writer.closeScope();
+		writer.goto_(end);
+		writer.bind(otherwise);
+		indexChainBytecode(mainblock, writer, sw, si);
+		writer.bind(end);
+		bodiesByIndexBytecode(mainblock, writer, si);
+	}
+
+	/** writeIndexChain : `if (ops(eq($sw, v1) || eq($sw, v2), n)) $si = index; else if (…)`, une ligne sans repère par cas. */
+	private void indexChainBytecode(MainLeekBlock mainblock, BytecodeWriter writer, BytecodeWriter.LocalVar sw, BytecodeWriter.LocalVar si) {
+		var end = writer.newLabel();
+		int last = -1;
+		for (int i = 0; i < mCases.size(); i++) {
+			if (!mCases.get(i).isDefault) last = i;
+		}
+		for (int i = 0; i <= last; i++) {
+			var c = mCases.get(i);
+			if (c.isDefault) continue;
+			writer.noLine();
+			JExpr test = null;
+			int ops = 0;
+			for (var v : c.values) {
+				ops += 1 + v.getOperations();
+				JExpr eq = JExpr.call("eq", new JExpr.Read(sw), writer.expr(mainblock, v));
+				test = test == null ? eq : new JExpr.Binary("||", test, eq);
+			}
+			if (writer.isOperationsEnabled()) test = JExpr.call("ops", test, JExpr.of(ops));
+			var next = i == last ? end : writer.newLabel();
+			writer.jump(test, false, next);
+			writer.emitStatement(new JExpr.Assign(si, JExpr.of(i)));
+			if (i < last) {
+				writer.goto_(end);
+				writer.bind(next);
+			}
+		}
+		if (last >= 0) writer.bind(end);
+	}
+
+	/** writeBodies : `switch ($si) { case i: { ops(1); corps } … default: … }`. */
+	private void bodiesByIndexBytecode(MainLeekBlock mainblock, BytecodeWriter writer, BytecodeWriter.LocalVar si) {
+		writer.noLine();
+		if (mCases.isEmpty()) {
+			// `switch ($si) {}` : javac charge le sélecteur et le dépile
+			writer.emitStatement(new JExpr.Read(si));
+			return;
+		}
+		writer.emitValue(new JExpr.Read(si));
+		var entries = newLabels(writer, mCases.size());
+		var end = writer.newLabel();
+		Label otherwise = end;
+		var cases = new ArrayList<java.lang.classfile.instruction.SwitchCase>();
+		for (int i = 0; i < mCases.size(); i++) {
+			if (mCases.get(i).isDefault) otherwise = entries[i];
+			else cases.add(java.lang.classfile.instruction.SwitchCase.of(i, entries[i]));
+		}
+		writer.intSwitch(cases, otherwise);
+		bodiesBytecode(mainblock, writer, entries, end);
+	}
+
+	/**
+	 * Les corps dans l'ordre, chacun `{ ops(1); … }` (le fallthrough passe au suivant) ; un `break`
+	 * vise `end`. La suite est vivante, comme pour javac, si le dernier corps s'y termine, si un
+	 * `break` y saute, ou sans `default` (le switch Java y envoie les valeurs sans cas).
+	 */
+	private void bodiesBytecode(MainLeekBlock mainblock, BytecodeWriter writer, Label[] entries, Label end) {
+		var outer = writer.enclosingLoop();
+		writer.pushLoop(new BytecodeWriter.Loop(end, outer == null ? null : outer.continueLabel()));
+		for (int i = 0; i < mCases.size(); i++) {
+			writer.bind(entries[i]);
+			writer.pendingLine();
+			writer.counter(1);
+			mCases.get(i).body.writeBlockBytecode(mainblock, writer);
+		}
+		writer.popLoop();
+		if (writer.isAlive() || writer.jumpedTo(end) || !hasDefault()) writer.bind(end);
+	}
+
+	/** Les cas Java d'un dispatch sur entiers : chaque label vers l'entrée de son case. */
+	private List<java.lang.classfile.instruction.SwitchCase> intCases(ConstantDispatch dispatch, Label[] entries) {
+		var cases = new ArrayList<java.lang.classfile.instruction.SwitchCase>();
+		for (int i = 0; i < mCases.size(); i++) {
+			for (var label : dispatch.labels.get(i)) cases.add(java.lang.classfile.instruction.SwitchCase.of(Integer.parseInt(label), entries[i]));
+		}
+		return cases;
+	}
+
+	/** Les cas Java d'un dispatch sur chaînes, dans l'ordre du source ; `withDefault` : le `default:` y compte. */
+	private List<BytecodeWriter.StringCase> stringCases(ConstantDispatch dispatch, Label[] entries, boolean withDefault) {
+		var cases = new ArrayList<BytecodeWriter.StringCase>();
+		for (int i = 0; i < mCases.size(); i++) {
+			for (var label : dispatch.labels.get(i)) cases.add(new BytecodeWriter.StringCase(JTypes.javaStringValue(label), entries[i]));
+			if (withDefault && mCases.get(i).isDefault) cases.add(new BytecodeWriter.StringCase(null, entries[i]));
+		}
+		return cases;
+	}
+
+	private static Label[] newLabels(BytecodeWriter writer, int count) {
+		var labels = new Label[count];
+		for (int i = 0; i < count; i++) labels[i] = writer.newLabel();
+		return labels;
 	}
 
 	@Override

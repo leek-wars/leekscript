@@ -5,6 +5,7 @@ import leekscript.compiler.JavaWriter;
 import leekscript.compiler.Location;
 import leekscript.compiler.Token;
 import leekscript.compiler.WordCompiler;
+import leekscript.compiler.bytecode.BytecodeWriter;
 import leekscript.compiler.expression.LeekExpressionException;
 
 public class ScopeBlock extends AbstractLeekBlock {
@@ -26,6 +27,12 @@ public class ScopeBlock extends AbstractLeekBlock {
 		writer.addLine("{");
 		super.writeJavaCode(mainblock, writer, false);
 		writer.addLine("}");
+	}
+
+	/** `{ … }` : une portée Java, sans code à elle. */
+	@Override
+	public void writeBytecode(MainLeekBlock mainblock, BytecodeWriter writer) {
+		writeBlockBytecode(mainblock, writer);
 	}
 
 	// Un bloc nu se termine comme sa dernière instruction : return (1), break/continue (2)

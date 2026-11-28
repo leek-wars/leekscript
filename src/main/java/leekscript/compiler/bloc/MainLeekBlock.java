@@ -1160,6 +1160,9 @@ public class MainLeekBlock extends AbstractLeekBlock {
 		// Les valeurs fonction du Java, même celles que seul du code mort lit (javac les écrit)
 		var javaValues = new ArrayList<>(mJavaFunctionValues.getOrDefault(null, List.of()));
 		for (var module : writer.getModuleWriters()) javaValues.addAll(mJavaFunctionValues.getOrDefault(module.module, List.of()));
+		// Les fonctions système en valeur, déclarées avant les ufunction_ comme dans le Java
+		writer.predeclareSystemFunctionValues(mJavaSystemFunctionValues.getOrDefault(null, List.of()));
+		for (var module : writer.getModuleWriters()) module.predeclareSystemFunctionValues(mJavaSystemFunctionValues.getOrDefault(module.module, List.of()));
 		writer.predeclareFunctionValues(javaValues, functionValue);
 		for (var function : writer.getPredeclaredFunctionValues()) writer.functionValue(function, w -> functionValue.apply(function, w));
 
@@ -1329,12 +1332,15 @@ public class MainLeekBlock extends AbstractLeekBlock {
 	// la classe d'un package, en cache sous l'empreinte de son Java, ne doit dépendre que de lui.
 	// Rempli par l'écriture du Java (closeClass) : le backend bytecode suppose le Java écrit avant lui.
 	private final HashMap<Module, List<FunctionBlock>> mJavaFunctionValues = new HashMap<>();
+	// Idem pour les fonctions système en valeur (`<Classe>_<nom>`, writeAnonymousSystemFunctions)
+	private final HashMap<Module, List<LeekFunctions>> mJavaSystemFunctionValues = new HashMap<>();
 
 	private void closeClass(JavaWriter writer) {
 		writer.writeGenericFunctions(this);
 		writer.writeAnonymousSystemFunctions(this);
 		writer.writeAnonymousUserFunctions(this);
 		mJavaFunctionValues.put(writer.getModule(), new ArrayList<>(writer.stableOrder(writer.anonymousUserFunctions, FunctionBlock::getInternalName)));
+		mJavaSystemFunctionValues.put(writer.getModule(), new ArrayList<>(writer.stableOrder(writer.anonymousSystemFunctions, leekscript.compiler.bytecode.GenericFunctions::valueField)));
 		writer.writeMatchTempFields();
 		writer.writeModuleEnd(this);
 		writer.addLine("}");

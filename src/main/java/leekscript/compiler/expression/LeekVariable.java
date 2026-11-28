@@ -985,6 +985,10 @@ public class LeekVariable extends Expression {
 			final var function = valueFunction;
 			return new JExpr.Read(writer.functionValue(function, w -> function.bytecodeFunctionValue(mainblock, w)));
 		}
+		// Fonction système comme valeur : le champ `<Classe>_<nom>` de la classe en cours
+		if (type == VariableType.SYSTEM_FUNCTION && !mainblock.isRedefinedFunction(token.getWord())) {
+			return new JExpr.Read(writer.systemFunctionValue(LeekFunctions.getValue(token.getWord(), writer.options.useExtra(), mainblock.getVersion())));
+		}
 		if (type == VariableType.THIS_CLASS) {
 			if (currentClass == null) throw new Unsupported("class hors classe");
 			var classVariable = mainblock.getWordCompiler().getCurrentClassVariable();

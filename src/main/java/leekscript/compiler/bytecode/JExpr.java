@@ -69,8 +69,15 @@ public sealed interface JExpr {
 	/** `new T[] { e1, e2… }`. */
 	record NewArray(Class<?> component, List<JExpr> elements) implements JExpr {}
 
-	/** Cast Java `(T) e` : conversions de cast du JLS (checkcast, unboxing, conversions primitives). */
-	record Cast(Class<?> type, JExpr expr) implements JExpr {}
+	/**
+	 * Cast Java `(T) e` : conversions de cast du JLS (checkcast, unboxing, conversions primitives) ;
+	 * `generic`, l'argument de type d'un `(FunctionLeekValue<String>) e` (dont run() rend un String), ou null.
+	 */
+	record Cast(Class<?> type, JExpr expr, BytecodeWriter.GType generic) implements JExpr {
+		public Cast(Class<?> type, JExpr expr) {
+			this(type, expr, null);
+		}
+	}
 
 	/** Opérateur binaire natif : + - * / % & | ^ << >> >>> == != < > <= >= && ||. */
 	record Binary(String op, JExpr left, JExpr right) implements JExpr {}

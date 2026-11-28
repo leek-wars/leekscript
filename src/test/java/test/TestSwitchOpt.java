@@ -118,4 +118,24 @@ public class TestSwitchOpt extends TestCommon {
 		// Les chaînes longues ne facturent plus min(len) par comparaison.
 		code_v3_("string x = 'delta' switch (x) { case 'alpha': case 'bravo': case 'charlie': case 'delta': return 1 } return 0").ops(3);
 	}
+
+	@Test
+	public void testDispatch_forms() throws Exception {
+		section("Switch: formes du dispatch");
+		// Chaînes de même hashCode ("Aa" et "BB") : départagées par equals
+		code_v3_("string x = 'BB' switch (x) { case 'Aa': return 1 case 'BB': return 2 case 'c': return 3 } return 0").equals("2");
+		code_v3_("var x = 'Aa' switch (x) { case 'BB': return 2 case 'Aa': return 1 default: return 0 }").equals("1");
+		code_v3_("var x = 'C#' switch (x) { case 'Aa': case 'BB': return 1 case 'C#': return 2 } return 0").equals("2");
+		code_v3_("string? x = null switch (x) { case 'a': return 1 default: return 'd' }").equals("\"d\"");
+		// Labels serrés (tableswitch) ou épars (lookupswitch), hors plage int
+		code_v3_("integer x = 3 switch (x) { case 1: case 2: return 'a' case 3: case 4: return 'b' } return 'c'").equals("\"b\"");
+		code_v3_("var x = 100000 switch (x) { case -5: return 'a' case 100000: return 'b' case 7: return 'c' } return 'd'").equals("\"b\"");
+		code_v3_("integer x = 4294967297 switch (x) { case 1: return 'a' } return 'd'").equals("\"d\"");
+		code_v3_("var x = 4294967297 switch (x) { case 1: return 'a' } return 'd'").equals("\"d\"");
+		// Dans une méthode, une fonction anonyme, avec break et continue
+		code_v3_("class A { m(x) { switch (x) { case 1: return 'un' case 'deux': return 2 } return null } } var a = new A() return [a.m(1), a.m('deux'), a.m(3)]").equals("[\"un\", 2, null]");
+		code_v3_("var f = function(x) { var r = 0 switch (x) { case 1: r = 10 break default: r = 20 } return r } return [f(1), f(2)]").equals("[10, 20]");
+		code_v3_("var t = 0 for (var i = 0; i < 6; i++) { switch (i % 3) { case 0: continue case 1: t += 1 break default: t += 100 } t += 1000 } return t").equals("4202");
+		code_v3_("var t = '' for (var i in [1, 'a', 2.5, null]) { switch (i) { case 1: t += 'un ' break case 'a': t += 'a ' break default: t += '? ' } } return t").equals("\"un a ? ? \"");
+	}
 }
