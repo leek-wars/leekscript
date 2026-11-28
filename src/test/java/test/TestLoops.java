@@ -371,6 +371,9 @@ public class TestLoops extends TestCommon {
 		code("var a = [1, 2, 3] for (var i : var v in a) { (function() { i += 1 })() } return a;").equals("[1, 2, 3]");
 		code_v1_4("var x for (x in [1, 2]) { return arrayMap([3, 4], function(y) { return x }) }").equals("[1, 1]");
 		code_v1_4("var x var y for (x : y in [1, 2]) { return arrayMap([3, 4], function(z) { return x + y }) }").equals("[1, 1]");
+		// v1 : une clé capturée, parcourue par référence, compte son opération à chaque tour
+		code_v1("var r = [] var k = 0 for (@k : var v in [5, 6]) { push(r, function() { return k }) } return count(r)").equals("2");
+		code_v1("var r = [] var k = 0 var v = 0 for (@k : @v in [5, 6]) { push(r, function() { return k + v }) } return count(r)").equals("2");
 	}
 
 	@Test

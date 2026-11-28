@@ -326,7 +326,9 @@ public class ForeachKeyBlock extends AbstractLeekBlock {
 		JExpr keyValue = new JExpr.Call(new JExpr.Read(entry), "getKey", List.of());
 		if (key.box()) {
 			writer.emitStatement(new JExpr.Call(new JExpr.Read(key.slot()), "set", List.of(keyValue)));
-			if (version < 2 && !mKeyReference) writer.counter(1);
+			// v1 : une clé capturée compte son opération même par référence (le Java teste la capture d'abord)
+			boolean captured = iteratorKeyVariable.getDeclaration() != null && iteratorKeyVariable.getDeclaration().isCaptured();
+			if (version < 2 && (!mKeyReference || captured)) writer.counter(1);
 		} else {
 			if (version >= 4) keyValue = writer.castObject(iteratorKeyVariable.getType().getJavaName(version), keyValue);
 			else if (mIsKeyDeclaration) keyValue = writer.castObject(iteratorKeyDeclaration.getVariable().getType().getJavaName(version), keyValue);
