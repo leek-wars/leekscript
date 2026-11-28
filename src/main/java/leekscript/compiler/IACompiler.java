@@ -15,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
 import tools.jackson.databind.JsonNode;
@@ -58,6 +59,20 @@ public class IACompiler {
 	private final ArrayNode informations = Json.createArray();
 	private AIFile mCurrentAI;
 	private long analyzeStart;
+
+	/**
+	 * Un module importé par deux programmes du même propriétaire est un seul AIFile (le système de
+	 * fichiers le garde en cache) : son flux de jetons, qui porte un curseur, et sa liste d'erreurs
+	 * servent à chaque compilation qui le lit. Deux lectures du code d'un même propriétaire ne se
+	 * font donc pas en même temps : seule la lecture, javac compile hors du verrou. Le délai d'une
+	 * analyse (TIMEOUT_MS) part du verrou obtenu, l'attente n'y compte pas. Un fichier sans dossier
+	 * (extrait de code) n'importe rien : rien à attendre.
+	 */
+	private static final ConcurrentHashMap<Integer, Object> ownerLocks = new ConcurrentHashMap<>();
+
+	private static Object ownerLock(AIFile ai) {
+		return ai.getFolder() == null ? new Object() : ownerLocks.computeIfAbsent(ai.getOwner(), owner -> new Object());
+	}
 
 	public IACompiler() {}
 
@@ -282,6 +297,12 @@ public class IACompiler {
 	}
 
 	public AnalyzeResult analyze(AIFile ai) {
+		synchronized (ownerLock(ai)) {
+			return analyzeUnderLock(ai);
+		}
+	}
+
+	private AnalyzeResult analyzeUnderLock(AIFile ai) {
 		AnalyzeResult result = new AnalyzeResult();
 		this.analyzeStart = System.currentTimeMillis(); // For timeout
 		try {
@@ -343,6 +364,12 @@ public class IACompiler {
 	}
 
 	public AICode compile(AIFile ai, String AIClass, Options options) throws LeekCompilerException {
+		synchronized (ownerLock(ai)) {
+			return compileUnderLock(ai, options);
+		}
+	}
+
+	private AICode compileUnderLock(AIFile ai, Options options) throws LeekCompilerException {
 		this.analyzeStart = System.currentTimeMillis(); // For timeout
 		JavaWriter writer = new JavaWriter(true, ai.getJavaClass(), options.enableOperations());
 		writer.options = options;
@@ -395,15 +422,14 @@ public class IACompiler {
 	}
 
 	public String merge(AIFile ai) throws LeekCompilerException {
-		// System.out.println("Merge ai " + ai);
-		this.analyzeStart = System.currentTimeMillis(); // For timeout
-		WordCompiler compiler = new WordCompiler(ai, ai.getVersion(), ai.getOptions());
-		MainLeekBlock main = new MainLeekBlock(this, compiler, ai);
-		main.setWordCompiler(compiler);
-		compiler.readCode();
-		String code = main.getCode();
-		// System.out.println("Code = " + code);
-		return code;
+		synchronized (ownerLock(ai)) {
+			this.analyzeStart = System.currentTimeMillis(); // For timeout
+			WordCompiler compiler = new WordCompiler(ai, ai.getVersion(), ai.getOptions());
+			MainLeekBlock main = new MainLeekBlock(this, compiler, ai);
+			main.setWordCompiler(compiler);
+			compiler.readCode();
+			return main.getCode();
+		}
 	}
 
 	public AIFile getCurrentAI() {

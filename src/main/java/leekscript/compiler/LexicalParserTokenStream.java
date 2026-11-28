@@ -27,6 +27,11 @@ public class LexicalParserTokenStream {
 		return matchingBracket[index] - 1;
 	}
 
+	/** Les mêmes jetons, avec un curseur à soi : le flux d'un fichier sert à toutes les compilations qui le lisent. */
+	public LexicalParserTokenStream reader() {
+		return new LexicalParserTokenStream(tokens, EOFToken, matchingBracket);
+	}
+
 	public int getCursor() {
 		return cursor;
 	}

@@ -266,53 +266,44 @@ public class IncludeGraph {
 				return result;
 			}
 		}
-		int savedCursor = -1;
-		try {
-			// Save/restore cursor so we don't disturb a concurrent analyze
-			var pos = stream.getPosition();
-			savedCursor = pos.cursor();
-			stream.reset();
-			while (stream.hasMoreTokens()) {
-				var tok = stream.get();
-				// Le fichier lu par une fonction à argument fichier (`getLoadout("x.json")`) : le modifier
-				// doit invalider l'IA compilée. Le jeton seul ne distingue pas une méthode ou une fonction
-				// homonyme du joueur : sans effet, la dépendance ne sert qu'au cache.
-				var function = tok.getType() == TokenType.STRING ? LeekFunctions.getValue(tok.getWord(), true) : null;
-				boolean fileArgument = function != null && function.hasFileArgument();
-				if (tok.getType() == TokenType.IMPORT || tok.getType() == TokenType.EXPORT && stream.get(1).getType() == TokenType.ACCOLADE_LEFT) {
-					// v5 : `import … from "chemin"` et le ré-export `export { … } from "chemin"`,
-					// des dépendances comme un include
-					stream.eat();
-					while (stream.hasMoreTokens() && stream.get().getType() != TokenType.END_INSTRUCTION
-							&& stream.get().getType() != TokenType.IMPORT && !stream.get().getWord().equals("from")) {
-						stream.eat();
-					}
-					if (!stream.hasMoreTokens() || !stream.get().getWord().equals("from")) continue;
-					stream.eat();
-					if (stream.hasMoreTokens() && stream.get().getType() == TokenType.VAR_STRING) {
-						var word = stream.eat().getWord();
-						if (word.length() >= 2) result.includes().add(word.substring(1, word.length() - 1));
-					}
-				} else if (tok.getType() == TokenType.INCLUDE || fileArgument) {
-					stream.eat();
-					if (!stream.hasMoreTokens()) break;
-					var lparen = stream.eat();
-					if (lparen.getType() != TokenType.PAR_LEFT) continue;
-					if (!stream.hasMoreTokens()) break;
-					var arg = stream.eat();
-					if (arg.getType() == TokenType.VAR_STRING) {
-						var word = arg.getWord();
-						if (word.length() >= 2) {
-							(fileArgument ? result.files() : result.includes()).add(word.substring(1, word.length() - 1));
-						}
-					}
-				} else {
+		// Un curseur à soi : celui du fichier est peut-être en train de servir à une compilation
+		stream = stream.reader();
+		while (stream.hasMoreTokens()) {
+			var tok = stream.get();
+			// Le fichier lu par une fonction à argument fichier (`getLoadout("x.json")`) : le modifier
+			// doit invalider l'IA compilée. Le jeton seul ne distingue pas une méthode ou une fonction
+			// homonyme du joueur : sans effet, la dépendance ne sert qu'au cache.
+			var function = tok.getType() == TokenType.STRING ? LeekFunctions.getValue(tok.getWord(), true) : null;
+			boolean fileArgument = function != null && function.hasFileArgument();
+			if (tok.getType() == TokenType.IMPORT || tok.getType() == TokenType.EXPORT && stream.get(1).getType() == TokenType.ACCOLADE_LEFT) {
+				// v5 : `import … from "chemin"` et le ré-export `export { … } from "chemin"`,
+				// des dépendances comme un include
+				stream.eat();
+				while (stream.hasMoreTokens() && stream.get().getType() != TokenType.END_INSTRUCTION
+						&& stream.get().getType() != TokenType.IMPORT && !stream.get().getWord().equals("from")) {
 					stream.eat();
 				}
-			}
-		} finally {
-			if (savedCursor >= 0) {
-				stream.setPosition(new LexicalParserTokenStream.LexicalParserTokenStreamPosition(savedCursor));
+				if (!stream.hasMoreTokens() || !stream.get().getWord().equals("from")) continue;
+				stream.eat();
+				if (stream.hasMoreTokens() && stream.get().getType() == TokenType.VAR_STRING) {
+					var word = stream.eat().getWord();
+					if (word.length() >= 2) result.includes().add(word.substring(1, word.length() - 1));
+				}
+			} else if (tok.getType() == TokenType.INCLUDE || fileArgument) {
+				stream.eat();
+				if (!stream.hasMoreTokens()) break;
+				var lparen = stream.eat();
+				if (lparen.getType() != TokenType.PAR_LEFT) continue;
+				if (!stream.hasMoreTokens()) break;
+				var arg = stream.eat();
+				if (arg.getType() == TokenType.VAR_STRING) {
+					var word = arg.getWord();
+					if (word.length() >= 2) {
+						(fileArgument ? result.files() : result.includes()).add(word.substring(1, word.length() - 1));
+					}
+				}
+			} else {
+				stream.eat();
 			}
 		}
 		return result;
