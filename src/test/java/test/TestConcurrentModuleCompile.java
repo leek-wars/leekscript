@@ -13,6 +13,7 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -102,7 +103,15 @@ public class TestConcurrentModuleCompile {
 	private List<String> compileTogether(Runnable during) throws Exception {
 		var failures = new ConcurrentLinkedQueue<String>();
 		var stop = new AtomicBoolean();
-		var side = new Thread(() -> { while (!stop.get()) during.run(); });
+		// Une exception du fil d'à côté fait échouer le test : sinon il passerait sans l'avoir fait tourner
+		var sideError = new AtomicReference<Throwable>();
+		var side = new Thread(() -> {
+			try {
+				while (!stop.get()) during.run();
+			} catch (Throwable e) {
+				sideError.set(e);
+			}
+		});
 		side.start();
 		var pool = Executors.newFixedThreadPool(PROGRAMS);
 		try {
@@ -130,6 +139,7 @@ public class TestConcurrentModuleCompile {
 			pool.shutdown();
 			pool.awaitTermination(1, TimeUnit.MINUTES);
 		}
+		if (sideError.get() != null) throw new AssertionError("fil d'à côté", sideError.get());
 		return new ArrayList<>(failures);
 	}
 

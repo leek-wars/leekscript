@@ -10,6 +10,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.atomic.AtomicReference;
 
 import tools.jackson.databind.node.ObjectNode;
 import leekscript.util.Json;
@@ -37,7 +38,7 @@ public class AIFile {
 	private boolean strict = false;
 	public TreeMap<Integer, LineMapping> mLinesMapping = new TreeMap<>();
 	private File filesLines;
-	private LexicalParserTokenStream tokens = null;
+	private final AtomicReference<LexicalParserTokenStream> tokens = new AtomicReference<>();
 	private Set<AIFile> includedAIs = null;
 	private List<ClassDeclarationInstruction> userClasses = null;
 	private int lineCount = -1;
@@ -68,7 +69,7 @@ public class AIFile {
 	}
 	public void setCode(String code) {
 		this.code = code;
-		this.tokens = null;
+		this.tokens.set(null);
 		this.lineCount = -1;
 	}
 	public int getLineCount() {
@@ -212,19 +213,29 @@ public class AIFile {
 	}
 
 	public LexicalParserTokenStream getTokenStream() {
-		return tokens;
+		return tokens.get();
 	}
 
 	public void setTokenStream(LexicalParserTokenStream tokens) {
-		this.tokens = tokens;
+		this.tokens.set(tokens);
+	}
+
+	/**
+	 * Pose `stream` si le fichier n'a pas encore de jetons, et rend ceux qu'il porte alors. Pour qui
+	 * lit le fichier sans le verrou des compilations (le graphe des includes) : les jetons d'une
+	 * compilation en cours ne sont jamais remplacés.
+	 */
+	public LexicalParserTokenStream setTokenStreamIfAbsent(LexicalParserTokenStream stream) {
+		var current = tokens.compareAndExchange(null, stream);
+		return current != null ? current : stream;
 	}
 
 	public boolean hasBeenParsed() {
-		return tokens != null;
+		return tokens.get() != null;
 	}
 
 	public Hover hover(int line, int column) {
-		var token = tokens.atLocation(line, column);
+		var token = getTokenStream().atLocation(line, column);
 		if (token == null) {
 			return null;
 		}
@@ -238,7 +249,7 @@ public class AIFile {
 
 	public Complete complete(int line, int column) {
 		// Find token
-		var token = tokens.atLocation(line, column);
+		var token = getTokenStream().atLocation(line, column);
 		if (token == null) return null;
 
 		if (token.getExpression() != null) {
@@ -274,7 +285,7 @@ public class AIFile {
 	}
 
 	public List<Location> references(int line, int column, Set<AIFile> filesToSearch) {
-		var token = tokens.atLocation(line, column);
+		var token = getTokenStream().atLocation(line, column);
 		if (token == null || token.getExpression() == null) {
 			return List.of();
 		}
@@ -290,8 +301,9 @@ public class AIFile {
 		List<Location> results = new ArrayList<>();
 
 		for (AIFile file : filesToSearch) {
-			if (file.tokens == null) continue;
-			for (Token t : file.tokens.getTokens()) {
+			var fileTokens = file.getTokenStream();
+			if (fileTokens == null) continue;
+			for (Token t : fileTokens.getTokens()) {
 				if (!t.getWord().equals(word)) continue;
 				if (t.getExpression() == null) continue;
 				if (definedLocations.stream().anyMatch(dl -> t.getLocation().sameStart(dl))) continue;
@@ -367,7 +379,7 @@ public class AIFile {
 	}
 
 	public List<Location> constructorReferences(int line, int column, int paramCount, Set<AIFile> filesToSearch) {
-		var token = tokens.atLocation(line, column);
+		var token = getTokenStream().atLocation(line, column);
 		if (token == null) return List.of();
 
 		Location classLocation = null;
@@ -384,8 +396,9 @@ public class AIFile {
 		List<Location> results = new ArrayList<>();
 		var seen = new HashSet<LeekFunctionCall>();
 		for (AIFile file : filesToSearch) {
-			if (file.tokens == null) continue;
-			for (Token t : file.tokens.getTokens()) {
+			var fileTokens = file.getTokenStream();
+			if (fileTokens == null) continue;
+			for (Token t : fileTokens.getTokens()) {
 				if (!(t.getExpression() instanceof LeekFunctionCall call)) continue;
 				if (!call.isConstructorCall()) continue;
 				if (call.getParameterCount() != paramCount) continue;

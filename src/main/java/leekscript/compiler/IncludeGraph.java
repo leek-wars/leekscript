@@ -242,32 +242,27 @@ public class IncludeGraph {
 	}
 
 	/**
-	 * Returns the raw include names and file-argument paths (unresolved) found in the file's source.
-	 * Uses the cached token stream when available, otherwise runs the lexer once
-	 * and stores the tokens on the AIFile so a subsequent analyze pass can reuse them.
-	 *
-	 * Applique PragmaParser avant le lex : sinon on parse à file.getVersion() (souvent
-	 * LATEST_VERSION par défaut) et on cache des tokens dont la lex'ication ne
-	 * correspond pas à `// @version:N`. IACompiler.compile réutiliserait ces tokens
-	 * stale et planterait sur les keywords version-dependent (ex. AND en v2).
+	 * Les includes, imports et fichiers lus (non résolus) du code du fichier. Le graphe se rafraîchit
+	 * hors du verrou des compilations (cf IACompiler), alors qu'une compilation du même propriétaire
+	 * peut lire ce fichier : ni sa version ni ses erreurs ne changent, ses jetons ne sont posés que
+	 * s'il n'en a pas, et ils se lisent avec un curseur à soi.
 	 */
 	private References extractReferences(AIFile file) {
 		var result = new References(new ArrayList<>(), new ArrayList<>());
-		LexicalParserTokenStream stream;
-		if (file.hasBeenParsed()) {
-			stream = file.getTokenStream();
-		} else {
+		var tokens = file.getTokenStream();
+		if (tokens == null) {
 			try {
-				PragmaParser.apply(file);
-				var parser = new LexicalParser(file, file.getVersion());
-				stream = parser.parse(err -> {}); // ignore lex errors here
-				file.setTokenStream(stream);
+				// Dans la version que le fichier déclare, comme sa propre compilation le lirait (un includer
+				// d'une autre version le lirait autrement) ; gardés pour elle, sans rien changer d'autre
+				var declared = PragmaParser.declaredVersion(file);
+				int version = declared != null ? declared : LeekScript.canUseVersion(file.getVersion(), file.getOwner()) ? file.getVersion() : LeekScript.LATEST_VERSION;
+				tokens = file.setTokenStreamIfAbsent(new LexicalParser(file, version).parse(err -> {}));
 			} catch (Exception e) {
 				return result;
 			}
 		}
 		// Un curseur à soi : celui du fichier est peut-être en train de servir à une compilation
-		stream = stream.reader();
+		var stream = tokens.reader();
 		while (stream.hasMoreTokens()) {
 			var tok = stream.get();
 			// Le fichier lu par une fonction à argument fichier (`getLoadout("x.json")`) : le modifier
