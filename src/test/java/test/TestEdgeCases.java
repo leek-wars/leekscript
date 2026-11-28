@@ -359,6 +359,8 @@ public class TestEdgeCases extends TestCommon {
 		// Limite atteinte dans le comparateur d'arraySort, y compris imbriqué : l'erreur
 		// remontait en « Erreur inconnue : leekscript.runner.LeekRunException »
 		code_v4("var a = [3, 1, 2] return arraySort(a, function(x, y) { while (true) {} return 0 })").max_ops(10000).error(Error.TOO_MUCH_OPERATIONS);
+		// La trace garde la ligne d'un appel dans une valeur par défaut (une ligne Java par paramètre)
+		code_v1_4("function h() {\n  var t = []\n  for (var i = 0; i < 300; i++) push(t, 300 - i)\n  return arraySort(t)\n}\nfunction g() {\n  return 1\n}\nfunction f(a, b = g(),\n  c = h()) {\n  return a\n}\nwhile (true) {\n  f(1)\n}").max_ops(200000).error(Error.TOO_MUCH_OPERATIONS);
 		// v1 : la trace garde la ligne d'un appel dans une déclaration par référence (`var p = @f(…)`)
 		code_v1("function g(a) {\n  var p = @arraySort(@a)\n  return p\n}\nvar t = []\nfor (var i = 0; i < 300; i++) push(t, 300 - i)\nwhile (true) {\n  g(t)\n}").max_ops(200000).error(Error.TOO_MUCH_OPERATIONS);
 		code_v4("var a = [3, 1, 2] return arraySort(a, function(x, y) { arraySort([2, 1, 3], function(p, q) { while (true) {} return 0 }) return x - y })").max_ops(10000).error(Error.TOO_MUCH_OPERATIONS);

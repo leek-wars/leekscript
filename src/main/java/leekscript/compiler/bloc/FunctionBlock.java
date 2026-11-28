@@ -803,11 +803,15 @@ public class FunctionBlock extends AbstractLeekBlock implements Annotatable, Tes
 					writer.alias(declaration, BytecodeWriter.parameterSlot(parameters, i), parameters.get(i), mParameters.get(i), writer.genericNamed(declaration.getType().getJavaPrimitiveName(mainblock.getVersion())));
 				}
 			}
-			// Paramètres absents : leur valeur par défaut (lignes Java sans ligne LeekScript)
-			if (paramCount < maxParameters) writer.noLine();
+			// Paramètres absents : leur valeur par défaut, chacune sur sa ligne Java sans ligne LeekScript ;
+			// ses opérations ouvrent la ligne suivante (celles du dernier, la 1re instruction du corps)
+			int previousOps = -1;
 			for (int i = paramCount; i < maxParameters; i++) {
 				var declaration = mParameterDeclarations.get(i);
 				var defaultValue = defaultValues.get(i);
+				writer.noLine();
+				if (previousOps >= 0) writer.counter(previousOps);
+				previousOps = defaultValue.operations;
 				if (declaration.isCaptured()) {
 					// `final var u_x = new Box<T>(ai, <défaut>);` (v1 : dans un Wrapper) puis ses opérations
 					var javaName = declaration.getType().getJavaName(mainblock.getVersion());
@@ -815,21 +819,19 @@ public class FunctionBlock extends AbstractLeekBlock implements Annotatable, Tes
 					var slotClass = v1 ? leekscript.runner.Wrapper.class : Box;
 					var slot = writer.declare(declaration, slotClass, mParameters.get(i), writer.boxGeneric(slotClass, javaName));
 					writer.emitStatement(new JExpr.Assign(slot, v1 ? new JExpr.New(leekscript.runner.Wrapper.class, List.of(box)) : box));
-					writer.counter(defaultValue.operations);
 					continue;
 				}
 				if (v1) {
 					// `var u_x = new Box(ai, <défaut>);`
 					var box = writer.declare(declaration, Box, mParameters.get(i), null);
 					writer.emitStatement(new JExpr.Assign(box, new JExpr.New(Box, List.of(writer.aiThis(), writer.expr(mainblock, defaultValue)))));
-					writer.counter(defaultValue.operations);
 					continue;
 				}
 				var local = writer.declare(declaration, writer.primitiveClass(declaration.getType()), mParameters.get(i));
 				writer.emitStatement(new JExpr.Assign(local, writer.compileDefaultValue(mainblock, i, defaultValue, declaration.getType())));
-				writer.counter(defaultValue.operations);
 			}
 			writer.pendingLine();
+			if (previousOps >= 0) writer.counter(previousOps);
 			writer.counter(1);
 			writeBlockBytecode(mainblock, writer);
 			if (mEndInstruction == 0 && writer.isAlive()) writer.emitReturn(writer.defaultValue(type.returnType()), returnClass);

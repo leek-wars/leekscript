@@ -479,8 +479,8 @@ public class BytecodeWriter {
 	}
 
 	/**
-	 * La position d'un appel de fonction (JavaWriter.addPosition) : sur une ligne sans repère, le
-	 * dernier appel écrit lui donne sa ligne LeekScript ; une instruction (line) l'emporte sinon.
+	 * La position d'un appel de fonction (JavaWriter.addPosition) : sur une ligne sans repère (noLine),
+	 * l'appel écrit en dernier, donc le plus extérieur, lui donne sa ligne LeekScript ; ailleurs, rien.
 	 */
 	public void position(Location location) {
 		if (method.unmappedLine == 0 || location == null || location.getFile() == null) return;
@@ -549,7 +549,7 @@ public class BytecodeWriter {
 
 	/** Inscrit un fichier dans la table du programme (ses lignes s'y rapportent par son rang). */
 	public void addFile(AIFile file) {
-		if (!files.contains(file)) files.add(file);
+		fileIndex(file);
 	}
 
 	// Valeurs fonction à déclarer avant d'écrire les classes (cf Retry), et le temps de les déclarer
@@ -1910,26 +1910,25 @@ public class BytecodeWriter {
 	private java.util.Map<String, Class<?>> stubs = java.util.Map.of();
 	// Le type générique des champs des classes utilisateur (`FunctionLeekValue<u_V> cb`), que les
 	// talons n'ont pas : javac le lit dans le source, et run() d'un tel champ rend alors un u_V
-	private final java.util.Map<String, GType> memberGenerics = new java.util.HashMap<>();
+	private final java.util.Map<java.lang.reflect.Field, GType> memberGenerics = new java.util.HashMap<>();
 
 	public void setStubs(java.util.Map<String, Class<?>> stubs, List<ClassStubs.ClassSpec> specs) {
 		entry.stubs = stubs;
 		for (var spec : specs) {
 			var stub = stubs.get(spec.typeName());
 			for (var field : spec.fields()) {
-				if (!field.javaType().contains("<")) continue;
 				try {
 					var generic = genericNamed(field.javaType());
-					if (generic != null) entry.memberGenerics.put(stub.getName() + "." + field.name(), generic);
-				} catch (Unsupported e) {
-					// (un nom que la racine en cours ne connaît pas : le champ reste effacé)
+					if (generic != null) entry.memberGenerics.put(stub.getField(field.name()), generic);
+				} catch (Unsupported | NoSuchFieldException e) {
+					// un nom que la racine en cours ne connaît pas : le champ reste effacé
 				}
 			}
 		}
 	}
 
 	private GType memberGeneric(java.lang.reflect.Field f) {
-		return ClassStubs.isStub(f.getDeclaringClass()) ? entry.memberGenerics.get(f.getDeclaringClass().getName() + "." + f.getName()) : null;
+		return entry.memberGenerics.get(f);
 	}
 
 	/**

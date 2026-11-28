@@ -275,8 +275,7 @@ public class LeekFunctionCall extends Expression {
 			return JExpr.of(JTypes.javaStringValue(LeekFileContent.javaString(SystemClass.sourcePath(location.getFile().getPath()))));
 		}
 		var call = bytecodeCall(mainblock, writer);
-		// La ligne Java de l'appel prend sa ligne LeekScript, comme JavaWriter.addPosition (celle de
-		// l'instruction, posée ensuite, l'emporte sauf sur une ligne sans repère, cf BytecodeWriter.noLine)
+		// Comme JavaWriter.addPosition (cf BytecodeWriter.position)
 		writer.position(openParenthesis.getLocation());
 		return call;
 	}

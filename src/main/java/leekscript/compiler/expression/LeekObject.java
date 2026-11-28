@@ -91,6 +91,8 @@ public class LeekObject extends Expression {
 
 	@Override
 	public JExpr toBytecode(MainLeekBlock mainblock, BytecodeWriter writer) {
+		// Avant les valeurs, comme JavaWriter.addPosition : un appel dans une valeur l'emporte
+		writer.position(openingBrace.getLocation());
 		var keys = new java.util.ArrayList<JExpr>();
 		var values = new java.util.ArrayList<JExpr>();
 		for (var entry : mValues.entrySet()) {
