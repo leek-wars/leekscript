@@ -1157,11 +1157,10 @@ public class MainLeekBlock extends AbstractLeekBlock {
 		declareBytecodeFields(writer, classes);
 		for (var module : writer.getModuleWriters()) declareBytecodeFields(module, classes);
 		java.util.function.BiFunction<FunctionBlock, BytecodeWriter, leekscript.compiler.bytecode.JExpr> functionValue = (function, w) -> function.bytecodeFunctionValue(this, w);
-		if (writer.isMultiClass()) {
-			var java = new ArrayList<>(mJavaFunctionValues.getOrDefault(null, List.of()));
-			for (var module : writer.getModuleWriters()) java.addAll(mJavaFunctionValues.getOrDefault(module.module, List.of()));
-			writer.predeclareFunctionValues(java, functionValue);
-		}
+		// Les valeurs fonction du Java, même celles que seul du code mort lit (javac les écrit)
+		var javaValues = new ArrayList<>(mJavaFunctionValues.getOrDefault(null, List.of()));
+		for (var module : writer.getModuleWriters()) javaValues.addAll(mJavaFunctionValues.getOrDefault(module.module, List.of()));
+		writer.predeclareFunctionValues(javaValues, functionValue);
 		for (var function : writer.getPredeclaredFunctionValues()) writer.functionValue(function, w -> functionValue.apply(function, w));
 
 		writeRootClassesBytecode(writer, classes);

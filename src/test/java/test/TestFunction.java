@@ -19,6 +19,11 @@ public class TestFunction extends TestCommon {
 		code_v3_("return function() {}").equals("#Anonymous Function");
 		code_v3_("return Function() {}").error(Error.CANT_ADD_INSTRUCTION_AFTER_BREAK);
 		code_v3_("return FUNCTION() {}").error(Error.CANT_ADD_INSTRUCTION_AFTER_BREAK);
+
+		// Fonctions anonymes et valeurs fonction dans du code mort
+		code_v1("function b() { return 1 } function f() { if (true) return 1 var g = function(x) { var h = function() { return b() } return x } } return f()").equals("1");
+		code_v1("function b() { return 1 } if (false) { var g = function(x) { var h = function() { return b() } return x } } return 1").equals("1");
+		code("function b() { return 1 } function f() { if (true) return 1 var g = function(x) { return b } } return f()").equals("1");
 	}
 
 	@Test
