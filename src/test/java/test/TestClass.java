@@ -611,4 +611,13 @@ public class TestClass extends TestCommon {
 		code("(true ? 2 + 2 : 2 + 2); return 1").equals("1");
 		code("var a = 0; (a == 0 ? a++ : a--); return a").equals("1");
 	}
+
+	@Test
+	public void testMethodKeysOverridesRuntime() throws Exception {
+		section("Méthode keys() typée : redéfinit celle des objets");
+		code_v4_("class D { public Array<integer> keys() { return [7] } } var d = [new D()][0] return d.keys()").equals("[7]");
+		code_v4_("class D { public Array<integer> keys() { return [7] } } class L extends D {} var d = [new L()][0] return d.keys()").equals("[7]");
+		code_v4_("class D { public Array<integer> keys() { return [7] } } class L extends D { public Array<integer> keys() { return [8] } } var d = [new L()][0] return d.keys()").equals("[8]");
+		code_v4_("class D { a = 1 } var d = [new D()][0] return d.keys()").equals("[\"a\"]");
+	}
 }

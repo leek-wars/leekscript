@@ -1587,15 +1587,36 @@ public class ClassDeclarationInstruction extends LeekInstruction implements leek
 	 * chaque ancêtre qui la déclare autrement, qui appelle celle-ci, comme javac. Sans elle, un appel
 	 * typé par l'ancêtre (`Animal a = new Dog(); a.who()`) garderait la version de l'ancêtre.
 	 */
+	// Les méthodes d'instance publiques `u_<nom>` d'une classe du runtime (NativeObjectLeekValue.u_keys), par nom
+	private static final ClassValue<java.util.Map<String, List<java.lang.reflect.Method>>> RUNTIME_USER_METHODS = new ClassValue<>() {
+		@Override
+		protected java.util.Map<String, List<java.lang.reflect.Method>> computeValue(Class<?> type) {
+			var methods = new java.util.HashMap<String, List<java.lang.reflect.Method>>();
+			for (var m : type.getMethods()) {
+				if (m.getName().startsWith("u_") && !java.lang.reflect.Modifier.isStatic(m.getModifiers())) methods.computeIfAbsent(m.getName(), k -> new ArrayList<>()).add(m);
+			}
+			return methods;
+		}
+	};
+
 	private void writeBytecodeBridges(MainLeekBlock mainblock, BytecodeWriter writer, String name, int arity, List<Class<?>> params, Class<?> returnClass, List<Class<?>> annotations) {
-		var bridged = new java.util.HashSet<Class<?>>();
+		var bridged = new java.util.LinkedHashSet<Class<?>>();
+		// La classe du runtime que la racine étend : au-dessus des talons de la classe et de ses ancêtres
+		var runtime = writer.typeNamed(bytecodeName()).getSuperclass();
 		for (var ancestor = parent; ancestor != null && !ancestor.internal; ancestor = ancestor.parent) {
+			runtime = runtime.getSuperclass();
 			var versions = ancestor.methods.get(name);
 			var inherited = versions == null ? null : versions.get(arity);
 			if (inherited == null) continue;
 			var ancestorParams = bytecodeParameters(mainblock, writer, inherited.block, arity);
 			var ancestorReturn = writer.primitiveClass(inherited.block.getType().returnType());
-			if (!ancestorParams.equals(params) || ancestorReturn == returnClass || !bridged.add(ancestorReturn)) continue;
+			if (ancestorParams.equals(params) && ancestorReturn != returnClass) bridged.add(ancestorReturn);
+		}
+		// Une méthode de la classe du runtime que la classe racine étend (`Object u_keys()` de NativeObjectLeekValue)
+		for (var m : RUNTIME_USER_METHODS.get(runtime).getOrDefault("u_" + name, List.of())) {
+			if (List.of(m.getParameterTypes()).equals(params) && m.getReturnType() != returnClass && m.getReturnType().isAssignableFrom(returnClass)) bridged.add(m.getReturnType());
+		}
+		for (var ancestorReturn : bridged) {
 			writer.writeMethod("u_" + name, ClassFile.ACC_PUBLIC | ClassFile.ACC_SYNTHETIC | ClassFile.ACC_BRIDGE, params, ancestorReturn, annotations, () -> {
 				var args = new ArrayList<JExpr>();
 				for (int i = 0; i < params.size(); i++) args.add(new JExpr.Read(new BytecodeWriter.LocalVar(BytecodeWriter.parameterSlot(params, i), params.get(i), "p" + i)));
