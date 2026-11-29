@@ -113,20 +113,23 @@ public final class GenericFunctions {
 	 */
 	public static JExpr functionValue(BytecodeWriter writer, leekscript.runner.LeekFunctions function) {
 		var versions = function.getVersions();
-		var keys = new String[versions.length];
-		for (int i = 0; i < versions.length; i++) keys[i] = writer.genericFunction(List.of(versions[i]), false);
-		int count = versions[0].arguments.length;
+		// Une enveloppe par groupe de versions (CallableVersion.valueGroups), comme JavaWriter
+		var groups = CallableVersion.valueGroups(versions);
+		var keys = new String[groups.size()];
+		for (int i = 0; i < groups.size(); i++) keys[i] = writer.genericFunction(groups.get(i), false);
+		int count = groups.get(0).get(0).arguments.length;
 		var runParams = List.<Class<?>>of(leekscript.runner.AI.class, Object.class, Object[].class);
 		return writer.anonymous(leekscript.runner.values.FunctionLeekValue.class, List.of(JExpr.of(count), JExpr.of("#Function " + function.getName())),
 			List.of(new BytecodeWriter.AnonymousMethod("run", ClassFile.ACC_PUBLIC | ClassFile.ACC_VARARGS, runParams, Object.class, () -> {
 				var values = new JExpr.Read(new BytecodeWriter.LocalVar(3, Object[].class, "values"));
 				var length = new JExpr.ArrayLength(values);
 				if (function.getOperations() >= 0) writer.counter(function.getOperations());
-				if (versions.length > 1) {
-					for (int i = 0; i < versions.length; i++) {
+				if (groups.size() > 1) {
+					for (int i = 0; i < groups.size(); i++) {
+						int arity = groups.get(i).get(0).arguments.length;
 						var next = writer.newLabel();
-						writer.jump(new JExpr.Binary("==", length, JExpr.of(versions[i].arguments.length)), false, next);
-						writer.emitReturn(call(writer, List.of(versions[i]), keys[i], valueArguments(writer, values, versions[i].arguments.length)), Object.class);
+						writer.jump(new JExpr.Binary("==", length, JExpr.of(arity)), false, next);
+						writer.emitReturn(call(writer, groups.get(i), keys[i], valueArguments(writer, values, arity)), Object.class);
 						writer.bind(next);
 					}
 				}
@@ -134,7 +137,7 @@ public final class GenericFunctions {
 				writer.jump(new JExpr.Binary("<", length, JExpr.of(count)), false, enough);
 				writer.emitReturn(JExpr.nul(), Object.class);
 				writer.bind(enough);
-				writer.emitReturn(call(writer, List.of(versions[0]), keys[0], valueArguments(writer, values, count)), Object.class);
+				writer.emitReturn(call(writer, groups.get(0), keys[0], valueArguments(writer, values, count)), Object.class);
 			})));
 	}
 

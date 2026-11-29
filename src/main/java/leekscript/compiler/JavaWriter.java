@@ -927,8 +927,7 @@ public class JavaWriter {
 	 * y est une erreur, au lieu d'un avertissement et de la valeur par défaut de l'appel.
 	 */
 	public String generateGenericFunction(ArrayList<CallableVersion> versions, boolean strictNull) {
-		String key = versions.get(0).function.getName();
-		for (var version : versions) key += "_" + version.getParametersSignature();
+		String key = CallableVersion.genericKey(versions);
 		// Seule une enveloppe qui convertit un integer/real change en strict : pas de doublon sinon
 		if (strictNull && versions.stream().anyMatch(JavaWriter::convertsNumberArgument)) {
 			key += "_strict";
@@ -974,12 +973,8 @@ public class JavaWriter {
 	}
 
 	public void generateAnonymousSystemFunction(LeekFunctions system_function) {
-		anonymousSystemFunctions.add(system_function);
-		for (var version : system_function.getVersions()) {
-			var list = new ArrayList<CallableVersion>();
-			list.add(version);
-			generateGenericFunction(list);
-		}
+		if (!anonymousSystemFunctions.add(system_function)) return;
+		for (var group : CallableVersion.valueGroups(system_function.getVersions())) generateGenericFunction(new ArrayList<>(group));
 	}
 
 	/**
@@ -1073,33 +1068,30 @@ public class JavaWriter {
 			if (operationsEnabled && function.getOperations() >= 0) {
 				addLine("ops(" + function.getOperations() + ");");
 			}
-			if (function.getVersions().length > 1) {
-				for (var version : function.getVersions()) {
-					addCode("if (values.length == " + version.arguments.length + ") return " + function.getStandardClass() + "_" + function.getName() + "_" + version.getParametersSignature() + "(");
-					for (var a = 0; a < version.arguments.length; ++a) {
-						if (a > 0) addCode(", ");
-						if (block.getVersion() == 1) {
-							addCode("load(values[" + a + "])");
-						} else {
-							addCode("values[" + a + "]");
-						}
-					}
+			// Une enveloppe par groupe de versions (cf CallableVersion.valueGroups), choisie par le nombre d'arguments
+			var groups = CallableVersion.valueGroups(function.getVersions());
+			if (groups.size() > 1) {
+				for (var group : groups) {
+					addCode("if (values.length == " + group.get(0).arguments.length + ") return " + function.getStandardClass() + "_" + CallableVersion.genericKey(group) + "(");
+					writeValueArguments(block, group.get(0).arguments.length);
 					addLine(");");
 				}
 			}
-			addCode("if (values.length < " + function.getVersions()[0].arguments.length + ") return null;");
-			addCode("return " + function.getStandardClass() + "_" + function.getName() + "_" + function.getVersions()[0].getParametersSignature() + "(");
-			for (var a = 0; a < function.getVersions()[0].arguments.length; ++a) {
-				if (a > 0) addCode(", ");
-				if (block.getVersion() == 1) {
-					addCode("load(values[" + a + "])");
-				} else {
-					addCode("values[" + a + "]");
-				}
-			}
+			var first = groups.get(0);
+			addCode("if (values.length < " + first.get(0).arguments.length + ") return null;");
+			addCode("return " + function.getStandardClass() + "_" + CallableVersion.genericKey(first) + "(");
+			writeValueArguments(block, first.get(0).arguments.length);
 			addLine(");");
 			addLine("}};");
 			addLine();
+		}
+	}
+
+	/** `values[0], values[1]…` d'une valeur fonction, chacun par `load()` en v1. */
+	private void writeValueArguments(MainLeekBlock block, int count) {
+		for (var a = 0; a < count; ++a) {
+			if (a > 0) addCode(", ");
+			addCode(block.getVersion() == 1 ? "load(values[" + a + "])" : "values[" + a + "]");
 		}
 	}
 

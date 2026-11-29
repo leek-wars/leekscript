@@ -691,14 +691,12 @@ public class BytecodeWriter {
 
 	/** Enregistre l'enveloppe générique des versions d'une fonction système et rend son nom de clé, comme JavaWriter. */
 	public String genericFunction(List<leekscript.runner.CallableVersion> versions, boolean strictNull) {
-		String key = versions.get(0).function.getName();
-		for (var version : versions) key += "_" + version.getParametersSignature();
+		String key = leekscript.runner.CallableVersion.genericKey(versions);
 		if (strictNull && versions.stream().anyMatch(GenericFunctions::convertsNumberArgument)) {
 			key += "_strict";
 			strictGenericFunctions.add(key);
 		}
-		// Deux jeux de versions sous la même clé (`intervalMin` : intervalle réel ou entier, même
-		// signature) : JavaWriter garde le dernier écrit, dans son ordre à lui, que le backend ne suit pas
+		// Invariant : une clé, un jeu de versions (sinon JavaWriter garderait le dernier, dans son ordre à lui)
 		var previous = genericFunctions.put(key, versions);
 		if (previous != null && !previous.equals(versions)) throw new Unsupported("enveloppes génériques en conflit");
 		return key;
@@ -817,7 +815,7 @@ public class BytecodeWriter {
 	public void predeclareSystemFunctionValues(java.util.Collection<leekscript.runner.LeekFunctions> functions) {
 		for (var function : functions) {
 			// Les enveloppes génériques qu'appelle la valeur, enregistrées avant toute écriture de la classe
-			for (var version : function.getVersions()) genericFunction(List.of(version), false);
+			for (var group : leekscript.runner.CallableVersion.valueGroups(function.getVersions())) genericFunction(group, false);
 			functionValue(GenericFunctions.valueField(function), () -> GenericFunctions.functionValue(this, function));
 		}
 	}

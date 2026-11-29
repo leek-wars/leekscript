@@ -48,12 +48,46 @@ public class CallableVersion {
 		return copy;
 	}
 
+	/**
+	 * La signature des paramètres, qui nomme l'enveloppe générique de la version. Un intervalle y porte le
+	 * type de ses bornes (`ti`, `tr`) : `t` seul donnait le même nom aux deux versions d'intervalMin.
+	 */
 	public String getParametersSignature() {
+		return signature(true);
+	}
+
+	private String signature(boolean intervalBounds) {
 		String r = "";
 		for (var argument : arguments) {
 			r += argument.getSignature();
+			if (intervalBounds && argument instanceof leekscript.common.IntervalType) r += argument.element().getSignature();
 		}
 		return r;
+	}
+
+	/**
+	 * Les versions d'une fonction utilisée comme valeur, par enveloppe : chacune seule, sauf celles de même
+	 * arité que seul le type de bornes d'un intervalle distingue (intervalMin, intervalToArray…), qui
+	 * partageaient une enveloppe où la dernière l'emportait. Elles sont réunies dans une enveloppe qui garde
+	 * cette dernière en repli (ses conversions, le comportement d'avant) et essaie les autres par instanceof.
+	 * La première version d'un groupe est le repli de son enveloppe.
+	 */
+	/** Le nom (sans classe) de l'enveloppe générique des versions `versions` : `<fonction>_<signature>_…`. */
+	public static String genericKey(java.util.List<CallableVersion> versions) {
+		var key = new StringBuilder(versions.get(0).function.getName());
+		for (var version : versions) key.append('_').append(version.getParametersSignature());
+		return key.toString();
+	}
+
+	public static java.util.List<java.util.List<CallableVersion>> valueGroups(CallableVersion[] versions) {
+		var groups = new java.util.LinkedHashMap<String, java.util.List<CallableVersion>>();
+		for (var version : versions) groups.computeIfAbsent(version.arguments.length + ":" + version.signature(false), k -> new java.util.ArrayList<>()).add(version);
+		var result = new java.util.ArrayList<java.util.List<CallableVersion>>();
+		for (var group : groups.values()) {
+			if (group.size() > 1) group.add(0, group.remove(group.size() - 1));
+			result.add(group);
+		}
+		return result;
 	}
 
 	public String toString() {

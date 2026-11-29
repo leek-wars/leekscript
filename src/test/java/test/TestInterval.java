@@ -62,6 +62,13 @@ public class TestInterval extends TestCommon {
 	@Test
 	public void testInterval_intervalMin() throws Exception {
 		section("Interval.intervalMin");
+		// Comme valeur : les deux versions (bornes entières ou réelles) choisies à l'exécution
+		code_v2_("var f = intervalMin return [f([1..5]), f([1.5..4.5])]").equals("[1, 1.5]");
+		code_v2_("var f = intervalMax return [f([1..5]), f([1.5..4.5])]").equals("[5, 4.5]");
+		// L'ancienne version retenue garde son comportement (pas entier sur un intervalle entier), l'autre s'y ajoute
+		code_v2_("var f = intervalToArray return [f([1..5], 2), f([1.0..2.0], 0.5)]").equals("[[1.0, 3.0, 5.0], [1.0, 1.5, 2.0]]");
+		code_v2_("var f = intervalMin return f(12)").equals("0");
+		code_v2_("var f = intervalSize return [f([1..5]), f([1.5..4.5])]").equals("[4, 3.0]");
 		code("return intervalMin([1..2])").equals("1");
 		code("return intervalMin([1.0 .. 2.0])").almost(1.0);
 		code("return intervalMin([-10..-2])").equals("-10");
