@@ -109,7 +109,7 @@ public final class GenericFunctions {
 	 * Une fonction système utilisée comme valeur (JavaWriter.writeAnonymousSystemFunctions) : le champ
 	 * `<Classe>_<nom>`, une FunctionLeekValue anonyme dont `run` facture le coût de la fonction puis
 	 * appelle l'enveloppe générique de la version de même arité (la première si elle seule convient).
-	 * Les enveloppes sont enregistrées ici, avant l'écriture de la classe.
+	 * Ses enveloppes sont enregistrées à la prédéclaration (BytecodeWriter.predeclareSystemFunctionValues).
 	 */
 	public static JExpr functionValue(BytecodeWriter writer, leekscript.runner.LeekFunctions function) {
 		var versions = function.getVersions();

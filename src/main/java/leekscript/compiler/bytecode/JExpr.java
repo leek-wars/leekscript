@@ -91,8 +91,19 @@ public sealed interface JExpr {
 	/** Affectation composée native `x op= e` : `x = (T) (x op e)` (JLS 15.26.2). */
 	record Compound(BytecodeWriter.Slot var, String op, JExpr value) implements JExpr {}
 
-	/** `x++`, `x--`, `++x`, `--x` sur une variable primitive. */
+	/** `x++`, `x--`, `++x`, `--x` sur une variable numérique, primitive ou boxée (Long, Double). */
 	record Inc(BytecodeWriter.Slot var, boolean increment, boolean prefix) implements JExpr {}
+
+	/**
+	 * Expression switch `(switch (0) { default -> { <instructions> yield <valeur>; } })` de JavaWriter, qui
+	 * lie des locales au milieu d'une expression : javac l'écrit en `iconst_0; lookupswitch` sans cas.
+	 */
+	record SwitchYield(List<JExpr> statements, JExpr value) implements JExpr {}
+
+	/** `value`, précédée de `statements` dans une expression switch s'il y en a. */
+	static JExpr yielding(List<JExpr> statements, JExpr value) {
+		return statements.isEmpty() ? value : new SwitchYield(statements, value);
+	}
 
 	/** Ternaire `c ? a : b`. */
 	record Cond(JExpr condition, JExpr then, JExpr otherwise) implements JExpr {}

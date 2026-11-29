@@ -15,6 +15,7 @@ import leekscript.compiler.bytecode.BytecodeWriter;
 import leekscript.compiler.bytecode.JExpr;
 import leekscript.compiler.bytecode.Unsupported;
 import leekscript.runner.AI;
+import leekscript.runner.values.BigIntegerValue;
 import leekscript.runner.values.LeekValue;
 import leekscript.runner.values.LeekValueType;
 import leekscript.common.ArrayType;
@@ -1267,17 +1268,18 @@ public class LeekExpression extends Expression {
 			return e;
 		}
 		case Operators.INTEGER_DIVISION:
-			return bytecodeIntBinary(mainblock, writer, "/");
+			return bytecodeIntBinary(mainblock, writer, "/", "bigIntdiv", "intdivAny");
 		case Operators.POWER:
 			if (mExpression1.getType() == Type.NULL && mExpression2.getType() == Type.NULL) return JExpr.of(1l);
 			if (mExpression1.getType() == Type.NULL && mExpression2.getType().isNumber()) return JExpr.call("pow", JExpr.of(0l), writer.expr(mainblock, mExpression2));
 			return new JExpr.Cast(writer.javaClass(type), bytecodeCall(mainblock, writer, "pow"));
-		case Operators.BITAND: return bytecodeIntBinary(mainblock, writer, "&");
-		case Operators.BITOR: return bytecodeIntBinary(mainblock, writer, "|");
-		case Operators.BITXOR: return bytecodeIntBinary(mainblock, writer, "^");
-		case Operators.SHIFT_LEFT: return bytecodeIntBinary(mainblock, writer, "<<");
-		case Operators.SHIFT_RIGHT: return bytecodeIntBinary(mainblock, writer, ">>");
-		case Operators.SHIFT_UNSIGNED_RIGHT: return bytecodeIntBinary(mainblock, writer, ">>>");
+		case Operators.BITAND: return bytecodeIntBinary(mainblock, writer, "&", "bigAnd", "bandAny");
+		case Operators.BITOR: return bytecodeIntBinary(mainblock, writer, "|", "bigOr", "borAny");
+		case Operators.BITXOR: return bytecodeIntBinary(mainblock, writer, "^", "bigXor", "bxorAny");
+		case Operators.SHIFT_LEFT: return bytecodeIntBinary(mainblock, writer, "<<", "bigShl", "shlAny");
+		case Operators.SHIFT_RIGHT: return bytecodeIntBinary(mainblock, writer, ">>", "bigShr", "shrAny");
+		// (le Java écrit bigShr pour `>>>` d'un big_integer)
+		case Operators.SHIFT_UNSIGNED_RIGHT: return bytecodeIntBinary(mainblock, writer, ">>>", "bigShr", "ushrAny");
 		case Operators.EQUALS_EQUALS:
 			if (mExpression2 instanceof LeekNull) {
 				if (mExpression1.getType() == Type.BOOL || mExpression1.getType().isNumber()) return JExpr.of(false);
@@ -1317,12 +1319,12 @@ public class LeekExpression extends Expression {
 		case Operators.NOT:
 			return new JExpr.Unary("!", writer.getBoolean(mainblock, mExpression2));
 		case Operators.BITNOT:
-			if (type == Type.BIG_INT) throw new Unsupported("big_integer");
+			if (type == Type.BIG_INT) return new JExpr.Cast(BigIntegerValue.class, JExpr.call("bigNot", writer.expr(mainblock, mExpression2)));
 			return JExpr.call(type instanceof CompoundType ? "bnotAny" : "bnot", writer.expr(mainblock, mExpression2));
 		case Operators.UNARY_MINUS:
 			if (mExpression2.getType().isPrimitiveNumber()) return new JExpr.Unary("-", writer.compileTyped(mainblock, mExpression2));
-			if (type == Type.BIG_INT) throw new Unsupported("big_integer");
-			return JExpr.call("minus", writer.expr(mainblock, mExpression2));
+			JExpr minus = JExpr.call("minus", writer.expr(mainblock, mExpression2));
+			return type == Type.BIG_INT ? new JExpr.Cast(BigIntegerValue.class, minus) : minus;
 		case Operators.INCREMENT:
 		case Operators.DECREMENT:
 		case Operators.PRE_INCREMENT:
@@ -1350,6 +1352,7 @@ public class LeekExpression extends Expression {
 		case Operators.SHIFT_LEFT_ASSIGN:
 		case Operators.SHIFT_RIGHT_ASSIGN:
 		case Operators.SHIFT_UNSIGNED_RIGHT_ASSIGN:
+		case Operators.COALESCE_ASSIGN:
 			return mExpression1.bytecodeAssign(mainblock, writer, mOperator, mExpression2);
 		case Operators.REFERENCE:
 			return writer.expr(mainblock, mExpression2);
@@ -1426,9 +1429,13 @@ public class LeekExpression extends Expression {
 		return bytecodeCall(mainblock, writer, method);
 	}
 
-	/** `\`, opérateurs de bits et décalages sur des integer (big_integer et types composés : pas encore). */
-	private JExpr bytecodeIntBinary(MainLeekBlock mainblock, BytecodeWriter writer, String javaOperator) {
-		if (type == Type.BIG_INT || type instanceof CompoundType) throw new Unsupported(javaOperator + " sur " + type);
+	/**
+	 * `\`, opérateurs de bits et décalages : natifs sur des integer, `(BigIntegerValue) bigX(a, b)` sur un
+	 * big_integer, `xAny(a, b)` sur un type composé (la promotion se décide au runtime).
+	 */
+	private JExpr bytecodeIntBinary(MainLeekBlock mainblock, BytecodeWriter writer, String javaOperator, String bigMethod, String anyMethod) {
+		if (type == Type.BIG_INT) return new JExpr.Cast(BigIntegerValue.class, bytecodeCall(mainblock, writer, bigMethod));
+		if (type instanceof CompoundType) return bytecodeCall(mainblock, writer, anyMethod);
 		return new JExpr.Binary(javaOperator, writer.getInt(mainblock, mExpression1), writer.getInt(mainblock, mExpression2));
 	}
 

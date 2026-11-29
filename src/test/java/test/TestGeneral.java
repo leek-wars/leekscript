@@ -467,4 +467,11 @@ public class TestGeneral extends TestCommon {
 		code_strict_v4_("global g = 5; function f() { return g } return 0").warning(Error.UNUSED_FUNCTION);
 	}
 
+
+	@Test
+	public void testLongJump() throws Exception {
+		section("Saut de plus de 32 Ko (goto_w)");
+		code_v4_("var x = 1 var a = 0 if (x) { " + "a += 1 ".repeat(2500) + "} return a").equals("2500");
+		code_v4_("var x = 0 var a = 0 while (x < 2) { x++ if (x == 2) { break } " + "a += 1 ".repeat(2500) + "} return a").equals("2500");
+	}
 }

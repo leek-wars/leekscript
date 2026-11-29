@@ -125,6 +125,8 @@ public class TestSwitchOpt extends TestCommon {
 		// Chaînes de même hashCode ("Aa" et "BB") : départagées par equals
 		code_v3_("string x = 'BB' switch (x) { case 'Aa': return 1 case 'BB': return 2 case 'c': return 3 } return 0").equals("2");
 		code_v3_("var x = 'Aa' switch (x) { case 'BB': return 2 case 'Aa': return 1 default: return 0 }").equals("1");
+		// Deux littéraux de même valeur (`\t` et une vraie tabulation) : le premier cas, comme la chaîne eq()
+		code_v3_("var s = '\\t' switch (s) { case '\\t': return 1 case '\t': return 2 } return 0").equals("1");
 		code_v3_("var x = 'C#' switch (x) { case 'Aa': case 'BB': return 1 case 'C#': return 2 } return 0").equals("2");
 		code_v3_("string? x = null switch (x) { case 'a': return 1 default: return 'd' }").equals("\"d\"");
 		// Labels serrés (tableswitch) ou épars (lookupswitch), hors plage int

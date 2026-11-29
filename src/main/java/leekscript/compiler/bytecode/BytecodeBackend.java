@@ -121,13 +121,18 @@ public final class BytecodeBackend {
 			// Une valeur fonction demandée à une classe de module déjà écrite : on recommence en la
 			// déclarant d'avance (une par reprise, autant que le programme en a)
 			var predeclared = new java.util.LinkedHashSet<leekscript.compiler.bloc.FunctionBlock>();
+			// Un saut de plus de 32 Ko : on recommence en enregistrant les corps (cf BytecodeWriter.LongJumps)
+			boolean record = false;
 			while (true) {
 				try {
-					var result = build(main, file, className, options, predeclared);
+					var result = build(main, file, className, options, predeclared, record);
 					compiled.increment();
 					return result;
 				} catch (BytecodeWriter.Retry retry) {
 					if (!predeclared.add(retry.function)) throw new IllegalStateException("valeur fonction redemandée " + retry.function.getName());
+				} catch (BytecodeWriter.LongJumps jumps) {
+					if (record) throw new Unsupported("saut long hors d'une méthode enregistrée");
+					record = true;
 				}
 			}
 		} catch (Unsupported e) {
@@ -172,7 +177,7 @@ public final class BytecodeBackend {
 		return null;
 	}
 
-	private static Result build(MainLeekBlock main, AIFile file, String className, Options options, java.util.Set<leekscript.compiler.bloc.FunctionBlock> predeclared) {
+	private static Result build(MainLeekBlock main, AIFile file, String className, Options options, java.util.Set<leekscript.compiler.bloc.FunctionBlock> predeclared, boolean recordBodies) {
 		var root = JTypes.forName(file.getRootClass());
 		var thisDesc = ClassDesc.of(className);
 		var rootDesc = JTypes.desc(root);
@@ -187,6 +192,7 @@ public final class BytecodeBackend {
 		var resolver = generated.orElse(RUNTIME_HIERARCHY);
 		var classFile = ClassFile.of(ClassFile.ClassHierarchyResolverOption.of(resolver));
 		var writer = new BytecodeWriter(options, version, new BytecodeWriter.ClassContext(thisDesc, root, root, null), classFile, hierarchy);
+		if (recordBodies) writer.recordBodies();
 		writer.setPredeclaredFunctionValues(predeclared);
 
 		long t0 = System.nanoTime();

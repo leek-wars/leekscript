@@ -315,11 +315,10 @@ public class LeekArrayAccess extends Expression {
 				stride.writeJavaCode(mainblock, writer, false);
 			}
 			writer.addCode(")");
-		} else if (mTabular instanceof LeekVariable v && v.getVariableType() == VariableType.THIS && mCase instanceof LeekString ls
-				&& v.getType() instanceof ClassType ct && ct.getClassDeclaration().hasField(ls.getText())) {
+		} else if (declaredThisField() != null) {
 			// Champ d'instance déclaré : même code que `this.champ`. Tout autre nom passe par
 			// l'accès dynamique, sinon javac le résoudrait dans la portée Java de la classe générée.
-			writer.addCode(ls.getText());
+			writer.addCode(declaredThisField());
 		} else if (mTabular.getType() instanceof LegacyArrayType) {
 			mTabular.writeJavaCode(mainblock, writer, true);
 			writer.addCode(".get(");
@@ -375,7 +374,9 @@ public class LeekArrayAccess extends Expression {
 		if (mTabular.getType() == Type.STRING) {
 			return JExpr.call("getString", writer.getString(mainblock, mTabular), writer.expr(mainblock, mCase));
 		}
-		if (mTabular instanceof LeekVariable v && v.getVariableType() == VariableType.THIS) throw new Unsupported("this[…]");
+		// `this['champ']` d'un champ déclaré : le champ Java, comme `this.champ` ; tout autre nom, l'accès dynamique
+		var thisField = declaredThisField();
+		if (thisField != null) return new JExpr.Read(writer.fieldNamed(thisField));
 		if (mTabular.getType() instanceof LegacyArrayType) {
 			return new JExpr.Call(writer.expr(mainblock, mTabular), "get", List.of(writer.expr(mainblock, mCase)));
 		}
@@ -469,6 +470,7 @@ public class LeekArrayAccess extends Expression {
 	public JExpr bytecodeAssign(MainLeekBlock mainblock, BytecodeWriter writer, int operator, Expression value) {
 		switch (operator) {
 			case Operators.ASSIGN: return bytecodeSet(mainblock, writer, value);
+			case Operators.COALESCE_ASSIGN: return bytecodeCoalesceEq(mainblock, writer, value);
 			case Operators.INCREMENT: return bytecodePut(mainblock, writer, "put_inc", List.of());
 			case Operators.PRE_INCREMENT: return bytecodePut(mainblock, writer, "put_pre_inc", List.of());
 			case Operators.DECREMENT: return bytecodePut(mainblock, writer, "put_dec", List.of());
@@ -562,15 +564,49 @@ public class LeekArrayAccess extends Expression {
 		return bytecodePut(mainblock, writer, target != null ? converted : helper, rest);
 	}
 
-	/** writePut : `helper(tableau, clé, …reste, classe)`. */
+	/** writePut : `helper(tableau, clé, rest…, classe)` ; en v5 strict sur une map, tableau et clé liés puis contrôlés par requireMapKey. */
 	private JExpr bytecodePut(MainLeekBlock mainblock, BytecodeWriter writer, String helper, List<JExpr> rest) {
-		if (strict && LanguageFeature.STRICT_MISSING_MAP_KEY.enabledIn(mainblock.getVersion()) && mayBeMap()) throw new Unsupported("clé de map contrôlée");
+		JExpr tabular = writer.expr(mainblock, mTabular);
+		JExpr key = writer.expr(mainblock, mCase);
+		var statements = new ArrayList<JExpr>();
+		if (strict && LanguageFeature.STRICT_MISSING_MAP_KEY.enabledIn(mainblock.getVersion()) && mayBeMap()) {
+			tabular = writer.bind(statements, "$t", tabular);
+			key = writer.bind(statements, "$k", key);
+			statements.add(JExpr.call("requireMapKey", tabular, key));
+		}
 		var arguments = new ArrayList<JExpr>();
-		arguments.add(writer.expr(mainblock, mTabular));
-		arguments.add(writer.expr(mainblock, mCase));
+		arguments.add(tabular);
+		arguments.add(key);
 		arguments.addAll(rest);
 		arguments.add(writer.classVariable(mainblock));
-		return new JExpr.Call(null, helper, arguments);
+		return JExpr.yielding(statements, new JExpr.Call(null, helper, arguments));
+	}
+
+	/**
+	 * compileCoalesceEq : `put_coalesce_eq(t, k, put_coalesce_needed(t, k) ? b : null, classe)`, `b`
+	 * évaluée seulement si l'élément est null ; tableau et clé relus, ou liés s'ils ont un effet.
+	 */
+	private JExpr bytecodeCoalesceEq(MainLeekBlock mainblock, BytecodeWriter writer, Expression expr) {
+		var fromClass = mainblock.getWordCompiler().getCurrentClass();
+		boolean lazy = !ConstantFolder.isHarmlessValue(expr, fromClass);
+		boolean bind = lazy && !(ConstantFolder.isSilentRead(mTabular, fromClass) && ConstantFolder.isSilentRead(mCase, fromClass));
+		java.util.function.Supplier<JExpr> tabular = () -> writer.expr(mainblock, mTabular);
+		java.util.function.Supplier<JExpr> key = () -> writer.expr(mainblock, mCase);
+		var statements = new ArrayList<JExpr>();
+		if (bind) {
+			var t = writer.bind(statements, "$t", tabular.get());
+			var k = writer.bind(statements, "$k", key.get());
+			tabular = () -> t;
+			key = () -> k;
+		}
+		var arguments = new ArrayList<JExpr>();
+		arguments.add(tabular.get());
+		arguments.add(key.get());
+		JExpr needed = lazy ? JExpr.call("put_coalesce_needed", tabular.get(), key.get()) : null;
+		JExpr value = writer.expr(mainblock, expr);
+		arguments.add(lazy ? new JExpr.Cond(needed, value, JExpr.nul()) : value);
+		arguments.add(writer.classVariable(mainblock));
+		return JExpr.yielding(statements, new JExpr.Call(null, "put_coalesce_eq", arguments));
 	}
 
 	@Override
@@ -784,6 +820,13 @@ public class LeekArrayAccess extends Expression {
 		writer.addCode("; requireMapKey($t" + id + ", $k" + id + "); yield " + helper + "($t" + id + ", $k" + id);
 		rest.run();
 		writer.addCode("; } })");
+	}
+
+	/** `this['champ']` d'un champ d'instance déclaré : son nom, null sinon. */
+	private String declaredThisField() {
+		if (mTabular instanceof LeekVariable v && v.getVariableType() == VariableType.THIS && mCase instanceof LeekString ls
+				&& v.getType() instanceof ClassType ct && ct.getClassDeclaration().hasField(ls.getText())) return ls.getText();
+		return null;
 	}
 
 	/** Le receveur peut-il être une map (et non seulement un tableau, une chaîne…) ? */

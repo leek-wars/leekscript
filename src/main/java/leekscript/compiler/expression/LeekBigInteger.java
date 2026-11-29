@@ -60,6 +60,11 @@ public class LeekBigInteger extends Expression {
 	}
 
 	@Override
+	public leekscript.compiler.bytecode.JExpr toBytecode(MainLeekBlock mainblock, leekscript.compiler.bytecode.BytecodeWriter writer) {
+		return new leekscript.compiler.bytecode.JExpr.New(leekscript.runner.values.BigIntegerValue.class, java.util.List.of(writer.aiThis(), leekscript.compiler.bytecode.JExpr.of(value.toString())));
+	}
+
+	@Override
 	public boolean equals(Object o) {
 		if (o instanceof LeekBigInteger) {
 			return value.equals(((LeekBigInteger) o).value);

@@ -662,6 +662,7 @@ public class LeekObjectAccess extends Expression {
 		if (isNamespaceMember()) throw new Unsupported("affectation de module");
 		var classVariable = writer.classVariable(mainblock);
 		switch (operator) {
+			case Operators.COALESCE_ASSIGN: return bytecodeCoalesceEq(mainblock, writer, value);
 			case Operators.ASSIGN: {
 				var fieldType = (this.variable != null) ? this.variable.getDeclaredType() : this.type;
 				if (this.variable != null && (bytecodeThisLike(writer) || object.getType() instanceof ClassType)) {
@@ -717,6 +718,29 @@ public class LeekObjectAccess extends Expression {
 		String typeName = target == Type.BOOL ? "BOOL" : target == Type.INT ? "INT" : target == Type.REAL ? "REAL" : "BIG_INT";
 		return new JExpr.Call(bytecodeReceiver(mainblock, writer), converted, List.of(JExpr.of(field.getWord()), writer.expr(mainblock, value),
 			new JExpr.GetStatic(operation.getDeclaringClass(), operation.name()), new JExpr.GetStatic(Type.class, typeName)));
+	}
+
+	/**
+	 * compileCoalesceEq : `field_coalesce_eq(o, "f", field_coalesce_needed(o, "f") ? b : null, classe)`,
+	 * `b` évaluée seulement si le champ est null ; l'objet relu, ou lié s'il a un effet.
+	 */
+	private JExpr bytecodeCoalesceEq(MainLeekBlock mainblock, BytecodeWriter writer, Expression expr) {
+		var fromClass = mainblock.getWordCompiler().getCurrentClass();
+		boolean lazy = !ConstantFolder.isHarmlessValue(expr, fromClass);
+		boolean bind = lazy && !ConstantFolder.isSilentRead(object, fromClass);
+		java.util.function.Supplier<JExpr> receiver = () -> bytecodeReceiver(mainblock, writer);
+		var statements = new java.util.ArrayList<JExpr>();
+		if (bind) {
+			var r = writer.bind(statements, "$r", receiver.get());
+			receiver = () -> r;
+		}
+		var name = JExpr.of(field.getWord());
+		var target = receiver.get();
+		JExpr needed = lazy ? JExpr.call("field_coalesce_needed", receiver.get(), name) : null;
+		JExpr value = writer.expr(mainblock, expr);
+		if (lazy) value = new JExpr.Cond(needed, value, JExpr.nul());
+		JExpr call = writer.fieldResultConversion(this.type, JExpr.call("field_coalesce_eq", target, name, value, writer.classVariable(mainblock)));
+		return JExpr.yielding(statements, call);
 	}
 
 	/**

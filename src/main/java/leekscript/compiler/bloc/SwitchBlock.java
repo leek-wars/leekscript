@@ -286,9 +286,9 @@ public class SwitchBlock extends AbstractLeekBlock {
 						if (constant < Integer.MIN_VALUE || constant > Integer.MAX_VALUE) return null;
 						label = String.valueOf(constant.intValue());
 					}
-					// Doublon : la chaîne retient le premier cas, alors qu'un switch Java
-					// refuserait de compiler. On préserve la sémantique en restant dessus.
-					if (!seen.add(label)) return null;
+					// Doublon, par valeur (`"\t"` et une tabulation sont deux littéraux d'une même chaîne) : la
+					// chaîne retient le premier cas, alors qu'un switch Java refuserait de compiler
+					if (!seen.add(string ? leekscript.compiler.bytecode.JTypes.javaStringValue(label) : label)) return null;
 					labels.add(label);
 				}
 			}

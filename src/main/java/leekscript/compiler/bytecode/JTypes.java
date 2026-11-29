@@ -46,8 +46,13 @@ public final class JTypes {
 	}
 
 	/** Le primitif d'un type numérique, boxé ou non ; null si le type n'est pas numérique. */
+	/** Le primitif d'un type, boxé ou non (null pour une autre référence). */
+	public static Class<?> primitive(Class<?> c) {
+		return c.isPrimitive() ? c : unbox(c);
+	}
+
 	public static Class<?> numeric(Class<?> c) {
-		var p = c.isPrimitive() ? c : unbox(c);
+		var p = primitive(c);
 		if (p == null || p == boolean.class || p == void.class) return null;
 		return p;
 	}

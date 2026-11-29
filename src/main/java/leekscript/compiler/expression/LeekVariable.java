@@ -1053,6 +1053,7 @@ public class LeekVariable extends Expression {
 
 	@Override
 	public JExpr bytecodeAssign(MainLeekBlock mainblock, BytecodeWriter writer, int operator, Expression value) {
+		if (operator == Operators.COALESCE_ASSIGN) return bytecodeCoalesceEq(mainblock, writer, value);
 		if (type == VariableType.FIELD) return bytecodeFieldAssign(mainblock, writer, operator, value);
 		if (type == VariableType.STATIC_FIELD) return bytecodeStaticFieldAssign(mainblock, writer, operator, value);
 		var globalBox = bytecodeGlobalBox(mainblock, writer);
@@ -1084,6 +1085,36 @@ public class LeekVariable extends Expression {
 			case Operators.SHIFT_UNSIGNED_RIGHT_ASSIGN: return bytecodeBitAssign(mainblock, writer, value, AI.BitOperation.USHR, ">>>");
 		}
 		throw new Unsupported("affectation " + operator);
+	}
+
+	/** compileCoalesceEq : `a ??= b`, par la boîte de la variable, setField d'un champ statique ou `a = a != null ? a : b`. */
+	private JExpr bytecodeCoalesceEq(MainLeekBlock mainblock, BytecodeWriter writer, Expression expr) {
+		if (isRedefinedFunction(mainblock)) throw new Unsupported("fonctions redéfinies");
+		if (isBoxSlot()) {
+			// `b` n'est évaluée que si la variable est null (#5300)
+			var box = type == VariableType.GLOBAL ? bytecodeGlobalField(writer) : bytecodeBox(mainblock, writer);
+			if (box == null) throw new Unsupported("??= sur une boîte " + type);
+			boolean lazy = !ConstantFolder.isHarmlessValue(expr, mainblock.getWordCompiler().getCurrentClass());
+			JExpr needed = lazy ? new JExpr.Binary("==", new JExpr.Call(new JExpr.Read(box), "get", List.of()), JExpr.nul()) : null;
+			JExpr value = writer.expr(mainblock, expr);
+			if (lazy) value = new JExpr.Cond(needed, value, JExpr.nul());
+			return new JExpr.Call(new JExpr.Read(box), "coalesce_eq", List.of(value));
+		}
+		if (type == VariableType.STATIC_FIELD) {
+			if (mainblock.getWordCompiler().getCurrentClassVariable() == null) throw new Unsupported("champ statique hors classe");
+			var name = JExpr.of(token.getWord());
+			JExpr read = new JExpr.Call(writer.classVariable(mainblock), "getField", List.of(name));
+			JExpr value = new JExpr.Cond(new JExpr.Binary("!=", read, JExpr.nul()), read, writer.expr(mainblock, expr));
+			if (this.variableType == Type.BIG_INT) value = writer.bigIntegerValueOf(value);
+			return writer.fieldResultConversion(this.variableType, new JExpr.Call(writer.classVariable(mainblock), "setField", List.of(name, value)));
+		}
+		var slot = bytecodeSlot(mainblock, writer);
+		// Emplacement primitif : jamais null, `b` n'est pas évaluée (`x = x`, comme le Java)
+		if (javaSlotType().isPrimitive()) return new JExpr.Assign(slot, new JExpr.Read(slot));
+		var read = new JExpr.Read(slot);
+		JExpr value = new JExpr.Cond(new JExpr.Binary("!=", read, JExpr.nul()), read, writer.expr(mainblock, expr));
+		if (this.variableType != Type.ANY) value = writer.castTo(this.variableType, value);
+		return new JExpr.Assign(slot, value);
 	}
 
 	/** Les affectations d'un champ statique `x` dans sa classe : méthodes de la ClassLeekValue (setField, field_add_eq…). */

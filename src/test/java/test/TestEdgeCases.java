@@ -730,4 +730,16 @@ public class TestEdgeCases extends TestCommon {
 		code_v4_("class A { public m() { var o = ['a' : ['b' : 1]] return o['a']['b'] } } return new A().m()").equals("1");
 	}
 
+
+	@Test
+	public void testCoalesceAssignForms() throws Exception {
+		section("??= : variable, élément, champ, liés une seule fois");
+		code("var x = null x ??= 42 return x").equals("42");
+		code("var t = [1, null] t[1] ??= 5 return t").equals("[1, 5]");
+		code("global n = 0 function f() { n++ return [null] } f()[0] ??= 3 return n").equals("1");
+		code("global n = 0 var t = [null] function k() { n++ return 0 } function two() { return 2 } t[k()] ??= two() return [t, n]").equals("[[2], 1]");
+		code_v2_("class A { x = null } global n = 0 global a = new A() function f() { n++ return a } function one() { return 1 } f().x ??= one() return [a.x, n]").equals("[1, 1]");
+		code_v2_("class A { static s = null static m() { s ??= 4 return s } } return A.m()").equals("4");
+		code_v2_("class A { x = 2 m() { x ??= 3 return x } } return new A().m()").equals("2");
+	}
 }

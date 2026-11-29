@@ -441,11 +441,8 @@ public class BytecodeWriter {
 		int firstSlot = slot;
 		var methodType = MethodTypeDesc.of(JTypes.desc(returnType), descs);
 		var invoked = new boolean[1];
-		java.util.function.Consumer<java.lang.classfile.CodeBuilder> handler = code -> {
-			// L'API Class-File rappelle le corps quand un saut dépasse ±32 Ko (FIX_SHORT_JUMPS) ; son
-			// émission n'est pas rejouable (classes anonymes, champs, lignes déjà posés) : javac s'en charge
-			if (invoked[0]) throw new Unsupported("saut de plus de 32 Ko");
-			invoked[0] = true;
+		var recorded = new ArrayList<java.lang.classfile.CodeElement>();
+		java.util.function.Consumer<java.lang.classfile.CodeBuilder> emit = code -> {
 			var saved = method;
 			var savedCb = cb;
 			method = new MethodState();
@@ -461,6 +458,25 @@ public class BytecodeWriter {
 			} finally {
 				method = saved;
 				cb = savedCb;
+			}
+		};
+		java.util.function.Consumer<java.lang.classfile.CodeBuilder> handler = code -> {
+			// L'API Class-File rappelle le corps quand un saut dépasse ±32 Ko (FIX_SHORT_JUMPS), alors que son
+			// émission n'est pas rejouable (classes anonymes, champs, lignes déjà posés) : la compilation reprend
+			// en enregistrant les corps (cf LongJumps), et le second appel rejoue celui-ci
+			if (invoked[0]) {
+				if (!entry.recordBodies) throw new LongJumps();
+				replay(code, recorded);
+				return;
+			}
+			invoked[0] = true;
+			if (entry.recordBodies) {
+				code.transforming((b, e) -> {
+					recorded.add(e);
+					b.with(e);
+				}, emit);
+			} else {
+				emit.accept(code);
 			}
 		};
 		if (annotations.isEmpty()) {
@@ -782,7 +798,11 @@ public class BytecodeWriter {
 
 	/** Déclare d'avance les fonctions système en valeur du Java de cette classe racine (`<Classe>_<nom>`, cf GenericFunctions.functionValue). */
 	public void predeclareSystemFunctionValues(java.util.Collection<leekscript.runner.LeekFunctions> functions) {
-		for (var function : functions) functionValue(GenericFunctions.valueField(function), () -> GenericFunctions.functionValue(this, function));
+		for (var function : functions) {
+			// Les enveloppes génériques qu'appelle la valeur, enregistrées avant toute écriture de la classe
+			for (var version : function.getVersions()) genericFunction(List.of(version), false);
+			functionValue(GenericFunctions.valueField(function), () -> GenericFunctions.functionValue(this, function));
+		}
 	}
 
 	/** Le champ d'une fonction système en valeur, déclaré d'avance depuis le Java. */
@@ -1050,14 +1070,19 @@ public class BytecodeWriter {
 			case JExpr.Cast c -> c.type();
 			case JExpr.Assign a -> a.var().type();
 			case JExpr.Compound a -> {
+				// Sur un type boxé (Long, Double d'une variable nullable narrowée) : déballé, opéré, remballé (JLS 15.26.2)
 				var t = a.var().type();
+				var p = JTypes.primitive(t);
 				var op = binaryType(new JExpr.Binary(a.op(), new JExpr.Read(a.var()), a.value()));
-				if (!t.isPrimitive() || op == boolean.class && t != boolean.class) throw new Unsupported("composée sur " + t);
+				if (p == null || op == boolean.class && p != boolean.class) throw new Unsupported("composée sur " + t);
+				// Boxé : `(Long) (x + 1.5)` est un cast que javac refuse (pas de conversion rétrécissante avant le boxing)
+				if (p != t && op != p && !JTypes.widensPrimitive(op, p)) throw new Unsupported("composée rétrécissante sur " + t);
 				yield t;
 			}
 			case JExpr.Inc i -> {
-				if (JTypes.numeric(i.var().type()) == null || !i.var().type().isPrimitive()) throw new Unsupported("++ sur " + i.var().type());
-				yield i.var().type();
+				var t = i.var().type();
+				if (JTypes.numeric(t) == null) throw new Unsupported("++ sur " + t);
+				yield t;
 			}
 			case JExpr.Unary u -> {
 				if (u.op().equals("!")) {
@@ -1070,6 +1095,7 @@ public class BytecodeWriter {
 			}
 			case JExpr.Binary b -> binaryType(b);
 			case JExpr.Cond c -> condType(typeOf(c.then()), typeOf(c.otherwise()));
+			case JExpr.SwitchYield s -> typeOf(s.value());
 		};
 	}
 
@@ -1363,6 +1389,20 @@ public class BytecodeWriter {
 				cb.labelBinding(end);
 				return t;
 			}
+			case JExpr.SwitchYield s -> {
+				// `switch (0)` à seul `default` : javac garde même le goto du yield vers l'instruction suivante
+				var t = typeOf(e);
+				var body = cb.newLabel();
+				var end = cb.newLabel();
+				cb.iconst_0();
+				cb.lookupswitch(body, List.of());
+				cb.labelBinding(body);
+				for (var statement : s.statements()) emitStatement(statement);
+				emitAs(s.value(), t);
+				cb.goto_(end);
+				cb.labelBinding(end);
+				return t;
+			}
 		}
 	}
 
@@ -1451,14 +1491,17 @@ public class BytecodeWriter {
 		loadPrepared(v);
 		var binary = new JExpr.Binary(a.op(), new JExpr.Read(v), a.value());
 		var t = emitBinary(binary, true);
-		if (t != v.type()) primitiveConversion(t, v.type());
+		var target = JTypes.primitive(v.type());
+		if (t != target) primitiveConversion(t, target);
+		if (target != v.type()) box(target);
 	}
 
 	/** `x++` & co ; `used` : la valeur de l'expression reste sur la pile. */
 	private Class<?> increment(JExpr.Inc i, boolean used) {
 		var v = i.var();
-		var k = kind(v.type());
 		if (v instanceof LocalVar l && isForeign(l)) throw new Unsupported("incrément d'une locale capturée");
+		if (!v.type().isPrimitive()) return boxedIncrement(i, used);
+		var k = kind(v.type());
 		if (k == TypeKind.INT && v instanceof LocalVar l) {
 			if (used && !i.prefix()) cb.iload(l.slot());
 			cb.iinc(l.slot(), i.increment() ? 1 : -1);
@@ -1472,14 +1515,88 @@ public class BytecodeWriter {
 			if (!(v instanceof LocalVar)) { if (k.slotSize() == 2) cb.dup2_x1(); else cb.dup_x1(); }
 			else { if (k.slotSize() == 2) cb.dup2(); else cb.dup(); }
 		}
-		switch (k) {
-			case LONG -> { cb.lconst_1(); if (i.increment()) cb.ladd(); else cb.lsub(); }
-			case DOUBLE -> { cb.dconst_1(); if (i.increment()) cb.dadd(); else cb.dsub(); }
-			case INT -> { cb.iconst_1(); if (i.increment()) cb.iadd(); else cb.isub(); }
-			default -> throw new Unsupported("++ sur " + v.type());
-		}
+		stepOne(k, i.increment(), v.type());
 		store(v, used && i.prefix());
 		return v.type();
+	}
+
+	/** `+ 1` ou `- 1` sur la valeur en haut de pile, de genre `k`. */
+	private void stepOne(TypeKind k, boolean increment, Class<?> type) {
+		switch (k) {
+			case LONG -> { cb.lconst_1(); if (increment) cb.ladd(); else cb.lsub(); }
+			case DOUBLE -> { cb.dconst_1(); if (increment) cb.dadd(); else cb.dsub(); }
+			case INT -> { cb.iconst_1(); if (increment) cb.iadd(); else cb.isub(); }
+			default -> throw new Unsupported("++ sur " + type);
+		}
+	}
+
+	/**
+	 * `x++` sur un Long/Double (javac Lower.lowerBoxedPostop) : `tmp = x; x = valueOf(x.longValue() + 1); tmp`,
+	 * temporaire compris en instruction ; préfixe : `x = valueOf(x.longValue() + 1)`, sa valeur gardée si utilisée.
+	 */
+	private Class<?> boxedIncrement(JExpr.Inc i, boolean used) {
+		var v = i.var();
+		var p = JTypes.unbox(v.type());
+		LocalVar tmp = null;
+		if (!i.prefix()) {
+			tmp = declare(new Object(), v.type(), "tmp");
+			load(v);
+			cb.astore(tmp.slot());
+		}
+		storePrepare(v);
+		loadPrepared(v);
+		unbox(v.type());
+		stepOne(kind(p), i.increment(), v.type());
+		box(p);
+		store(v, used && i.prefix());
+		if (tmp != null) {
+			cb.aload(tmp.slot());
+			if (!used) cb.pop();
+		}
+		return v.type();
+	}
+
+	/**
+	 * Lie `value` dans une nouvelle locale Object `name` (une instruction de `statements`, pour un
+	 * JExpr.SwitchYield) et rend sa lecture.
+	 */
+	public JExpr bind(List<JExpr> statements, String name, JExpr value) {
+		var local = declare(new Object(), Object.class, name);
+		statements.add(new JExpr.Assign(local, value));
+		return new JExpr.Read(local);
+	}
+
+	/** Un saut de plus de 32 Ko : la compilation reprend en enregistrant les corps des méthodes, pour les rejouer. */
+	public static final class LongJumps extends RuntimeException {
+		LongJumps() {
+			super("saut de plus de 32 Ko", null, false, false);
+		}
+	}
+
+	private boolean recordBodies = false;
+
+	/** Enregistrer les corps des méthodes (cf LongJumps). */
+	public void recordBodies() {
+		recordBodies = true;
+	}
+
+	/** Les éléments d'un corps déjà émis, dans un nouveau builder : ses étiquettes refaites (l'API refuse celles d'un autre). */
+	private static void replay(CodeBuilder code, List<java.lang.classfile.CodeElement> elements) {
+		var labels = new IdentityHashMap<Label, Label>();
+		java.util.function.Function<Label, Label> map = l -> labels.computeIfAbsent(l, k -> code.newLabel());
+		java.util.function.Function<List<SwitchCase>, List<SwitchCase>> cases = list -> list.stream().map(c -> SwitchCase.of(c.caseValue(), map.apply(c.target()))).toList();
+		for (var e : elements) {
+			switch (e) {
+				case java.lang.classfile.instruction.LabelTarget t -> code.labelBinding(map.apply(t.label()));
+				case java.lang.classfile.instruction.BranchInstruction b -> code.branch(b.opcode(), map.apply(b.target()));
+				case java.lang.classfile.instruction.LookupSwitchInstruction s -> code.lookupswitch(map.apply(s.defaultTarget()), cases.apply(s.cases()));
+				case java.lang.classfile.instruction.TableSwitchInstruction s -> code.tableswitch(s.lowValue(), s.highValue(), map.apply(s.defaultTarget()), cases.apply(s.cases()));
+				case java.lang.classfile.instruction.ExceptionCatch c -> code.exceptionCatch(map.apply(c.tryStart()), map.apply(c.tryEnd()), map.apply(c.handler()), c.catchType());
+				// (tables de débogage, que le backend n'écrit pas)
+				case java.lang.classfile.instruction.LocalVariable _, java.lang.classfile.instruction.LocalVariableType _, java.lang.classfile.instruction.CharacterRange _ -> throw new Unsupported("table de débogage rejouée");
+				default -> code.with(e);
+			}
+		}
 	}
 
 	/** Le descripteur de la méthode ou du constructeur résolu. */
@@ -1955,15 +2072,17 @@ public class BytecodeWriter {
 		if (b.op().equals("==") || b.op().equals("!=")) {
 			t = equalityKind(l, r);
 			if (t == null) {
+				// Égalité de références : opérandes en Object (l'opérateur ==(Object, Object) de javac), sans
+				// caster le résultat effacé d'un générique (`box.get() == null`)
 				if (b.right() instanceof JExpr.Lit lit && lit.value() == null) {
-					emitValue(b.left());
+					emitAs(b.left(), Object.class);
 					if (op.equals("==")) cb.ifnull(target); else cb.ifnonnull(target);
 				} else if (b.left() instanceof JExpr.Lit lit && lit.value() == null) {
-					emitValue(b.right());
+					emitAs(b.right(), Object.class);
 					if (op.equals("==")) cb.ifnull(target); else cb.ifnonnull(target);
 				} else {
-					emitValue(b.left());
-					emitValue(b.right());
+					emitAs(b.left(), Object.class);
+					emitAs(b.right(), Object.class);
 					if (op.equals("==")) cb.if_acmpeq(target); else cb.if_acmpne(target);
 				}
 				return;
@@ -2413,7 +2532,14 @@ public class BytecodeWriter {
 	}
 
 	private JExpr compileConvert(MainLeekBlock mainblock, int index, Expression value, Type type, boolean typed) {
-		if (type == Type.BIG_INT || value.getType() == Type.BIG_INT) throw new Unsupported("big_integer");
+		// big_integer (#bigint) : un cast s'il l'est déjà (le Java d'une opération rend Number/Object), valueOf sinon
+		if (type == Type.BIG_INT) {
+			if (value.getType() == Type.BIG_INT) return new JExpr.Cast(leekscript.runner.values.BigIntegerValue.class, expr(mainblock, value));
+			return bigIntegerValueOf(expr(mainblock, value));
+		}
+		if (value.getType() == Type.BIG_INT && (type == Type.INT || type == Type.REAL)) {
+			return new JExpr.Call(new JExpr.Cast(Number.class, expr(mainblock, value)), type == Type.INT ? "longValue" : "doubleValue", List.of());
+		}
 		if (type == Type.REAL && value.getType().isIntOrReal()) {
 			return new JExpr.Call(new JExpr.Cast(Number.class, expr(mainblock, value)), "doubleValue", List.of());
 		}
@@ -2603,8 +2729,14 @@ public class BytecodeWriter {
 	private JExpr callConversion(Type castType, JExpr call) {
 		if (castType == Type.INT) return JExpr.call("longint", call);
 		if (castType == Type.REAL) return JExpr.call("real", call);
-		if (castType == Type.BIG_INT) throw new Unsupported("big_integer");
+		// `/` d'un big_integer rend un double : valueOf convertit, et rend un big_integer tel quel
+		if (castType == Type.BIG_INT) return bigIntegerValueOf(call);
 		return null;
+	}
+
+	/** `BigIntegerValue.valueOf(ai, e)` : e converti en big_integer (rendu tel quel s'il l'est déjà). */
+	public JExpr bigIntegerValueOf(JExpr e) {
+		return new JExpr.StaticCall(leekscript.runner.values.BigIntegerValue.class, "valueOf", List.of(aiThis(), e));
 	}
 
 	private static final leekscript.compiler.JavaWriter DEFAULT_PROBE = new leekscript.compiler.JavaWriter(false, "PROBE", true);

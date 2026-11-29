@@ -137,7 +137,8 @@ public final class BytecodeCompare {
 						if (!m.methodName().equalsString("<init>") || m.code().isEmpty()) continue;
 						for (var element : m.code().get()) {
 							if (element instanceof InvokeInstruction i && i.opcode() == Opcode.INVOKESPECIAL && i.name().equalsString("<init>") && i.owner().equals(superclass)) {
-								superArity.put(e.getKey(), i.typeSymbol().parameterCount());
+								superArity.putIfAbsent(e.getKey(), i.typeSymbol().parameterCount());
+								break;
 							}
 						}
 					}
