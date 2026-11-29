@@ -595,6 +595,18 @@ public class LeekVariable extends Expression {
 		return isBox() || isRedefinedFunction(mainblock);
 	}
 
+	/**
+	 * La boîte `Box rfunction_<nom>` d'une fonction redéfinie (`abs = …` en v1-3, cf MainLeekBlock), là où le
+	 * Java la lit (une variable de fonction, pas un champ, une globale ou une méthode du même nom) ; null sinon.
+	 */
+	public BytecodeWriter.FieldVar bytecodeRedefinedBox(MainLeekBlock mainblock, BytecodeWriter writer) {
+		if (!isRedefinedFunction(mainblock)) return null;
+		switch (type) {
+			case FIELD, STATIC_FIELD, GLOBAL, THIS, THIS_CLASS, SUPER, METHOD, STATIC_METHOD: return null;
+			default: return writer.field(MainLeekBlock.redefinedField(token.getWord()));
+		}
+	}
+
 	/** Nom Java de la variable locale : `rfunction_x` si fonction redéfinie, `u_x` sinon. */
 	private String localName(MainLeekBlock mainblock) {
 		return (isRedefinedFunction(mainblock) ? "rfunction_" : "u_") + token.getWord();
@@ -850,7 +862,9 @@ public class LeekVariable extends Expression {
 
 	/** La boîte (Box / Wrapper) d'une variable d'itération capturée, null si elle s'écrit directement. */
 	public BytecodeWriter.Slot bytecodeIteratorBox(MainLeekBlock mainblock, BytecodeWriter writer) {
-		return bytecodeBox(mainblock, writer);
+		// (une globale v1 est une Box : `g_x.set(…)`)
+		var box = bytecodeBox(mainblock, writer);
+		return box != null ? box : bytecodeGlobalBox(mainblock, writer);
 	}
 
 	/** La variable d'itération d'un foreach, écrite telle quelle (pas de Box). */
@@ -869,6 +883,8 @@ public class LeekVariable extends Expression {
 	/** compileL d'une variable : sa boîte (getVariable d'un Wrapper), la valeur d'une variable directe. */
 	@Override
 	public JExpr bytecodeL(MainLeekBlock mainblock, BytecodeWriter writer) {
+		var redefined = bytecodeRedefinedBox(mainblock, writer);
+		if (redefined != null) return new JExpr.Read(redefined);
 		var box = bytecodeBox(mainblock, writer);
 		if (box != null) {
 			if (isWrapper()) return new JExpr.Call(new JExpr.Read(box), "getVariable", List.of());
@@ -892,6 +908,8 @@ public class LeekVariable extends Expression {
 
 	@Override
 	public JExpr bytecodeSetCopy(MainLeekBlock mainblock, BytecodeWriter writer, Expression expr) {
+		var redefined = bytecodeRedefinedBox(mainblock, writer);
+		if (redefined != null) return new JExpr.Call(new JExpr.Read(redefined), "set", List.of(writer.expr(mainblock, expr)));
 		if (type == VariableType.FIELD || type == VariableType.STATIC_FIELD || mainblock.isRedefinedFunction(token.getWord())) throw new Unsupported("copie dans " + type);
 		var global = bytecodeGlobalBox(mainblock, writer);
 		if (global != null) return new JExpr.Call(new JExpr.Read(global), "set", List.of(expr.bytecodeL(mainblock, writer)));
@@ -978,15 +996,17 @@ public class LeekVariable extends Expression {
 		// Une globale se lit telle quelle (sans writeNarrowed)
 		if (isBytecodeGlobal(mainblock)) return new JExpr.Read(bytecodeSlot(mainblock, writer));
 		var currentClass = mainblock.getWordCompiler().getCurrentClass();
+		var redefined = bytecodeRedefinedBox(mainblock, writer);
+		if (redefined != null) return new JExpr.Call(new JExpr.Read(redefined), "get", List.of());
 		// Fonction utilisateur comme valeur : le champ `ufunction_<nom>` de l'IA
 		FunctionBlock valueFunction = type == VariableType.FUNCTION ? getResolvedFunction(mainblock)
-			: type == VariableType.SYSTEM_FUNCTION && !mainblock.isRedefinedFunction(token.getWord()) ? mainblock.getUserFunction(token.getWord()) : null;
-		if (valueFunction != null && !mainblock.isRedefinedFunction(token.getWord())) {
+			: type == VariableType.SYSTEM_FUNCTION ? mainblock.getUserFunction(token.getWord()) : null;
+		if (valueFunction != null) {
 			final var function = valueFunction;
 			return new JExpr.Read(writer.functionValue(function, w -> function.bytecodeFunctionValue(mainblock, w)));
 		}
 		// Fonction système comme valeur : le champ `<Classe>_<nom>` de la classe en cours
-		if (type == VariableType.SYSTEM_FUNCTION && !mainblock.isRedefinedFunction(token.getWord())) {
+		if (type == VariableType.SYSTEM_FUNCTION) {
 			return new JExpr.Read(writer.systemFunctionValue(LeekFunctions.getValue(token.getWord(), writer.options.useExtra(), mainblock.getVersion())));
 		}
 		if (type == VariableType.THIS_CLASS) {
@@ -1053,6 +1073,13 @@ public class LeekVariable extends Expression {
 
 	@Override
 	public JExpr bytecodeAssign(MainLeekBlock mainblock, BytecodeWriter writer, int operator, Expression value) {
+		var redefined = bytecodeRedefinedBox(mainblock, writer);
+		if (redefined != null) {
+			// compileSet : `rfunction_x.set(valeur)` ; les autres affectations, par la boîte (isBoxLike)
+			if (operator == Operators.ASSIGN) return new JExpr.Call(new JExpr.Read(redefined), "set", List.of(writer.expr(mainblock, value)));
+			if (operator != Operators.COALESCE_ASSIGN) return bytecodeBoxAssign(mainblock, writer, redefined, operator, value);
+		}
+		// (??= d'une fonction redéfinie : sa boîte, dans bytecodeCoalesceEq)
 		if (operator == Operators.COALESCE_ASSIGN) return bytecodeCoalesceEq(mainblock, writer, value);
 		if (type == VariableType.FIELD) return bytecodeFieldAssign(mainblock, writer, operator, value);
 		if (type == VariableType.STATIC_FIELD) return bytecodeStaticFieldAssign(mainblock, writer, operator, value);
@@ -1089,10 +1116,12 @@ public class LeekVariable extends Expression {
 
 	/** compileCoalesceEq : `a ??= b`, par la boîte de la variable, setField d'un champ statique ou `a = a != null ? a : b`. */
 	private JExpr bytecodeCoalesceEq(MainLeekBlock mainblock, BytecodeWriter writer, Expression expr) {
-		if (isRedefinedFunction(mainblock)) throw new Unsupported("fonctions redéfinies");
-		if (isBoxSlot()) {
-			// `b` n'est évaluée que si la variable est null (#5300)
-			var box = type == VariableType.GLOBAL ? bytecodeGlobalField(writer) : bytecodeBox(mainblock, writer);
+		var redefined = bytecodeRedefinedBox(mainblock, writer);
+		// (le Java prend rfunction_x même sur une globale du même nom : cas laissé à javac)
+		if (redefined == null && isRedefinedFunction(mainblock)) throw new Unsupported("fonctions redéfinies");
+		if (redefined != null || isBoxSlot()) {
+			// `b` n'est évaluée que si la variable est null (#5300) ; fonction redéfinie : sa boîte rfunction_x
+			BytecodeWriter.Slot box = redefined != null ? redefined : type == VariableType.GLOBAL ? bytecodeGlobalField(writer) : bytecodeBox(mainblock, writer);
 			if (box == null) throw new Unsupported("??= sur une boîte " + type);
 			boolean lazy = !ConstantFolder.isHarmlessValue(expr, mainblock.getWordCompiler().getCurrentClass());
 			JExpr needed = lazy ? new JExpr.Binary("==", new JExpr.Call(new JExpr.Read(box), "get", List.of()), JExpr.nul()) : null;

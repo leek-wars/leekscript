@@ -228,6 +228,17 @@ public class LeekVariableDeclarationInstruction extends LeekInstruction implemen
 		}
 	}
 
+	/**
+	 * `var y = @e` capturée : `final var u_y = new Wrapper<T>(<boîte de e>, ops)`, la boîte partagée d'une
+	 * l-value (une globale exceptée), sinon `new Wrapper<T>(new Box(ai, e), ops)`.
+	 */
+	private void writeCapturedReferenceBytecode(MainLeekBlock mainblock, BytecodeWriter writer, Expression e) {
+		var wrapper = writer.declare(this, leekscript.runner.Wrapper.class, token.getWord(), writer.boxGeneric(leekscript.runner.Wrapper.class, type.getJavaName(mainblock.getVersion())));
+		JExpr box = e.isLeftValue() && !(e instanceof LeekVariable v && v.getVariableType() == VariableType.GLOBAL) ? e.bytecodeL(mainblock, writer)
+			: new JExpr.New(leekscript.runner.values.Box.class, java.util.List.of(writer.aiThis(), writer.expr(mainblock, e)));
+		writer.emitStatement(new JExpr.Assign(wrapper, new JExpr.New(leekscript.runner.Wrapper.class, java.util.List.of(box, JExpr.of(e.getOperations())))));
+	}
+
 	/** v1 : toute variable est une boîte, `new Box<T>(ai, v[, ops])`, ou un Wrapper si elle est capturée. */
 	private void writeBytecodeV1(MainLeekBlock mainblock, BytecodeWriter writer) {
 		var version = mainblock.getVersion();
@@ -235,8 +246,11 @@ public class LeekVariableDeclarationInstruction extends LeekInstruction implemen
 		var aiThis = writer.aiThis();
 		if (this.captured) {
 			// `final var u_x = new Wrapper<T>(new Box(ai, <compileL ou null>)[, ops]);`
-			if (mValue instanceof LeekExpression e && e.getOperator() == Operators.REFERENCE) throw new Unsupported("référence capturée v1");
 			writer.line(getLocation());
+			if (mValue instanceof LeekExpression e && e.getOperator() == Operators.REFERENCE) {
+				writeCapturedReferenceBytecode(mainblock, writer, e.getExpression2());
+				return;
+			}
 			var wrapper = writer.declare(this, leekscript.runner.Wrapper.class, token.getWord(), writer.boxGeneric(leekscript.runner.Wrapper.class, type.getJavaName(version)));
 			if (mValue != null && mValue.trim() instanceof LeekAnonymousFunction) {
 				// Comme en v2 : déclarée avant sa valeur, la fonction peut s'appeler par la variable
@@ -275,6 +289,10 @@ public class LeekVariableDeclarationInstruction extends LeekInstruction implemen
 		}
 		writer.line(getLocation());
 		if (this.captured) {
+			if (mValue instanceof LeekExpression e && e.getOperator() == Operators.REFERENCE) {
+				writeCapturedReferenceBytecode(mainblock, writer, e.getExpression2());
+				return;
+			}
 			// `final var u_x = new Wrapper<T>(new Box(ai, v)[, ops]);` : la boîte lue et écrite par les closures
 			var javaType = writer.boxGeneric(leekscript.runner.Wrapper.class, type.getJavaName(mainblock.getVersion()));
 			var wrapper = writer.declare(this, leekscript.runner.Wrapper.class, token.getWord(), javaType);
@@ -284,7 +302,6 @@ public class LeekVariableDeclarationInstruction extends LeekInstruction implemen
 				writer.emitStatement(new JExpr.Call(new JExpr.Read(wrapper), "set", java.util.List.of(writer.expr(mainblock, mValue))));
 				return;
 			}
-			if (mValue instanceof LeekExpression e && e.getOperator() == Operators.REFERENCE) throw new Unsupported("référence capturée");
 			var box = new JExpr.New(leekscript.runner.values.Box.class, java.util.List.of(writer.aiThis(), mValue != null ? writer.expr(mainblock, mValue) : JExpr.nul()));
 			var args = mValue != null && mValue.getOperations() > 0 ? java.util.List.<JExpr>of(box, JExpr.of(mValue.getOperations())) : java.util.List.<JExpr>of(box);
 			writer.emitStatement(new JExpr.Assign(wrapper, new JExpr.New(leekscript.runner.Wrapper.class, args)));

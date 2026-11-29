@@ -64,7 +64,15 @@ public sealed interface JExpr {
 	record ArrayGet(JExpr array, JExpr index) implements JExpr {}
 
 	/** `super.name(args)` : la méthode de la super-classe de la classe en cours, appelée sans liaison dynamique. */
-	record SuperCall(String name, List<JExpr> args) implements JExpr {}
+	record SuperCall(String name, List<JExpr> args, Class<?> owner) implements JExpr {
+		/**
+		 * `owner` : la classe utilisateur dont on appelle le super (`u_X.super.m()`), qui peut englober la
+		 * classe en cours (une fonction anonyme d'une de ses méthodes) ; null = la classe en cours.
+		 */
+		public SuperCall(String name, List<JExpr> args) {
+			this(name, args, null);
+		}
+	}
 
 	/** `new T[] { e1, e2… }`. */
 	record NewArray(Class<?> component, List<JExpr> elements) implements JExpr {}

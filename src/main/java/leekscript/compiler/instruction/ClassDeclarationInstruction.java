@@ -1576,6 +1576,7 @@ public class ClassDeclarationInstruction extends LeekInstruction implements leek
 					writeBytecodeBridges(mainblock, writer, method.getKey(), v.getKey(), params, returnClass, annotations);
 				}
 			}
+			writer.writeSuperAccessors(clb);
 			writer.finishClass(clb, desc);
 		}));
 		writer.addClass(desc, bytes);

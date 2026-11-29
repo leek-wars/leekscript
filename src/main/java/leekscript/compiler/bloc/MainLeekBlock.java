@@ -1131,7 +1131,6 @@ public class MainLeekBlock extends AbstractLeekBlock {
 		// (une reprise, cf BytecodeWriter.Retry, peut avoir interrompu l'écriture d'une classe)
 		getWordCompiler().setCurrentClass(null);
 		getWordCompiler().setCurrentBlock(null);
-		if (!mRedefinedFunctions.isEmpty()) throw new Unsupported("fonctions redéfinies");
 		if (options.session() != null) throw new Unsupported("session");
 		var classes = bytecodeUserClasses();
 		if (!classes.isEmpty() && getVersion() < 2) throw new Unsupported("classes v1");
@@ -1155,6 +1154,7 @@ public class MainLeekBlock extends AbstractLeekBlock {
 		}
 		// Les champs de chaque classe racine, avant d'en écrire aucune : chacune lit ceux des autres
 		declareBytecodeFields(writer, classes);
+		for (String redefined : mRedefinedFunctions) writer.field(redefinedField(redefined), leekscript.runner.values.Box.class, java.lang.classfile.ClassFile.ACC_PRIVATE);
 		for (var module : writer.getModuleWriters()) declareBytecodeFields(module, classes);
 		java.util.function.BiFunction<FunctionBlock, BytecodeWriter, leekscript.compiler.bytecode.JExpr> functionValue = (function, w) -> function.bytecodeFunctionValue(this, w);
 		// Les valeurs fonction du Java, même celles que seul du code mort lit (javac les écrit)
@@ -1181,6 +1181,7 @@ public class MainLeekBlock extends AbstractLeekBlock {
 			});
 		}
 		writeRootFunctionsBytecode(writer);
+		writeRedefinedFunctionsBytecode(writer);
 		writeTestTableBytecode(writer);
 		writer.writeMethod("runIA", java.lang.classfile.ClassFile.ACC_PUBLIC, java.util.List.of(leekscript.runner.Session.class), Object.class, () -> {
 			writeBlockBytecode(this, writer);
@@ -1226,6 +1227,24 @@ public class MainLeekBlock extends AbstractLeekBlock {
 			writer.markBuilt();
 			writer.addClass(desc, bytes);
 		}
+	}
+
+	/** Le champ `Box rfunction_<nom>` d'une fonction redéfinie (le nom qu'écrit le Java). */
+	public static String redefinedField(String name) {
+		return "rfunction_" + name;
+	}
+
+	/** `init()` : la boîte de chaque fonction redéfinie, de la valeur fonction d'origine (comme le Java, v1-3 sans modules). */
+	private void writeRedefinedFunctionsBytecode(leekscript.compiler.bytecode.BytecodeWriter writer) {
+		if (mRedefinedFunctions.isEmpty()) return;
+		writer.writeMethod("init", java.lang.classfile.ClassFile.ACC_PUBLIC, java.util.List.of(), void.class, () -> {
+			for (String redefined : mRedefinedFunctions) {
+				FunctionBlock user_function = getUserFunction(redefined);
+				leekscript.compiler.bytecode.JExpr value = user_function != null ? user_function.bytecodeFunctionValue(this, writer)
+					: new leekscript.compiler.bytecode.JExpr.Read(writer.systemFunctionValue(LeekFunctions.getValue(redefined, writer.options.useExtra(), getVersion())));
+				writer.emitStatement(new leekscript.compiler.bytecode.JExpr.Assign(writer.field(redefinedField(redefined)), new leekscript.compiler.bytecode.JExpr.New(leekscript.runner.values.Box.class, java.util.List.of(writer.aiThis(), value))));
+			}
+		});
 	}
 
 	/** Les modules importés qui ont une classe Java, dans l'ordre de leurs classes (openModuleClasses). */

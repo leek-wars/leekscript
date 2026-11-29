@@ -87,6 +87,8 @@ public class BytecodeWriter {
 		final java.util.HashMap<String, FieldVar> fields = new java.util.HashMap<>();
 		/** Champs déclarés avant que la classe ne s'écrive (v5, une classe par module) : posés à son ouverture. */
 		final ArrayList<java.util.function.Consumer<java.lang.classfile.ClassBuilder>> pendingFields = new ArrayList<>();
+		/** Les méthodes d'accès à ses `super.m()` demandées par ses classes internes (cf superCallTarget). */
+		final java.util.LinkedHashMap<Method, String> superAccessors = new java.util.LinkedHashMap<>();
 		/** Classe anonyme : les locales des méthodes englobantes qu'elle lit, chacune dans son champ `val$x`. */
 		java.util.LinkedHashMap<LocalVar, FieldVar> captures = null;
 
@@ -796,6 +798,21 @@ public class BytecodeWriter {
 		return field;
 	}
 
+	/**
+	 * Le champ `private Object $match<id>` de la classe de l'IA (JavaWriter.writeMatchTempFields), qui garde le
+	 * sujet d'un match. Une IA à modules numérote ces champs par classe dans l'ordre d'écriture du Java : javac.
+	 */
+	public FieldVar matchTemp(int id) {
+		if (isMultiClass()) throw new Unsupported("match dans une IA à modules");
+		var name = "$match" + id;
+		var existing = aiContext.fields.get(name);
+		if (existing != null) return existing;
+		declareField(aiContext, builder -> builder.withField(name, JTypes.desc(Object.class), java.lang.classfile.ClassFile.ACC_PRIVATE));
+		var f = new FieldVar(aiContext, name, Object.class);
+		aiContext.fields.put(name, f);
+		return f;
+	}
+
 	/** Déclare d'avance les fonctions système en valeur du Java de cette classe racine (`<Classe>_<nom>`, cf GenericFunctions.functionValue). */
 	public void predeclareSystemFunctionValues(java.util.Collection<leekscript.runner.LeekFunctions> functions) {
 		for (var function : functions) {
@@ -1019,8 +1036,19 @@ public class BytecodeWriter {
 		return Resolver.method(owner, c.name(), argTypes(c.args()), classLiterals(c.args()), false);
 	}
 
+	/** La classe dont un `super.m()` vise la super-classe : celle de `owner`, qui englobe la classe en cours. */
+	private ClassContext superCallTarget(JExpr.SuperCall c) {
+		if (c.owner() == null) return context;
+		for (var t = context; t != null; t = t.outer) if (t.type == c.owner()) return t;
+		throw new Unsupported("super d'une classe non englobante");
+	}
+
 	private Resolver.Resolved resolveSuper(JExpr.SuperCall c) {
-		var parent = context.members.getSuperclass();
+		return resolveSuper(c, superCallTarget(c));
+	}
+
+	private Resolver.Resolved resolveSuper(JExpr.SuperCall c, ClassContext target) {
+		var parent = target.members.getSuperclass();
 		if (parent == null) throw new Unsupported("super sans parent");
 		return Resolver.method(parent, c.name(), argTypes(c.args()), classLiterals(c.args()), false);
 	}
@@ -1304,10 +1332,18 @@ public class BytecodeWriter {
 				return t.getComponentType();
 			}
 			case JExpr.SuperCall c -> {
-				var m = resolveSuper(c);
-				cb.aload(0);
+				var target = superCallTarget(c);
+				var m = resolveSuper(c, target);
+				loadInstance(target);
 				emitArgs(m, c.args());
-				cb.invokespecial(JTypes.desc(context.members.getSuperclass()), c.name(), methodDesc(m));
+				if (target == context) {
+					cb.invokespecial(JTypes.desc(context.members.getSuperclass()), c.name(), methodDesc(m));
+				} else {
+					// D'une classe interne : par la méthode d'accès que javac écrit dans la classe (access$N01)
+					var method = (Method) m.executable();
+					var name = target.superAccessors.computeIfAbsent(method, k -> "access$" + target.superAccessors.size() + "01");
+					cb.invokestatic(target.desc, name, accessorDesc(target.desc, method));
+				}
 				return m.erasedReturn();
 			}
 			case JExpr.NewInner n -> {
@@ -2382,34 +2418,44 @@ public class BytecodeWriter {
 	}
 
 	private MethodTypeDesc accessorDesc(Resolver.Resolved m) {
-		var method = (Method) m.executable();
+		return accessorDesc(aiContext.desc, (Method) m.executable());
+	}
+
+	/** `(Self self, params) -> R` d'une méthode d'accès à `method`. */
+	private static MethodTypeDesc accessorDesc(ClassDesc self, Method method) {
 		var params = new ArrayList<ClassDesc>();
-		params.add(aiContext.desc);
+		params.add(self);
 		for (var p : method.getParameterTypes()) params.add(JTypes.desc(p));
 		return MethodTypeDesc.of(JTypes.desc(method.getReturnType()), params);
 	}
 
+	/** Les accès aux `super.m()` de la classe en cours : `static R access$N01(X self, params) { return self.super.m(params); }`. */
+	public void writeSuperAccessors(java.lang.classfile.ClassBuilder builder) {
+		if (context.superAccessors.isEmpty()) return;
+		var parent = JTypes.desc(context.members.getSuperclass());
+		for (var entry : context.superAccessors.entrySet()) writeAccessor(builder, entry.getValue(), context.desc, entry.getKey(), parent, true);
+	}
+
 	/** Les méthodes d'accès demandées : `static R access$N(AI_N self, params) { return self.m(params); }`. */
 	public void writeAccessors(java.lang.classfile.ClassBuilder builder) {
-		for (var entry : accessors.entrySet()) {
-			var method = entry.getKey();
-			var params = new ArrayList<ClassDesc>();
-			params.add(aiContext.desc);
-			for (var p : method.getParameterTypes()) params.add(JTypes.desc(p));
-			var desc = MethodTypeDesc.of(JTypes.desc(method.getReturnType()), params);
-			builder.withMethodBody(entry.getValue(), desc, java.lang.classfile.ClassFile.ACC_STATIC | java.lang.classfile.ClassFile.ACC_SYNTHETIC, code -> {
-				code.aload(0);
-				int slot = 1;
-				for (var p : method.getParameterTypes()) {
-					code.loadLocal(kind(p), slot);
-					slot += kind(p).slotSize();
-				}
-				var own = new ClassDesc[method.getParameterCount()];
-				for (int i = 0; i < own.length; i++) own[i] = JTypes.desc(method.getParameterTypes()[i]);
-				code.invokevirtual(aiContext.desc, method.getName(), MethodTypeDesc.of(JTypes.desc(method.getReturnType()), own));
-				if (method.getReturnType() == void.class) code.return_(); else code.return_(kind(method.getReturnType()));
-			});
-		}
+		for (var entry : accessors.entrySet()) writeAccessor(builder, entry.getValue(), aiContext.desc, entry.getKey(), aiContext.desc, false);
+	}
+
+	/** `static R name(Self self, params) { return self.m(params); }`, par invokespecial (`super.m`) ou invokevirtual. */
+	private static void writeAccessor(java.lang.classfile.ClassBuilder builder, String name, ClassDesc self, Method method, ClassDesc owner, boolean special) {
+		builder.withMethodBody(name, accessorDesc(self, method), java.lang.classfile.ClassFile.ACC_STATIC | java.lang.classfile.ClassFile.ACC_SYNTHETIC, code -> {
+			code.aload(0);
+			int slot = 1;
+			for (var p : method.getParameterTypes()) {
+				code.loadLocal(kind(p), slot);
+				slot += kind(p).slotSize();
+			}
+			var own = new ClassDesc[method.getParameterCount()];
+			for (int i = 0; i < own.length; i++) own[i] = JTypes.desc(method.getParameterTypes()[i]);
+			var type = MethodTypeDesc.of(JTypes.desc(method.getReturnType()), own);
+			if (special) code.invokespecial(owner, method.getName(), type); else code.invokevirtual(owner, method.getName(), type);
+			if (method.getReturnType() == void.class) code.return_(); else code.return_(kind(method.getReturnType()));
+		});
 	}
 
 	/** La classe englobante (ou courante) où Java trouve la méthode `name` appelée sans receveur. */

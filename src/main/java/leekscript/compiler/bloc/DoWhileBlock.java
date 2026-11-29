@@ -91,13 +91,18 @@ public class DoWhileBlock extends AbstractLeekBlock {
 		writer.counter(1);
 		writeBlockBytecode(mainblock, writer);
 		writer.popLoop();
-		writer.bind(test);
-		writer.line(getLocation());
-		JExpr condition = writer.getBoolean(mainblock, mCondition);
-		if (ConstantFolder.isConstantEmission(mCondition, mainblock, mainblock.getWordCompiler().getCurrentClass())) condition = JExpr.call("bool", condition);
-		if (writer.isOperationsEnabled()) condition = JExpr.call("ops", condition, JExpr.of(mCondition.getOperations()));
-		writer.jump(condition, true, start);
-		writer.bind(end);
+		// Comme javac (Gen.genLoop) : la condition n'est écrite que si la fin du corps ou un `continue`
+		// l'atteint, et la suite n'est vivante que par elle ou par un `break`
+		boolean tested = writer.isAlive() || writer.jumpedTo(test);
+		if (tested) {
+			writer.bind(test);
+			writer.line(getLocation());
+			JExpr condition = writer.getBoolean(mainblock, mCondition);
+			if (ConstantFolder.isConstantEmission(mCondition, mainblock, mainblock.getWordCompiler().getCurrentClass())) condition = JExpr.call("bool", condition);
+			if (writer.isOperationsEnabled()) condition = JExpr.call("ops", condition, JExpr.of(mCondition.getOperations()));
+			writer.jump(condition, true, start);
+		}
+		if (tested || writer.jumpedTo(end)) writer.bind(end);
 	}
 
 	@Override

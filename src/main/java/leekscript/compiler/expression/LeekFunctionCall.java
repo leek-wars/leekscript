@@ -297,15 +297,16 @@ public class LeekFunctionCall extends Expression {
 		}
 		if (mExpression instanceof LeekObjectAccess access) return bytecodeAccessCall(mainblock, writer, access);
 		if (mExpression instanceof LeekVariable variable) {
+			var redefined = variable.bytecodeRedefinedBox(mainblock, writer);
+			if (redefined != null) return new JExpr.Call(new JExpr.Read(redefined), "execute", bytecodeArguments(mainblock, writer, false, false));
 			if (mainblock.isRedefinedFunction(variable.getName())) throw new Unsupported("fonction redéfinie");
 			switch (variable.getVariableType()) {
 				case FUNCTION: return bytecodeUserCall(mainblock, writer, variable);
 				case SYSTEM_FUNCTION: return bytecodeSystemCall(mainblock, writer, null);
 				case SUPER: {
-					// u_X.super.init(args) : seulement depuis la classe elle-même (pas d'une anonyme)
+					// u_X.super.init(args), d'une fonction anonyme par une méthode d'accès
 					var current = writer.typeNamed(mainblock.getWordCompiler().getCurrentClassVariable());
-					if (writer.context().type != current) throw new Unsupported("super() hors de la classe");
-					return new JExpr.SuperCall("init", bytecodeArguments(mainblock, writer, true, false));
+					return new JExpr.SuperCall("init", bytecodeArguments(mainblock, writer, true, false), current);
 				}
 				case METHOD: return new JExpr.Call(null, "u_" + variable.getName(), bytecodeArguments(mainblock, writer, true, false));
 				case STATIC_METHOD: {
@@ -405,14 +406,27 @@ public class LeekFunctionCall extends Expression {
 
 	/** Appel `objet.champ(args)` : méthode connue, statique, native, ou appel dynamique. */
 	private JExpr bytecodeAccessCall(MainLeekBlock mainblock, BytecodeWriter writer, LeekObjectAccess access) {
-		if (access.isOptional()) throw new Unsupported("appel optionnel");
 		var object = access.getObject();
 		var field = access.getField();
 		var classVariable = writer.classVariable(mainblock);
+		if (access.isOptional()) {
+			// `o?.m(args)` : callObjectAccessNullSafe si rien n'est à court-circuiter, sinon
+			// `(o instanceof Object $o ? callObjectAccess($o, …) : null)`, les arguments évalués seulement si o n'est pas null
+			boolean nullSafe = object.getType().isPrimitive() || hasHarmlessArguments(mainblock);
+			JExpr receiver = writer.expr(mainblock, object);
+			BytecodeWriter.LocalVar bound = nullSafe ? null : writer.declare(new Object(), Object.class, "$o");
+			var args = new ArrayList<JExpr>();
+			args.add(nullSafe ? receiver : new JExpr.Read(bound));
+			args.add(JExpr.of(field));
+			args.add(JExpr.of("u_" + field));
+			args.add(classVariable);
+			args.addAll(bytecodeArguments(mainblock, writer, false, false));
+			if (nullSafe) return new JExpr.Call(null, "callObjectAccessNullSafe", args);
+			return new JExpr.Cond(new JExpr.BindNonNull(receiver, bound), new JExpr.Call(null, "callObjectAccess", args), JExpr.nul());
+		}
 		if (object instanceof LeekVariable v && v.getVariableType() == VariableType.SUPER) {
 			var current = writer.typeNamed(mainblock.getWordCompiler().getCurrentClassVariable());
-			if (writer.context().type != current) throw new Unsupported("super. hors de la classe");
-			return new JExpr.SuperCall("u_" + field, bytecodeArguments(mainblock, writer, true, false));
+			return new JExpr.SuperCall("u_" + field, bytecodeArguments(mainblock, writer, true, false), current);
 		}
 		if (object instanceof LeekVariable v && v.getVariableType() == VariableType.CLASS) {
 			if (is_namespace_function) return bytecodeSystemCall(mainblock, writer, null);

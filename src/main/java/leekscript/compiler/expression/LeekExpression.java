@@ -1336,9 +1336,11 @@ public class LeekExpression extends Expression {
 			if (mExpression2 instanceof LeekExpression e && e.getOperator() == Operators.REFERENCE) return mExpression1.bytecodeAssign(mainblock, writer, mOperator, e.mExpression2);
 			return mExpression1.bytecodeSetCopy(mainblock, writer, mExpression2);
 		case Operators.ADDASSIGN: {
+			// v5 : `a += x` sur un Array ou un Set d'élément non nullable contrôle x comme un push (#5349)
 			var target = mExpression1.getType();
-			if ((target instanceof ArrayType || target instanceof SetType) && JavaWriter.checksNullElement(mainblock, target.element(), mExpression2)) throw new Unsupported("+= sur un conteneur");
-			return mExpression1.bytecodeAssign(mainblock, writer, mOperator, mExpression2);
+			Expression value = mExpression2;
+			if ((target instanceof ArrayType || target instanceof SetType) && JavaWriter.checksNullElement(mainblock, target.element(), value)) value = new NonNullElement(value, target.element());
+			return mExpression1.bytecodeAssign(mainblock, writer, mOperator, value);
 		}
 		case Operators.MINUSASSIGN:
 		case Operators.MULTIPLIEASSIGN:

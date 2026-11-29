@@ -48,6 +48,11 @@ public class NonNullElement extends Expression {
 	}
 
 	@Override
+	public leekscript.compiler.bytecode.JExpr toBytecode(MainLeekBlock mainblock, leekscript.compiler.bytecode.BytecodeWriter writer) {
+		return writer.element(mainblock, elementType, value);
+	}
+
+	@Override
 	public boolean validExpression(WordCompiler compiler, MainLeekBlock mainblock) throws LeekExpressionException {
 		return value.validExpression(compiler, mainblock);
 	}
