@@ -21,10 +21,11 @@ import leekscript.compiler.bloc.MainLeekBlock;
  * passer par le Java et javac. Il ne traite encore qu'une partie du langage ; pour le reste,
  * {@link #compile} rend null et le programme se compile par javac comme avant.
  *
- * Activé par la propriété système `leekscript.bytecode` : `true` (repli silencieux sur javac),
- * `check` (une erreur interne du backend, autre qu'une construction non gérée, est levée), ou
- * `compare` : javac compile aussi le programme, et ses classes ne servent que si l'empreinte des deux
- * diffère (cf {@link BytecodeCompare}) ; l'écart, comme une erreur interne, va à {@link #reporter}.
+ * Activé par la propriété système `leekscript.bytecode` : `true` (le bytecode seul, repli sur javac
+ * pour ce qu'il ne couvre pas), `check` (une erreur interne du backend, autre qu'une construction non
+ * gérée, est levée), ou `compare` : javac compile aussi le programme, et ses classes ne servent que si
+ * l'empreinte des deux diffère (cf {@link BytecodeCompare}). Un écart, ou une erreur interne (qui
+ * repasse le programme par javac), va à {@link #reporter}.
  */
 public final class BytecodeBackend {
 
@@ -43,12 +44,18 @@ public final class BytecodeBackend {
 
 	/** Mode `compare` : chaque programme compilé aussi par javac, les deux comparés. */
 	public static boolean comparing() {
-		return MODE.equals("compare") && override.get() == null;
+		return MODE.equals("compare") && !forced();
+	}
+
+	/** Le backend imposé au fil par un test (mode différentiel) : ni comparaison ni signalement. */
+	private static boolean forced() {
+		return override.get() != null;
 	}
 
 	/**
-	 * Où va un écart avec javac ou une erreur interne du backend en mode `compare` (le programme se
-	 * joue alors avec les classes de javac) : le générateur y branche son ErrorManager.
+	 * Où va un écart avec javac (mode `compare`) ou une erreur interne du backend (tous modes, hors
+	 * backend forcé par un test) ; le programme se joue alors avec les classes de javac. Le générateur
+	 * y branche son ErrorManager.
 	 */
 	public static volatile java.util.function.BiConsumer<AIFile, String> reporter = (file, problem) ->
 		System.err.println("[bytecode] " + (file != null ? file.getPath() : "?") + " : " + problem);
@@ -151,9 +158,9 @@ public final class BytecodeBackend {
 				fallback(limit, file);
 				return null;
 			}
-			fallback("ERREUR " + e, file);
+			fallback("ERREUR " + e.getClass().getName(), file);
 			if (MODE.equals("check")) throw new IllegalStateException("backend bytecode : " + file.getPath(), e);
-			if (comparing()) report(file, "erreur interne, " + e);
+			if (!forced()) report(file, "erreur interne, " + e);
 			return null;
 		} finally {
 			// (la dernière position émise retiendrait l'AIFile, son source et son Java, dans le fil)
