@@ -128,8 +128,18 @@ public final class JTypes {
 
 	public static ClassDesc desc(Class<?> c) {
 		if (isNull(c)) return ClassDesc.of("java.lang.Object");
-		return c.describeConstable().orElseThrow(() -> new Unsupported("type sans descripteur " + c));
+		var desc = DESCS.get(c);
+		if (desc == null) throw new Unsupported("type sans descripteur " + c);
+		return desc;
 	}
+
+	// Descripteurs déjà calculés : describeConstable() reconstruit la chaîne du nom à chaque appel
+	private static final ClassValue<ClassDesc> DESCS = new ClassValue<>() {
+		@Override
+		protected ClassDesc computeValue(Class<?> c) {
+			return c.describeConstable().orElse(null);
+		}
+	};
 
 	// Noms de types déjà résolus : chaque essai raté de Class.forName lève une exception
 	private static final java.util.concurrent.ConcurrentHashMap<String, Class<?>> resolved = new java.util.concurrent.ConcurrentHashMap<>();

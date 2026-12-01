@@ -106,6 +106,10 @@ public class BytecodeWriter {
 
 	/** L'état de la méthode en cours d'écriture, mis de côté le temps d'écrire une classe anonyme. */
 	private static final class MethodState {
+		// Mémos de typeOf et constant() : par méthode, pour rester petits (une table pour toute l'IA
+		// grossissait sans fin, ses agrandissements et ses défauts de cache pesaient ~13 % du backend)
+		final IdentityHashMap<JExpr, Class<?>> types = new IdentityHashMap<>();
+		final IdentityHashMap<JExpr, Object> constants = new IdentityHashMap<>();
 		int nextSlot;
 		final ArrayList<Integer> scopes = new ArrayList<>();
 		final ArrayList<Loop> loops = new ArrayList<>();
@@ -156,7 +160,6 @@ public class BytecodeWriter {
 	private MethodState method = new MethodState();
 	private CodeBuilder cb;
 	private final IdentityHashMap<Object, LocalVar> locals = new IdentityHashMap<>();
-	private final IdentityHashMap<JExpr, Class<?>> types = new IdentityHashMap<>();
 
 	/** Cibles de break / continue des boucles englobantes. */
 	public record Loop(Label breakLabel, Label continueLabel) {}
@@ -994,10 +997,10 @@ public class BytecodeWriter {
 	// ---- Typage (JLS 15) ----
 
 	public Class<?> typeOf(JExpr e) {
-		var t = types.get(e);
+		var t = method.types.get(e);
 		if (t == null) {
 			t = computeType(e);
-			types.put(e, t);
+			method.types.put(e, t);
 		}
 		return t;
 	}
@@ -1956,15 +1959,14 @@ public class BytecodeWriter {
 	 */
 	private Object constant(JExpr e) {
 		// Mémorisée par nœud : emit() la demande à chaque niveau d'une chaîne d'opérateurs
-		var known = constants.get(e);
+		var known = method.constants.get(e);
 		if (known != null) return known == NOT_CONSTANT ? null : known;
 		var value = computeConstant(e);
-		constants.put(e, value == null ? NOT_CONSTANT : value);
+		method.constants.put(e, value == null ? NOT_CONSTANT : value);
 		return value;
 	}
 
 	private static final Object NOT_CONSTANT = new Object();
-	private final IdentityHashMap<JExpr, Object> constants = new IdentityHashMap<>();
 
 	private Object computeConstant(JExpr e) {
 		return switch (e) {
