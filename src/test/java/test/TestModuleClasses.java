@@ -56,36 +56,48 @@ public class TestModuleClasses {
 
 	@Test
 	public void oneJavaClassPerModule() throws Exception {
-		write("geo.leek", "export function area(w, h) { return w * h }\nexport class Vec { public integer x = 1 }");
-		write("fmt.leek", "import { area } from \"geo\"\nexport function show(w, h) { return \"aire \" + area(w, h) }");
-		String main = writeMain("import { show } from \"fmt\"\nimport { Vec } from \"geo\"\nreturn show(2, 3) + \" \" + new Vec().x");
-		assertEquals("aire 6 1", run(main));
-		var code = codeOf(main);
-		assertEquals(2, code.getModules().size());
-		var geo = module(code, "_geo_");
-		var fmt = module(code, "_fmt_");
-		// Chaque module porte ses déclarations, l'IA n'en porte aucune
-		// (dans sa classe, un symbole de module n'a plus besoin de préfixe)
-		assertTrue(geo.javaCode().contains(" f_area(") && geo.javaCode().contains("class u_Vec "), geo.javaCode());
-		assertTrue(fmt.javaCode().contains(" f_show(") && fmt.javaCode().contains(".f_area("), fmt.javaCode());
-		assertFalse(fmt.javaCode().contains("class u_"), fmt.javaCode());
-		assertFalse(code.getJavaCode().contains("class u_") || code.getJavaCode().contains(" f_area("), code.getJavaCode());
-		// La classe d'un module ne s'appelle pas d'après son rang d'import
-		assertTrue(geo.className().matches("AI_\\w+_geo_[0-9a-z]+"), geo.className());
+		// Le Java des modules : écrit seulement quand javac compile (le backend bytecode n'en écrit pas)
+		leekscript.compiler.bytecode.BytecodeBackend.override.set(false);
+		try {
+			write("geo.leek", "export function area(w, h) { return w * h }\nexport class Vec { public integer x = 1 }");
+			write("fmt.leek", "import { area } from \"geo\"\nexport function show(w, h) { return \"aire \" + area(w, h) }");
+			String main = writeMain("import { show } from \"fmt\"\nimport { Vec } from \"geo\"\nreturn show(2, 3) + \" \" + new Vec().x");
+			assertEquals("aire 6 1", run(main));
+			var code = codeOf(main);
+			assertEquals(2, code.getModules().size());
+			var geo = module(code, "_geo_");
+			var fmt = module(code, "_fmt_");
+			// Chaque module porte ses déclarations, l'IA n'en porte aucune
+			// (dans sa classe, un symbole de module n'a plus besoin de préfixe)
+			assertTrue(geo.javaCode().contains(" f_area(") && geo.javaCode().contains("class u_Vec "), geo.javaCode());
+			assertTrue(fmt.javaCode().contains(" f_show(") && fmt.javaCode().contains(".f_area("), fmt.javaCode());
+			assertFalse(fmt.javaCode().contains("class u_"), fmt.javaCode());
+			assertFalse(code.getJavaCode().contains("class u_") || code.getJavaCode().contains(" f_area("), code.getJavaCode());
+			// La classe d'un module ne s'appelle pas d'après son rang d'import
+			assertTrue(geo.className().matches("AI_\\w+_geo_[0-9a-z]+"), geo.className());
+		} finally {
+			leekscript.compiler.bytecode.BytecodeBackend.override.remove();
+		}
 	}
 
 	// `A.x` d'une classe d'un autre module : lu par la boîte du champ, gardée dans la classe Java du
 	// module qui déclare A (sf_A$x), y compris après une écriture et depuis une méthode du module
 	@Test
 	public void staticFieldReadAcrossModules() throws Exception {
-		write("conf.leek", "export class Conf {\n\tpublic static integer x = 3\n\tpublic static y = [1]\n\tstatic twice() { return x * 2 + class.x }\n}");
-		String main = writeMain("import { Conf } from \"conf\"\nConf.x = 5\nConf.y += [2]\nvar t = Conf.twice()\nreturn [Conf.x, Conf.y, t]");
-		assertEquals("[5, [1, 2], 15]", run(main));
-		var code = codeOf(main);
-		var conf = module(code, "_conf_");
-		assertTrue(conf.javaCode().contains("public ObjectVariableValue sf_Conf$x;"), conf.javaCode());
-		assertTrue(code.getJavaCode().contains(".sf_Conf$x.get()"), code.getJavaCode());
-		assertFalse(code.getJavaCode().contains("getField("), code.getJavaCode());
+		// Le Java des modules : écrit seulement quand javac compile (le backend bytecode n'en écrit pas)
+		leekscript.compiler.bytecode.BytecodeBackend.override.set(false);
+		try {
+			write("conf.leek", "export class Conf {\n\tpublic static integer x = 3\n\tpublic static y = [1]\n\tstatic twice() { return x * 2 + class.x }\n}");
+			String main = writeMain("import { Conf } from \"conf\"\nConf.x = 5\nConf.y += [2]\nvar t = Conf.twice()\nreturn [Conf.x, Conf.y, t]");
+			assertEquals("[5, [1, 2], 15]", run(main));
+			var code = codeOf(main);
+			var conf = module(code, "_conf_");
+			assertTrue(conf.javaCode().contains("public ObjectVariableValue sf_Conf$x;"), conf.javaCode());
+			assertTrue(code.getJavaCode().contains(".sf_Conf$x.get()"), code.getJavaCode());
+			assertFalse(code.getJavaCode().contains("getField("), code.getJavaCode());
+		} finally {
+			leekscript.compiler.bytecode.BytecodeBackend.override.remove();
+		}
 	}
 
 	// Un programme sans import reste en une seule classe Java, comme en v1-4.

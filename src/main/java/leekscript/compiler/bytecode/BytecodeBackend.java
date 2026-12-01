@@ -96,7 +96,17 @@ public final class BytecodeBackend {
 
 	/** Les classes compilées et le fichier `.lines` qui relie leurs lignes au LeekScript. */
 	/** `loader` : les classes déjà définies et vérifiées par la JVM, à réutiliser (null en mode check). */
-	public record Result(Map<String, byte[]> classes, String lines, ClassLoader loader) {}
+	/**
+	 * `roots` : chaque classe de premier niveau (l'IA, puis une par module) et son groupe du cache des
+	 * packages (cf PackageCache) : le package de son module, ou le groupe du programme.
+	 */
+	public record Result(Map<String, byte[]> classes, String lines, ClassLoader loader, Map<String, String> roots) {
+
+		/** Le programme a un module dans un package : ses classes passent par le cache des packages. */
+		public boolean hasPackages() {
+			return roots.values().stream().anyMatch(group -> !group.equals(leekscript.compiler.PackageCache.PROGRAM_GROUP));
+		}
+	}
 
 	// Statistiques des compilations (tests, bancs) : nombre de programmes émis, et des replis par raison
 	public static final LongAdder compiled = new LongAdder();
@@ -301,11 +311,15 @@ public final class BytecodeBackend {
 		// Les lignes de la classe de l'IA, puis celles de chaque module sous le nom de sa classe (comme JavaWriter)
 		var lines = new StringBuilder();
 		appendLines(lines, writer);
+		var roots = new java.util.LinkedHashMap<String, String>();
+		roots.put(className, leekscript.compiler.PackageCache.PROGRAM_GROUP);
 		for (var module : writer.getModuleWriters()) {
-			lines.append(leekscript.runner.AI.LINES_CLASS_MARK).append(' ').append(module.aiContext.desc.displayName()).append('\n');
+			var name = module.aiContext.desc.displayName();
+			lines.append(leekscript.runner.AI.LINES_CLASS_MARK).append(' ').append(name).append('\n');
 			appendLines(lines, module);
+			roots.put(name, module.module.isInPackage() ? module.module.getPackage() : leekscript.compiler.PackageCache.PROGRAM_GROUP);
 		}
-		return new Result(classes, lines.toString(), verified);
+		return new Result(classes, lines.toString(), verified, roots);
 	}
 
 	private static void newArray(CodeBuilder cb, int size, ClassDesc component) {

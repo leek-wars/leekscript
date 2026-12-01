@@ -32,6 +32,8 @@ final class BackendDiff {
 	/** Compare les deux backends sur le programme d'entrée `file` (de classe racine `rootClass`). */
 	static void compare(AIFile file, String rootClass) {
 		if (!ENABLED) return;
+		// (un forçage posé par le test lui-même lui est rendu)
+		var forced = BytecodeBackend.override.get();
 		var javaClass = file.getJavaClass();
 		try {
 			BytecodeBackend.override.set(false);
@@ -44,7 +46,7 @@ final class BackendDiff {
 				System.out.println("[DIFF] " + file.getPath() + " : javac " + javac + " / bytecode " + bytecode);
 			}
 		} finally {
-			BytecodeBackend.override.remove();
+			if (forced != null) BytecodeBackend.override.set(forced); else BytecodeBackend.override.remove();
 			file.setJavaClass(javaClass);
 			file.setRootClass(rootClass);
 		}
@@ -53,6 +55,8 @@ final class BackendDiff {
 	/** Compare les deux backends sur le module de tests `file`, test par test (cf TestRunner.runModule). */
 	static void compareTests(AIFile file, String rootClass) {
 		if (!ENABLED) return;
+		// (un forçage posé par le test lui-même lui est rendu)
+		var forced = BytecodeBackend.override.get();
 		var javaClass = file.getJavaClass();
 		try {
 			BytecodeBackend.override.set(false);
@@ -63,7 +67,7 @@ final class BackendDiff {
 			compared.incrementAndGet();
 			if (!javac.equals(bytecode)) System.out.println("[DIFF] tests de " + file.getPath() + " : javac " + javac + " / bytecode " + bytecode);
 		} finally {
-			BytecodeBackend.override.remove();
+			if (forced != null) BytecodeBackend.override.set(forced); else BytecodeBackend.override.remove();
 			file.setJavaClass(javaClass);
 			file.setRootClass(rootClass);
 		}

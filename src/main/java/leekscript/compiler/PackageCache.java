@@ -20,7 +20,8 @@ import java.util.TreeMap;
  * cache. Les classes Java d'un package (une par module) forment un groupe, compilé d'un bloc ; le
  * fichier d'entrée et les modules hors de tout package forment le groupe du programme.
  *
- * <p>Un groupe compilé se range sous l'empreinte de son Java généré, puis sous celle de l'interface
+ * <p>Un groupe compilé se range sous l'empreinte de son Java généré (de son bytecode pour le backend
+ * bytecode, qui n'écrit pas de Java), puis sous celle de l'interface
  * binaire (cf {@link ClassFileSummary}) des classes des autres groupes que son bytecode lit :
  * {@code p/<Java>/<interfaces lues>/}. Il resservira à tout programme qui génère le même Java en
  * face des mêmes interfaces : modifier le corps d'une fonction ne recompile que son package, changer
@@ -36,6 +37,7 @@ public class PackageCache {
 	/** Groupe du programme : le fichier d'entrée et ses modules hors package. */
 	public static final String PROGRAM_GROUP = "";
 
+	/** `javaCode` : le Java de la classe ; pour le backend bytecode, l'empreinte de son bytecode (il n'écrit pas de Java). */
 	public record Unit(String className, String javaCode) {}
 
 	/** Compile des sources Java, les dossiers de `classpath` en plus de celui du compilateur : nom de classe -> bytecode. */
@@ -312,9 +314,11 @@ public class PackageCache {
 			Files.write(temporary.resolve(clazz.getKey() + ".class"), clazz.getValue());
 		}
 		// Le Java, pour le lire : à l'écart des classes, où javac le recompilerait à la place de les lire
-		var sources = Files.createDirectory(temporary.resolve(SOURCES_DIRECTORY));
-		for (var unit : group.units) {
-			Files.writeString(sources.resolve(unit.className() + ".java"), unit.javaCode());
+		if (backend.isEmpty()) {
+			var sources = Files.createDirectory(temporary.resolve(SOURCES_DIRECTORY));
+			for (var unit : group.units) {
+				Files.writeString(sources.resolve(unit.className() + ".java"), unit.javaCode());
+			}
 		}
 		writeMap(temporary.resolve(API_FILE), group.api);
 		writeMap(temporary.resolve(PARENTS_FILE), group.parents);

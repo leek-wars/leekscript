@@ -99,11 +99,6 @@ public class MainLeekBlock extends AbstractLeekBlock {
 	private final Map<String, AIFile> mImportedFirstPass = new HashMap<>();
 	private final Map<String, AIFile> mImported = new HashMap<>();
 	private boolean mHasModules = false;
-
-	/** v5 : le programme importe des modules (une classe Java par module). */
-	public boolean hasModules() {
-		return mHasModules;
-	}
 	private final Set<String> mModuleTags = new HashSet<>();
 	private int mCounter = 0;
 	private int mCountInstruction = 0;
@@ -605,8 +600,8 @@ public class MainLeekBlock extends AbstractLeekBlock {
 		return module;
 	}
 
-	// Écriture du Java : instructions du fichier d'entrée, et corps de chaque module importé
-	// (cf splitModules). Null tant que rien n'est écrit, ou sans module importé.
+	// Instructions du fichier d'entrée, et corps de chaque module importé (cf splitModules). Null
+	// tant que ni le Java ni le bytecode ne sont écrits, ou sans module importé.
 	private List<LeekInstruction> mEntryInstructions;
 	private Map<ModuleScopeInstruction, List<LeekInstruction>> mModuleBodies;
 
@@ -1141,6 +1136,8 @@ public class MainLeekBlock extends AbstractLeekBlock {
 	 * importés (écrites ensuite par {@link #writeModulesBytecode}). Lève {@link leekscript.compiler.bytecode.Unsupported} sinon.
 	 */
 	public void writeBytecode(BytecodeWriter writer, Options options) {
+		// Le code de haut niveau de chaque module, séparé de celui de l'entrée (le Java n'est pas forcément écrit)
+		if (mHasModules) splitModules();
 		// (une reprise, cf BytecodeWriter.Retry, peut avoir interrompu l'écriture d'une classe)
 		getWordCompiler().setCurrentClass(null);
 		getWordCompiler().setCurrentBlock(null);
@@ -1296,7 +1293,12 @@ public class MainLeekBlock extends AbstractLeekBlock {
 
 	/** Les fonctions de la classe racine de `writer`. */
 	private void writeRootFunctionsBytecode(BytecodeWriter writer) {
-		for (var function : mFunctions.values()) {
+		// Avec des modules, dans l'ordre des clés (comme JavaWriter.stableOrder) : l'ordre d'une HashMap
+		// tient à tout le programme, et la classe d'un package doit être la même pour chaque programme
+		// qui l'importe (son empreinte la range dans le cache des packages)
+		var functions = new ArrayList<>(mFunctions.values());
+		if (writer.isMultiClass()) functions.sort(java.util.Comparator.comparing(FunctionBlock::getKey));
+		for (var function : functions) {
 			if (writer.writerOf(function.getModule()) == writer) function.writeBytecode(this, writer);
 		}
 	}

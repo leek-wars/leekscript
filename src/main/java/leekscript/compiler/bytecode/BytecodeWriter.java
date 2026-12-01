@@ -674,16 +674,10 @@ public class BytecodeWriter {
 
 	// Valeurs fonction à déclarer avant d'écrire les classes (cf Retry), et le temps de les déclarer
 	private java.util.Set<leekscript.compiler.bloc.FunctionBlock> predeclaredFunctionValues = java.util.Set.of();
-	private boolean predeclaring = false;
 
-	/** Déclare d'avance les valeurs fonction du Java (functionValue les accepte alors dans un package). */
+	/** Déclare d'avance les valeurs fonction du Java, quand il a été écrit (mode compare : mêmes champs que javac). */
 	public void predeclareFunctionValues(java.util.Collection<leekscript.compiler.bloc.FunctionBlock> functions, java.util.function.BiFunction<leekscript.compiler.bloc.FunctionBlock, BytecodeWriter, JExpr> value) {
-		entry.predeclaring = true;
-		try {
-			for (var function : functions) functionValue(function, w -> value.apply(function, w));
-		} finally {
-			entry.predeclaring = false;
-		}
+		for (var function : functions) functionValue(function, w -> value.apply(function, w));
 	}
 
 	public void setPredeclaredFunctionValues(java.util.Set<leekscript.compiler.bloc.FunctionBlock> functions) {
@@ -829,9 +823,6 @@ public class BytecodeWriter {
 		var name = "ufunction_" + function.getInternalName();
 		var existing = owner.functionValues.get(name);
 		if (existing != null) return existing;
-		// La classe d'un package se met en cache sous l'empreinte de son Java : elle n'a que les
-		// valeurs fonction du Java, déclarées d'avance (cf MainLeekBlock.mJavaFunctionValues)
-		if (owner.module != null && owner.module.isInPackage() && !entry.predeclaring) throw new Unsupported("valeur fonction hors du Java d'un package");
 		if (owner.built) throw new Retry(function);
 		return owner.functionValue(name, () -> value.apply(owner));
 	}

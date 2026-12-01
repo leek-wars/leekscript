@@ -213,6 +213,31 @@ public class JavaCompiler {
 		return cache;
 	}
 
+	/**
+	 * Le cache des packages d'un programme écrit par le backend bytecode : chaque classe de premier
+	 * niveau sous l'empreinte de son bytecode et de celui de ses classes internes (il n'y a pas de Java).
+	 * Deux groupes au même bytecode sont interchangeables ; les interfaces lues des autres groupes
+	 * restent vérifiées par le cache.
+	 */
+	private static PackageCache bytecodePackageCache(BytecodeBackend.Result bytecode, Options options) throws LeekScriptException {
+		var cache = new PackageCache(new File(IA_PATH, PACKAGES_PATH), options.useCache(), "bytecode");
+		for (var root : bytecode.roots().entrySet()) {
+			var unit = java.util.List.of(new PackageCache.Unit(root.getKey(), ""));
+			var classes = new java.util.TreeMap<>(ofUnits(bytecode.classes(), unit));
+			try {
+				var digest = java.security.MessageDigest.getInstance("SHA-256");
+				for (var entry : classes.entrySet()) {
+					digest.update(entry.getKey().getBytes(StandardCharsets.UTF_8));
+					digest.update(entry.getValue());
+				}
+				cache.add(root.getValue(), root.getKey(), java.util.HexFormat.of().formatHex(digest.digest()));
+			} catch (java.security.NoSuchAlgorithmException e) {
+				throw new LeekScriptException(Error.CANNOT_LOAD_AI, e.getMessage());
+			}
+		}
+		return cache;
+	}
+
 	/** L'unité de la classe de l'IA, puis une par classe de module : compilées ensemble (elles se lisent l'une l'autre). */
 	private static List<PackageCache.Unit> allUnits(AIFile file) {
 		var code = file.getCompiledCode();
@@ -414,12 +439,10 @@ public class JavaCompiler {
 
 			long t = System.nanoTime();
 			var lsCompiler = new IACompiler();
-			// Le Java n'est écrit que si javac compile : backend désactivé ou en comparaison, programme à
-			// modules (le cache des packages et les champs de valeurs fonction des modules le lisent),
-			// repli du backend (plus bas)
+			// Le Java n'est écrit que si javac compile : backend désactivé ou en comparaison, repli du
+			// backend (plus bas)
 			boolean deferJava = BytecodeBackend.enabled() && !BytecodeBackend.comparing();
 			var analyzed = lsCompiler.compile(file, options, !deferJava);
-			if (analyzed == null && lsCompiler.getMainBlock().hasModules()) analyzed = lsCompiler.writeJava(file, options);
 			file.setCompiledCode(analyzed != null ? analyzed : new AICode("", "", new java.util.TreeMap<>(), new ArrayList<>()));
 			boolean javaWritten = analyzed != null;
 			long analyze_time = System.nanoTime() - t;
@@ -487,7 +510,7 @@ public class JavaCompiler {
 
 			t = System.nanoTime();
 			var code = file.getCompiledCode();
-			boolean hasPackages = code.hasPackages();
+			boolean hasPackages = bytecode != null ? bytecode.hasPackages() : code.hasPackages();
 			Map<String, byte[]> classes;
 			List<File> packageDirectories = null;
 			code.setBytecode(bytecode != null);
@@ -498,7 +521,7 @@ public class JavaCompiler {
 				// v5 : chaque package se compile et se cache à part (cf PackageCache) ; le backend a déjà
 				// écrit toutes les classes, le cache prend celles des groupes à refaire
 				var written = bytecode;
-				var result = packageCache(file, options, "bytecode").compile((units, classpath) -> ofUnits(written.classes(), units));
+				var result = bytecodePackageCache(written, options).compile((units, classpath) -> ofUnits(written.classes(), units));
 				classes = result.classes;
 				packageDirectories = result.directories;
 				code.setJavacUnits(result.compiled);

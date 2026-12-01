@@ -606,17 +606,23 @@ public class TestModulesResolution {
 	// dans le programme ne renomme pas les symboles des autres modules.
 	@Test
 	public void moduleNamesDoNotDependOnImportOrder() throws Exception {
-		write("lib.leek", "export function f() { return 1 }");
-		write("other.leek", "export function g() { return 2 }");
-		String alone = writeMain("import { f } from \"lib\"\nreturn f()");
-		uniqueId += "_b";
-		String second = writeMain("import { g } from \"other\"\nimport { f } from \"lib\"\nreturn f() + g()");
-		assertEquals("1", run(alone));
-		assertEquals("3", run(second));
-		// La classe Java du module `lib` porte le même nom (derrière celui de l'IA) dans les deux programmes
-		var inAlone = moduleClass(alone, "_lib_");
-		var inSecond = moduleClass(second, "_lib_");
-		assertEquals(inAlone.substring(inAlone.indexOf("_lib_")), inSecond.substring(inSecond.indexOf("_lib_")));
+		// Le Java des modules : écrit seulement quand javac compile (le backend bytecode n'en écrit pas)
+		leekscript.compiler.bytecode.BytecodeBackend.override.set(false);
+		try {
+			write("lib.leek", "export function f() { return 1 }");
+			write("other.leek", "export function g() { return 2 }");
+			String alone = writeMain("import { f } from \"lib\"\nreturn f()");
+			uniqueId += "_b";
+			String second = writeMain("import { g } from \"other\"\nimport { f } from \"lib\"\nreturn f() + g()");
+			assertEquals("1", run(alone));
+			assertEquals("3", run(second));
+			// La classe Java du module `lib` porte le même nom (derrière celui de l'IA) dans les deux programmes
+			var inAlone = moduleClass(alone, "_lib_");
+			var inSecond = moduleClass(second, "_lib_");
+			assertEquals(inAlone.substring(inAlone.indexOf("_lib_")), inSecond.substring(inSecond.indexOf("_lib_")));
+		} finally {
+			leekscript.compiler.bytecode.BytecodeBackend.override.remove();
+		}
 	}
 
 	// Deux fichiers de même nom dans deux dossiers sont deux modules distincts.
