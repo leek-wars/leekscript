@@ -125,7 +125,7 @@ public final class BytecodeBackend {
 
 	/**
 	 * Le bytecode du programme, ou null s'il contient une construction que le backend ne sait pas émettre.
-	 * Une chaîne littérale de plus de 65 535 octets est refusée (CODE_TOO_LARGE), située à son instruction.
+	 * Un programme au-delà d'une limite de la JVM est refusé (CODE_TOO_LARGE), situé à l'instruction en cours.
 	 */
 	public static Result compile(MainLeekBlock main, AIFile file, String className, Options options) throws LeekScriptException {
 		try {
@@ -149,8 +149,6 @@ public final class BytecodeBackend {
 		} catch (Unsupported e) {
 			fallback(e.getMessage(), file);
 			return null;
-		} catch (JvmLimit e) {
-			throw tooLarge(e.getMessage());
 		} catch (StackOverflowError e) {
 			// Le backend empile plus de cadres par nœud que JavaWriter : une expression très imbriquée
 			// que javac compile encore se compile par lui
@@ -158,13 +156,10 @@ public final class BytecodeBackend {
 			return null;
 		} catch (RuntimeException | LinkageError e) {
 			// Limite de la JVM (méthode de plus de 64 Ko, plus de 255 emplacements de paramètres, plus de
-			// 65 535 constantes) : le bytecode du backend n'a pas la taille ni les signatures exactes de
-			// celui de javac, qui seul tranche (et refuse avec CODE_TOO_LARGE)
+			// 65 535 constantes) : l'IA est refusée. C'est la taille du bytecode du backend qui compte, plus celle
+			// de javac (presque la même : une IA pile au seuil peut passer d'un côté et pas de l'autre)
 			var limit = jvmLimit(e);
-			if (limit != null) {
-				fallback(limit, file);
-				return null;
-			}
+			if (limit != null) throw tooLarge(limit);
 			fallback("ERREUR " + e.getClass().getName(), file);
 			if (MODE.equals("check")) throw new IllegalStateException("backend bytecode : " + file.getPath(), e);
 			if (!forced()) report(file, "erreur interne, " + e);
@@ -189,6 +184,7 @@ public final class BytecodeBackend {
 
 	private static String jvmLimit(Throwable e) {
 		for (var t = e; t != null; t = t.getCause()) {
+			if (t instanceof JvmLimit) return t.getMessage();
 			var message = String.valueOf(t.getMessage());
 			if (message.startsWith("Code length")) return "méthode de plus de 64 Ko";
 			if (message.contains("Too many arguments in method signature")) return "plus de 255 emplacements de paramètres";
