@@ -1124,14 +1124,12 @@ public class MainLeekBlock extends AbstractLeekBlock {
 	/**
 	 * Le programme pour le backend bytecode, s'il sait le traiter en entier : champs, fonctions,
 	 * classes et runIA de la classe de l'IA, et en v5 la préparation des classes des modules
-	 * importés (écrites ensuite par {@link #writeModulesBytecode}). Un programme
-	 * hors console. Lève {@link leekscript.compiler.bytecode.Unsupported} sinon.
+	 * importés (écrites ensuite par {@link #writeModulesBytecode}). Lève {@link leekscript.compiler.bytecode.Unsupported} sinon.
 	 */
 	public void writeBytecode(BytecodeWriter writer, Options options) {
 		// (une reprise, cf BytecodeWriter.Retry, peut avoir interrompu l'écriture d'une classe)
 		getWordCompiler().setCurrentClass(null);
 		getWordCompiler().setCurrentBlock(null);
-		if (options.session() != null) throw new Unsupported("session");
 		var classes = bytecodeUserClasses();
 		if (!classes.isEmpty() && getVersion() < 2) throw new Unsupported("classes v1");
 		var modules = bytecodeModules();
@@ -1184,6 +1182,7 @@ public class MainLeekBlock extends AbstractLeekBlock {
 		writeRedefinedFunctionsBytecode(writer);
 		writeTestTableBytecode(writer);
 		writer.writeMethod("runIA", java.lang.classfile.ClassFile.ACC_PUBLIC, java.util.List.of(leekscript.runner.Session.class), Object.class, () -> {
+			writeSessionImportBytecode(writer);
 			writeBlockBytecode(this, writer);
 		});
 	}
@@ -1365,15 +1364,52 @@ public class MainLeekBlock extends AbstractLeekBlock {
 		writer.addLine("}");
 	}
 
+	/**
+	 * Console : `session.rebindAll(this)`, puis une Box locale par variable de la session (typée
+	 * comme le Java la caste), lue par ses LeekVariable (sans déclaration, cf IACompiler). Chaque
+	 * return de runIA exporte d'abord les nouvelles locales (cf writeBeforeReturn).
+	 */
+	private void writeSessionImportBytecode(BytecodeWriter writer) {
+		var session = writer.options.session();
+		if (session == null) return;
+		var param = new leekscript.compiler.bytecode.JExpr.Read(writer.alias(session, 1, leekscript.runner.Session.class, "session"));
+		writer.emitStatement(new leekscript.compiler.bytecode.JExpr.Call(param, "rebindAll", java.util.List.of(writer.aiThis())));
+		for (var name : session.getVariables().keySet()) {
+			var type = session.getType(name);
+			var generic = type == Type.ANY ? null : writer.boxGeneric(leekscript.runner.values.Box.class, type.getJavaName(getVersion()));
+			var box = writer.declare(mVariables.get(name), leekscript.runner.values.Box.class, name, generic);
+			writer.emitStatement(new leekscript.compiler.bytecode.JExpr.Assign(box, new leekscript.compiler.bytecode.JExpr.Call(param, "getVariable", java.util.List.of(leekscript.compiler.bytecode.JExpr.of(name)))));
+		}
+		var exports = sessionExports();
+		writer.beforeReturn(() -> {
+			// (une locale déclarée après ce return n'a pas encore d'emplacement)
+			for (var variable : exports) {
+				var slot = writer.localOrNull(variable.getDeclaration());
+				if (slot == null) continue;
+				var setVariable = java.util.List.of(writer.aiThis(), leekscript.compiler.bytecode.JExpr.of(variable.getName()), new leekscript.compiler.bytecode.JExpr.Read(slot));
+				writer.emitStatement(new leekscript.compiler.bytecode.JExpr.Call(param, "setVariable", setVariable));
+			}
+		});
+	}
+
+	/** Les nouvelles locales du bloc principal que la console garde, leur type retenu par la session. */
+	private List<LeekVariable> sessionExports() {
+		var session = getWordCompiler().getOptions().session();
+		var exports = new ArrayList<LeekVariable>();
+		if (session == null || mVariables == null) return exports;
+		for (var variable : mVariables.entrySet()) {
+			if (!session.getVariables().containsKey(variable.getKey()) && variable.getValue().getVariableType() == VariableType.LOCAL) {
+				session.setType(variable.getKey(), variable.getValue().getDeclaredType());
+				exports.add(variable.getValue());
+			}
+		}
+		return exports;
+	}
+
 	public void writeBeforeReturn(JavaWriter writer) {
 		// Export des variables de la session
-		if (writer.options.session() != null && mVariables != null) {
-			for (var variable : mVariables.entrySet()) {
-				if (!writer.options.session().getVariables().containsKey(variable.getKey()) && variable.getValue().getVariableType() == VariableType.LOCAL) {
-					writer.options.session().setType(variable.getKey(), variable.getValue().getDeclaredType());
-					writer.addLine("session.setVariable(" + writer.getAIThis() + ", \"" + variable.getKey() + "\", u_" + variable.getKey() + ");");
-				}
-			}
+		for (var variable : sessionExports()) {
+			writer.addLine("session.setVariable(" + writer.getAIThis() + ", \"" + variable.getName() + "\", u_" + variable.getName() + ");");
 		}
 	}
 

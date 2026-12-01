@@ -170,8 +170,8 @@ public final class JTypes {
 
 	/**
 	 * La valeur d'un littéral chaîne Java tel que JavaWriter l'écrit (guillemets compris) :
-	 * les seuls échappements qu'il produit sont décodés, et une chaîne que javac refuserait
-	 * (fin de ligne brute, plus de 65 535 octets en UTF-8 modifié) lève {@link Unsupported}.
+	 * les seuls échappements qu'il produit sont décodés. Une fin de ligne brute lève {@link Unsupported},
+	 * plus de 65 535 octets en UTF-8 modifié {@link JvmLimit}.
 	 */
 	public static String javaStringValue(String literal) {
 		if (literal.length() < 2 || literal.charAt(0) != '"' || literal.charAt(literal.length() - 1) != '"') throw new Unsupported("littéral " + literal);
@@ -199,7 +199,7 @@ public final class JTypes {
 			char c = value.charAt(i);
 			utf8 += c != 0 && c < 0x80 ? 1 : c < 0x800 ? 2 : 3;
 		}
-		if (utf8 > 65535) throw new Unsupported("chaîne de plus de 65 535 octets");
+		if (utf8 > 65535) throw new JvmLimit("chaîne de plus de 65 535 octets");
 		return value;
 	}
 }

@@ -875,8 +875,10 @@ public class LeekVariable extends Expression {
 
 	/** Variable locale ou paramètre vivant dans un Box ou un Wrapper (capturé) : l'emplacement de la boîte, null sinon. */
 	private BytecodeWriter.Slot bytecodeBox(MainLeekBlock mainblock, BytecodeWriter writer) {
-		if ((type != VariableType.LOCAL && type != VariableType.ARGUMENT) || declaration == null || mainblock.isRedefinedFunction(token.getWord())) return null;
+		if ((type != VariableType.LOCAL && type != VariableType.ARGUMENT) || mainblock.isRedefinedFunction(token.getWord())) return null;
 		if (!isWrapper() && !isBox()) return null;
+		// (une variable de la console n'a pas de déclaration : sa Box est rangée sous la variable)
+		if (declaration == null) return writer.localOrNull(variable != null ? variable : this);
 		return writer.local(declaration);
 	}
 

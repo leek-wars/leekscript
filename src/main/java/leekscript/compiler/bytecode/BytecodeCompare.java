@@ -44,7 +44,8 @@ public final class BytecodeCompare {
 	// Une classe anonyme et ce qui la précède jusqu'à la classe racine : `AI_N$u_X$1`, `AI_N$3$1`, `AI_N$7`
 	private static final Pattern ANONYMOUS = Pattern.compile("(\\$(u_[^$;\\s.()/]+|\\d+))*\\$\\d+(?=[$;\\s.()/]|$)");
 	private static final Pattern ACCESSOR = Pattern.compile("access\\$\\d+");
-	private static final Pattern SYNTHETIC_FIELD = Pattern.compile("this\\$\\d+|val\\$.*");
+	// (et le sujet d'un match : un champ `$match<id>` pour javac, une locale pour le backend)
+	private static final Pattern SYNTHETIC_FIELD = Pattern.compile("this\\$\\d+|val\\$.*|\\$match\\d+");
 
 	/** La première différence entre les classes de javac et celles du backend, null si leurs empreintes sont les mêmes. */
 	public static String difference(Map<String, byte[]> javac, Map<String, byte[]> bytecode) {
@@ -217,7 +218,14 @@ public final class BytecodeCompare {
 
 		private static java.util.List<java.lang.classfile.Instruction> instructions(java.lang.classfile.CodeModel code) {
 			var list = new java.util.ArrayList<java.lang.classfile.Instruction>();
-			for (var element : code) if (element instanceof java.lang.classfile.Instruction i) list.add(i);
+			for (var element : code) {
+				if (!(element instanceof java.lang.classfile.Instruction i)) continue;
+				// Le `switch (0)` qui lie des locales dans une expression (JExpr.SwitchYield) : sa constante n'est
+				// pas du programme, et le backend en écrit là où javac passe par un champ (sujet d'un match)
+				if (i instanceof java.lang.classfile.instruction.LookupSwitchInstruction ls && ls.cases().isEmpty()
+						&& !list.isEmpty() && list.get(list.size() - 1).opcode() == Opcode.ICONST_0) list.remove(list.size() - 1);
+				list.add(i);
+			}
 			return list;
 		}
 

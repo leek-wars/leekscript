@@ -159,34 +159,30 @@ public class LeekMatch extends Expression {
 		if (parenthesis) writer.addCode(")");
 	}
 
-	/** writeJavaCode : `eq($match = sujet, v1) || eq($match, v2) ? (Object) (r1) : … : défaut`, ops du résultat retenu seulement. */
+	/**
+	 * `{ Object $m = sujet; yield eq($m, v1) || eq($m, v2) ? (Object) (r1) : … : défaut; }` : le sujet
+	 * dans une locale (le Java passe par un champ `$match<id>`), ops du résultat retenu seulement.
+	 */
 	@Override
 	public JExpr toBytecode(MainLeekBlock mainblock, BytecodeWriter writer) {
-		var tmp = writer.matchTemp(this.id);
+		var statements = new ArrayList<JExpr>();
+		var tmp = writer.bind(statements, "$match" + id, writer.expr(mainblock, subject));
 		var tests = new ArrayList<JExpr>();
 		var results = new ArrayList<JExpr>();
-		boolean subjectEmitted = false;
 		Expression def = null;
 		for (var b : branches) {
 			if (b.isDefault) { def = b.result; continue; }
 			JExpr test = null;
 			for (var v : b.values) {
-				JExpr left = subjectEmitted ? new JExpr.Read(tmp) : new JExpr.Assign(tmp, writer.expr(mainblock, subject));
-				subjectEmitted = true;
-				var eq = JExpr.call("eq", left, writer.expr(mainblock, v));
+				var eq = JExpr.call("eq", tmp, writer.expr(mainblock, v));
 				test = test == null ? eq : new JExpr.Binary("||", test, eq);
 			}
 			tests.add(test);
 			results.add(bytecodeResult(mainblock, writer, b.result));
 		}
 		JExpr otherwise = def != null ? bytecodeResult(mainblock, writer, def) : JExpr.nul();
-		if (!subjectEmitted) {
-			// Aucune branche de valeur : `eq($match = sujet, $match) ? défaut : null`, le sujet évalué pour ses effets
-			var test = JExpr.call("eq", new JExpr.Assign(tmp, writer.expr(mainblock, subject)), new JExpr.Read(tmp));
-			return new JExpr.Cond(test, otherwise, JExpr.nul());
-		}
 		for (int i = tests.size() - 1; i >= 0; i--) otherwise = new JExpr.Cond(tests.get(i), results.get(i), otherwise);
-		return otherwise;
+		return JExpr.yielding(statements, otherwise);
 	}
 
 	/** writeResult : `[ops(] (Object) (r) [, n)]`. */

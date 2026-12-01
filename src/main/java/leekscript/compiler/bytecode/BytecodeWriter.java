@@ -113,6 +113,8 @@ public class BytecodeWriter {
 		boolean alive = true;
 		String name;
 		MethodTypeDesc type;
+		/** Émis avant chaque return de la méthode (runIA de la console : export des variables de la session). */
+		Runnable beforeReturn;
 		/** Repère posé sans ligne LeekScript, que la prochaine instruction reprend (cf pendingLine). */
 		int pendingLine = 0;
 		/** Repère sans ligne LeekScript en cours (cf noLine) : un appel de fonction lui donne la sienne. */
@@ -796,21 +798,6 @@ public class BytecodeWriter {
 		return field;
 	}
 
-	/**
-	 * Le champ `private Object $match<id>` de la classe de l'IA (JavaWriter.writeMatchTempFields), qui garde le
-	 * sujet d'un match. Une IA à modules numérote ces champs par classe dans l'ordre d'écriture du Java : javac.
-	 */
-	public FieldVar matchTemp(int id) {
-		if (isMultiClass()) throw new Unsupported("match dans une IA à modules");
-		var name = "$match" + id;
-		var existing = aiContext.fields.get(name);
-		if (existing != null) return existing;
-		declareField(aiContext, builder -> builder.withField(name, JTypes.desc(Object.class), java.lang.classfile.ClassFile.ACC_PRIVATE));
-		var f = new FieldVar(aiContext, name, Object.class);
-		aiContext.fields.put(name, f);
-		return f;
-	}
-
 	/** Déclare d'avance les fonctions système en valeur du Java de cette classe racine (`<Classe>_<nom>`, cf GenericFunctions.functionValue). */
 	public void predeclareSystemFunctionValues(java.util.Collection<leekscript.runner.LeekFunctions> functions) {
 		for (var function : functions) {
@@ -939,6 +926,11 @@ public class BytecodeWriter {
 			if (f != null) return f;
 		}
 		throw new Unsupported("champ inconnu " + name);
+	}
+
+	/** La locale de `declaration`, null si elle n'est pas (encore) déclarée. */
+	public LocalVar localOrNull(Object declaration) {
+		return declaration == null ? null : locals.get(declaration);
 	}
 
 	public LocalVar local(Object declaration) {
@@ -2168,8 +2160,15 @@ public class BytecodeWriter {
 		}
 	}
 
+	/** `emit` avant chaque return de la méthode en cours (un seul par méthode). */
+	public void beforeReturn(Runnable emit) {
+		if (method.beforeReturn != null) throw new IllegalStateException("beforeReturn déjà posé dans " + method.name);
+		method.beforeReturn = emit;
+	}
+
 	/** Retour d'une méthode de type `returnType` avec la valeur de `e` (null : `return;`). */
 	public void emitReturn(JExpr e, Class<?> returnType) {
+		if (method.beforeReturn != null) method.beforeReturn.run();
 		if (e == null) {
 			cb.return_();
 		} else {

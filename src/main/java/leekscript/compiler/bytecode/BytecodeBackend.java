@@ -13,6 +13,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.LongAdder;
 
 import leekscript.compiler.AIFile;
+import leekscript.compiler.LeekScriptException;
 import leekscript.compiler.Options;
 import leekscript.compiler.bloc.MainLeekBlock;
 
@@ -122,8 +123,11 @@ public final class BytecodeBackend {
 		if (code != null && MODE.equals("check")) examples.merge(reason, code, (a, b) -> b.length() < a.length() ? b : a);
 	}
 
-	/** Le bytecode du programme, ou null s'il contient une construction que le backend ne sait pas émettre. */
-	public static Result compile(MainLeekBlock main, AIFile file, String className, Options options) {
+	/**
+	 * Le bytecode du programme, ou null s'il contient une construction que le backend ne sait pas émettre.
+	 * Une chaîne littérale de plus de 65 535 octets est refusée (CODE_TOO_LARGE), située à son instruction.
+	 */
+	public static Result compile(MainLeekBlock main, AIFile file, String className, Options options) throws LeekScriptException {
 		try {
 			// Une valeur fonction demandée à une classe de module déjà écrite : on recommence en la
 			// déclarant d'avance (une par reprise, autant que le programme en a)
@@ -145,6 +149,8 @@ public final class BytecodeBackend {
 		} catch (Unsupported e) {
 			fallback(e.getMessage(), file);
 			return null;
+		} catch (JvmLimit e) {
+			throw tooLarge(e.getMessage());
 		} catch (StackOverflowError e) {
 			// Le backend empile plus de cadres par nœud que JavaWriter : une expression très imbriquée
 			// que javac compile encore se compile par lui
@@ -152,7 +158,8 @@ public final class BytecodeBackend {
 			return null;
 		} catch (RuntimeException | LinkageError e) {
 			// Limite de la JVM (méthode de plus de 64 Ko, plus de 255 emplacements de paramètres, plus de
-			// 65 535 constantes) : javac la refusera aussi, avec l'erreur CODE_TOO_LARGE habituelle
+			// 65 535 constantes) : le bytecode du backend n'a pas la taille ni les signatures exactes de
+			// celui de javac, qui seul tranche (et refuse avec CODE_TOO_LARGE)
 			var limit = jvmLimit(e);
 			if (limit != null) {
 				fallback(limit, file);
@@ -172,6 +179,12 @@ public final class BytecodeBackend {
 		for (var e : writer.getLines().entrySet()) {
 			lines.append(e.getKey()).append(' ').append(e.getValue().getAI()).append(' ').append(e.getValue().getLeekScriptLine()).append('\n');
 		}
+	}
+
+	/** CODE_TOO_LARGE situé à l'instruction en cours d'émission. */
+	private static LeekScriptException tooLarge(String limit) {
+		var at = BytecodeWriter.CURRENT_LOCATION.get();
+		return new LeekScriptException(leekscript.common.Error.CODE_TOO_LARGE, limit, at != null ? at.getFile() + ":" + at.getStartLine() : null);
 	}
 
 	private static String jvmLimit(Throwable e) {
