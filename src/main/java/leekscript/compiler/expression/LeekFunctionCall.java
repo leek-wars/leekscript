@@ -1853,12 +1853,7 @@ public class LeekFunctionCall extends Expression {
 					}));
 					version_unsafe = true;
 				// } else if (cast_type.ordinal() > CastType.SAFE_DOWNCAST.ordinal()) {
-				} else if (needsRuntimeConversion(cast_type, f_type, a_type, compiler.getVersion())) {
-					version_unsafe = true;
-				} else if (compiler.getVersion() >= 4 && !f_type.getJavaPrimitiveName(compiler.getVersion()).equals("Object") && mParameters.get(i).hasObjectJavaResult()) {
-					// Un Object vers un paramètre Java typé (long, Number, String…) : l'appel direct
-					// d'une native (v4+) ne trouverait pas sa surcharge, l'appel générique le reçoit
-					// comme un any (#5300).
+				} else if (needsRuntimeConversion(cast_type, f_type, a_type, mParameters.get(i), compiler.getVersion())) {
 					version_unsafe = true;
 				}
 				// System.out.println("cast " + f_type + " accepts " + a_type + " = " + cast_type);
@@ -1874,9 +1869,6 @@ public class LeekFunctionCall extends Expression {
 			if (distance == best_distance) {
 				best_versions.add(version);
 				best_return = Type.compound(best_return, returnType);
-				// Plusieurs versions à égalité : l'appel direct n'en viserait qu'une, l'enveloppe
-				// générique choisit au runtime
-				unsafe |= version_unsafe || distance > 0;
 			} else if (distance < best_distance) {
 				best_distance = distance;
 				best_versions.clear();
@@ -1892,6 +1884,9 @@ public class LeekFunctionCall extends Expression {
 			}
 		}
 		if (best_versions.size() > 0) {
+			// Plusieurs versions à égalité : l'appel direct n'en viserait qu'une, l'enveloppe
+			// générique choisit au runtime
+			if (best_versions.size() > 1) unsafe = true;
 			callable_versions = best_versions;
 			type = best_return;
 			// System.out.println("[FC] version=" + best_versions.get(0) + " type=" + type + " unsafe=" + unsafe);
@@ -1903,14 +1898,18 @@ public class LeekFunctionCall extends Expression {
 	/**
 	 * L'argument doit-il passer par l'enveloppe générique, qui le convertit au runtime ? Non pour un
 	 * type égal, ni pour un élargissement que l'appel direct d'une native (v4+) fait seul : même
-	 * classe Java, integer vers real (long élargi en double), ou paramètre any (Object). Oui sinon
-	 * (big_integer vers real, tableau v1-3, conversion descendante…).
+	 * classe Java, integer vers real (long élargi en double), ou paramètre any (Object). Oui sinon :
+	 * conversion descendante, integer vers big_integer (long vers BigIntegerValue), tableau v1-3…
 	 */
-	private static boolean needsRuntimeConversion(CastType cast, Type formal, Type actual, int version) {
-		if (cast == CastType.EQUALS) return false;
-		if (cast != CastType.UPCAST || version < 4) return true;
+	private static boolean needsRuntimeConversion(CastType cast, Type formal, Type actual, Expression argument, int version) {
+		if (cast != CastType.EQUALS && (cast != CastType.UPCAST || version < 4)) return true;
+		if (version < 4) return false;
 		var formalJava = formal.getJavaPrimitiveName(version);
 		if (formalJava.equals("Object")) return false;
+		// Un Object vers un paramètre Java typé (long, Number, String…) : l'appel direct ne
+		// trouverait pas sa surcharge, l'appel générique le reçoit comme un any (#5300)
+		if (argument.hasObjectJavaResult()) return true;
+		if (cast == CastType.EQUALS) return false;
 		if (formal == Type.REAL && actual == Type.INT) return false;
 		return !formalJava.equals(actual.getJavaPrimitiveName(version));
 	}
