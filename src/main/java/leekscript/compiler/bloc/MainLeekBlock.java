@@ -99,6 +99,11 @@ public class MainLeekBlock extends AbstractLeekBlock {
 	private final Map<String, AIFile> mImportedFirstPass = new HashMap<>();
 	private final Map<String, AIFile> mImported = new HashMap<>();
 	private boolean mHasModules = false;
+
+	/** v5 : le programme importe des modules (une classe Java par module). */
+	public boolean hasModules() {
+		return mHasModules;
+	}
 	private final Set<String> mModuleTags = new HashSet<>();
 	private int mCounter = 0;
 	private int mCountInstruction = 0;
@@ -950,12 +955,6 @@ public class MainLeekBlock extends AbstractLeekBlock {
 			if (!module.isMain()) modules.add(module);
 		}
 		modules.sort(java.util.Comparator.comparing(Module::tag));
-		// Le type Java d'une classe utilisateur se lit d'un module à l'autre : `<classe du module>.u_X`
-		for (var clazz : mUserClassesList) {
-			if (clazz.internal) continue;
-			var owner = clazz.getModule();
-			clazz.setJavaOwner(owner == null || owner.isMain() ? className : JavaWriter.moduleClassName(className, owner));
-		}
 		for (var module : modules) {
 			var moduleWriter = writer.addModule(module);
 			writeImports(moduleWriter);
@@ -971,8 +970,23 @@ public class MainLeekBlock extends AbstractLeekBlock {
 		}
 	}
 
-	public void writeJavaCode(JavaWriter writer, String className, String AIClass, Options options) {
+	/**
+	 * Le nom de la classe de l'IA, et en v5 le propriétaire Java de chaque classe utilisateur : posés
+	 * avant l'écriture du Java ou du bytecode (le backend peut écrire sans le Java).
+	 */
+	public void setClassName(String className) {
 		this.className = className;
+		if (!mHasModules) return;
+		// Le type Java d'une classe utilisateur se lit d'un module à l'autre : `<classe du module>.u_X`
+		for (var clazz : mUserClassesList) {
+			if (clazz.internal) continue;
+			var owner = clazz.getModule();
+			clazz.setJavaOwner(owner == null || owner.isMain() ? className : JavaWriter.moduleClassName(className, owner));
+		}
+	}
+
+	public void writeJavaCode(JavaWriter writer, String className, String AIClass, Options options) {
+		setClassName(className);
 
 		openModuleClasses(writer, AIClass);
 		var moduleWriters = writer.getModuleWriters();

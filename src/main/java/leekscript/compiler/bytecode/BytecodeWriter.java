@@ -810,11 +810,13 @@ public class BytecodeWriter {
 		}
 	}
 
-	/** Le champ d'une fonction système en valeur, déclaré d'avance depuis le Java. */
+	/** Le champ d'une fonction système en valeur : déclaré d'avance depuis le Java s'il a été écrit, sinon ici. */
 	public FieldVar systemFunctionValue(leekscript.runner.LeekFunctions function) {
 		var field = functionValues.get(GenericFunctions.valueField(function));
-		if (field == null) throw new Unsupported("fonction système en valeur hors du Java");
-		return field;
+		if (field != null) return field;
+		if (built) throw new Unsupported("fonction système en valeur après l'écriture de la classe");
+		predeclareSystemFunctionValues(java.util.List.of(function));
+		return functionValues.get(GenericFunctions.valueField(function));
 	}
 
 	/**

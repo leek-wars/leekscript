@@ -367,15 +367,40 @@ public class IACompiler {
 	}
 
 	public AICode compile(AIFile ai, String AIClass, Options options) throws LeekCompilerException {
+		return compile(ai, options, true);
+	}
+
+	/**
+	 * Analyse le programme ; `java` : écrit aussi son Java. Sans lui, le code rendu est vide et
+	 * {@link #writeJava} l'écrit plus tard, si javac doit compiler (repli du backend bytecode).
+	 */
+	public AICode compile(AIFile ai, Options options, boolean java) throws LeekCompilerException {
 		synchronized (ownerLock(ai)) {
-			return compileUnderLock(ai, options);
+			return compileUnderLock(ai, options, java);
 		}
 	}
 
-	private AICode compileUnderLock(AIFile ai, Options options) throws LeekCompilerException {
-		this.analyzeStart = System.currentTimeMillis(); // For timeout
+	/** Le Java du programme analysé par la dernière compilation sans Java. */
+	public AICode writeJava(AIFile ai, Options options) {
+		synchronized (ownerLock(ai)) {
+			var writer = newWriter(ai, options);
+			wordCompiler.writeJava(ai.getJavaClass(), writer, ai.getRootClass(), options);
+			return writer.getCode();
+		}
+	}
+
+	private static JavaWriter newWriter(AIFile ai, Options options) {
 		JavaWriter writer = new JavaWriter(true, ai.getJavaClass(), options.enableOperations());
 		writer.options = options;
+		return writer;
+	}
+
+	// Le compilateur de la dernière analyse, pour écrire son Java plus tard (cf writeJava)
+	private WordCompiler wordCompiler;
+
+	private AICode compileUnderLock(AIFile ai, Options options, boolean java) throws LeekCompilerException {
+		this.analyzeStart = System.currentTimeMillis(); // For timeout
+		JavaWriter writer = newWriter(ai, options);
 		try {
 			ai.clearErrors();
 			PragmaParser.apply(ai);
@@ -386,6 +411,7 @@ public class IACompiler {
 			MainLeekBlock main = new MainLeekBlock(this, compiler, ai);
 			main.setWordCompiler(compiler);
 			mainBlock = main;
+			wordCompiler = compiler;
 
 			// Ajout des variables de la session
 			if (options.session() != null) {
@@ -407,6 +433,7 @@ public class IACompiler {
 					}
 				}
 			}
+			if (!java) return null;
 			compiler.writeJava(ai.getJavaClass(), writer, ai.getRootClass(), options);
 
 		} catch (LeekCompilerException e) {

@@ -217,6 +217,7 @@ public final class BytecodeBackend {
 			clb.withSuperclass(rootDesc);
 
 			writer.setClassBuilder(clb);
+			main.setClassName(className);
 			// Champs, fonctions et runIA de l'IA
 			main.writeBytecode(writer, options);
 

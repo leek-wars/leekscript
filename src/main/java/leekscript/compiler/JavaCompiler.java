@@ -414,10 +414,17 @@ public class JavaCompiler {
 
 			long t = System.nanoTime();
 			var lsCompiler = new IACompiler();
-			file.setCompiledCode(lsCompiler.compile(file, file.getJavaClass(), options));
+			// Le Java n'est écrit que si javac compile : backend désactivé ou en comparaison, programme à
+			// modules (le cache des packages et les champs de valeurs fonction des modules le lisent),
+			// repli du backend (plus bas)
+			boolean deferJava = BytecodeBackend.enabled() && !BytecodeBackend.comparing();
+			var analyzed = lsCompiler.compile(file, options, !deferJava);
+			if (analyzed == null && lsCompiler.getMainBlock().hasModules()) analyzed = lsCompiler.writeJava(file, options);
+			file.setCompiledCode(analyzed != null ? analyzed : new AICode("", "", new java.util.TreeMap<>(), new ArrayList<>()));
+			boolean javaWritten = analyzed != null;
 			long analyze_time = System.nanoTime() - t;
 
-			if (file.getCompiledCode().getJavaCode().isEmpty()) {
+			if (javaWritten && file.getCompiledCode().getJavaCode().isEmpty()) {
 				throw new LeekScriptException(Error.TRANSPILE_TO_JAVA, "No java generated!");
 			}
 
@@ -440,16 +447,30 @@ public class JavaCompiler {
 				// (sans lui, les lignes restent celles du Java)
 				if (bytecode != null) file.getCompiledCode().setLines(bytecode.lines());
 			}
+			if (bytecode == null && !javaWritten) {
+				// Repli du backend : javac compile, sur le Java écrit maintenant
+				t = System.nanoTime();
+				var written = lsCompiler.writeJava(file, options);
+				file.setCompiledCode(written);
+				javaWritten = true;
+				analyze_time += System.nanoTime() - t;
+				if (written.getJavaCode().isEmpty()) throw new LeekScriptException(Error.TRANSPILE_TO_JAVA, "No java generated!");
+			}
 
 			if (options.useCache()) {
+				// (le Java seulement s'il a été écrit ; un ancien fichier d'une compilation javac ne doit pas rester)
 				try {
-					FileOutputStream javaOutput = new FileOutputStream(java);
-					javaOutput.write(file.getCompiledCode().getJavaCode().getBytes(StandardCharsets.UTF_8));
-					javaOutput.close();
-					for (var module : file.getCompiledCode().getModules()) {
-						// (le Java d'un module de package s'écrit avec ses classes, dans le cache des packages)
-						if (!module.group().equals(PackageCache.PROGRAM_GROUP)) continue;
-						try (var moduleOutput = new FileOutputStream(Paths.get(IA_PATH, module.className() + ".java").toFile())) { moduleOutput.write(module.javaCode().getBytes(StandardCharsets.UTF_8)); }
+					if (javaWritten) {
+						FileOutputStream javaOutput = new FileOutputStream(java);
+						javaOutput.write(file.getCompiledCode().getJavaCode().getBytes(StandardCharsets.UTF_8));
+						javaOutput.close();
+						for (var module : file.getCompiledCode().getModules()) {
+							// (le Java d'un module de package s'écrit avec ses classes, dans le cache des packages)
+							if (!module.group().equals(PackageCache.PROGRAM_GROUP)) continue;
+							try (var moduleOutput = new FileOutputStream(Paths.get(IA_PATH, module.className() + ".java").toFile())) { moduleOutput.write(module.javaCode().getBytes(StandardCharsets.UTF_8)); }
+						}
+					} else if (java.exists() && !java.delete()) {
+						throw new IOException("suppression de " + java);
 					}
 				} catch (IOException e) {
 					throw new LeekScriptException(Error.CANNOT_WRITE_AI, e.getMessage());
