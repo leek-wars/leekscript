@@ -1,6 +1,7 @@
 package leekscript.compiler;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
@@ -12,11 +13,18 @@ public class LexicalParserTokenStream {
 	// matchant) + 1, ou 0 si pas une bracket / pas de match. Le +1 permet d'utiliser
 	// l'init zéro du new int[] et d'éviter Arrays.fill(-1). Pré-calculé O(n) à la lex.
 	private final int[] matchingBracket;
+	// arrowAhead[i] = réponse de isArrowFunctionAhead() au curseur i. Pré-calculé O(n).
+	private final boolean[] arrowAhead;
 
 	public LexicalParserTokenStream(ArrayList<Token> tokens, Token EOFToken, int[] matchingBracket) {
+		this(tokens, EOFToken, matchingBracket, computeArrowAhead(tokens));
+	}
+
+	private LexicalParserTokenStream(ArrayList<Token> tokens, Token EOFToken, int[] matchingBracket, boolean[] arrowAhead) {
 		this.tokens = tokens;
 		this.EOFToken = EOFToken;
 		this.matchingBracket = matchingBracket;
+		this.arrowAhead = arrowAhead;
 	}
 
 	/**
@@ -29,7 +37,7 @@ public class LexicalParserTokenStream {
 
 	/** Les mêmes jetons, avec un curseur à soi : le flux d'un fichier sert à toutes les compilations qui le lisent. */
 	public LexicalParserTokenStream reader() {
-		return new LexicalParserTokenStream(tokens, EOFToken, matchingBracket);
+		return new LexicalParserTokenStream(tokens, EOFToken, matchingBracket, arrowAhead);
 	}
 
 	public int getCursor() {
@@ -123,27 +131,47 @@ public class LexicalParserTokenStream {
 	}
 
 	/**
-	 * Combine getOffsetToNextArrow + getOffsetToNextClosingParenthesis en un seul
-	 * forward scan : true ssi un ARROW apparaît avant un PAR_RIGHT non balancé
-	 * (en partant à level=1). Sémantique équivalente à
-	 *   a != -1 && (a < p || p == -1)
-	 * mais la nouvelle version termine au premier `)` non matché — l'ancienne
-	 * scannait toujours jusqu'à EOF si ni arrow ni `)` non matché n'existaient,
-	 * ce qui rendait `var x = ...;` au top-level O(taille du fichier) par déclaration.
+	 * Vrai ssi un ARROW apparaît avant le premier PAR_RIGHT non balancé à partir du
+	 * curseur (en partant à level=1), c'est-à-dire avant la fin de la parenthèse qui
+	 * contient le curseur.
+	 *
+	 * Lu dans un tableau pré-calculé : le scan avant, appelé à chaque `var x = ...`,
+	 * allait hors de toute parenthèse (dans le corps d'une fonction comme au niveau du
+	 * fichier) jusqu'au prochain ARROW ou jusqu'à la fin du fichier, d'où une analyse
+	 * quadratique en la taille de l'IA.
 	 */
 	public boolean isArrowFunctionAhead() {
-		int level = 1;
+		return cursor < arrowAhead.length && arrowAhead[cursor];
+	}
+
+	/**
+	 * Les réponses de isArrowFunctionAhead() en chaque position, en un seul parcours
+	 * arrière, O(n). Le scan avant parti de i s'arrête sur le premier PAR_RIGHT qui
+	 * ferme une parenthèse ouverte avant i : en remontant les jetons, c'est le sommet
+	 * de la pile des PAR_RIGHT pas encore appariés (un PAR_LEFT dépile le sien ; un
+	 * PAR_RIGHT en i est lui-même ce sommet). La réponse en i est alors : le prochain
+	 * ARROW à partir de i vient avant ce PAR_RIGHT, ou existe s'il n'y a pas de tel
+	 * PAR_RIGHT. Mêmes réponses que le scan, parenthèses non balancées comprises.
+	 */
+	private static boolean[] computeArrowAhead(List<Token> tokens) {
 		int n = tokens.size();
-		var ts = tokens;
-		for (int i = cursor; i < n; i++) {
-			TokenType type = ts.get(i).getType();
-			if (type == TokenType.ARROW) return true;
-			if (type == TokenType.PAR_LEFT) level++;
-			else if (type == TokenType.PAR_RIGHT) {
-				if (--level == 0) return false;
+		boolean[] ahead = new boolean[n];
+		int[] unmatchedRight = new int[64];
+		int sp = 0;
+		int nextArrow = n;
+		for (int i = n - 1; i >= 0; i--) {
+			TokenType type = tokens.get(i).getType();
+			if (type == TokenType.ARROW) {
+				nextArrow = i;
+			} else if (type == TokenType.PAR_RIGHT) {
+				if (sp == unmatchedRight.length) unmatchedRight = Arrays.copyOf(unmatchedRight, sp * 2);
+				unmatchedRight[sp++] = i;
+			} else if (type == TokenType.PAR_LEFT && sp > 0) {
+				sp--;
 			}
+			ahead[i] = nextArrow < (sp > 0 ? unmatchedRight[sp - 1] : n);
 		}
-		return false;
+		return ahead;
 	}
 
 	@Override

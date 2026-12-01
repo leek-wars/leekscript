@@ -1,10 +1,19 @@
 package test;
 
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import java.util.ArrayList;
+import java.util.List;
+
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.Test;
 
 import leekscript.common.Error;
+import leekscript.compiler.LexicalParserTokenStream;
+import leekscript.compiler.Location;
+import leekscript.compiler.Token;
+import leekscript.compiler.TokenType;
 
 @ExtendWith(SummaryExtension.class)
 public class TestFunction extends TestCommon {
@@ -129,6 +138,57 @@ public class TestFunction extends TestCommon {
 		code("var f = (a, b) => (a + b) * 2 return f(1, 2)").equals("6");
 		code("var x = ((1)) return x").equals("1");
 		code("var x = (1) + (2) return x").equals("3");
+	}
+
+	/**
+	 * La même détection dans le corps d'une fonction, hors de toute parenthèse : le scan
+	 * d'origine y allait jusqu'au prochain `=>` du fichier, ou jusqu'à sa fin.
+	 */
+	@Test
+	public void testArrowFunctionDetectionInFunctionBody() throws Exception {
+		section("Arrow function detection in a function body");
+		code("function f() { var a = 1 var g = (x) => x + a var b = 2 return g(b) } return f()").equals("3");
+		code("function f() { var h = x, y => x * y return h(6, 7) } return f()").equals("42");
+		code("function f() { var a = (1 + 2) * 3 var b = [a, (a)] return b } var g = x => x return f()").equals("[9, 9]");
+		code("function f(v) { var c = callIt(x => x + v, 1) return c } function callIt(k, v) { return k(v) } return f(41)").equals("42");
+	}
+
+	/**
+	 * isArrowFunctionAhead lit une table pré-calculée à la lex au lieu de scanner les jetons
+	 * à chaque `var x = ...`. On la compare au scan d'origine en chaque position (fin de flux
+	 * comprise) de toutes les suites de jetons `=>`, `(`, `)` et `x` de longueur 0 à 8,
+	 * parenthèses non balancées comprises.
+	 */
+	@Test
+	public void testArrowAheadTable() throws Exception {
+		TokenType[] kinds = { TokenType.ARROW, TokenType.PAR_LEFT, TokenType.PAR_RIGHT, TokenType.STRING };
+		String[] words = { "=>", "(", ")", "x" };
+		for (int length = 0; length <= 8; length++) {
+			for (int code = 0; code < 1 << (2 * length); code++) {
+				var tokens = new ArrayList<Token>(length);
+				for (int k = 0; k < length; k++) {
+					int kind = (code >> (2 * k)) & 3;
+					tokens.add(new Token(kinds[kind], words[kind], (Location) null));
+				}
+				var stream = new LexicalParserTokenStream(tokens, new Token(TokenType.END_OF_FILE, "", (Location) null), new int[length]);
+				for (int i = 0; i <= length; i++) {
+					stream.setCursor(i);
+					assertEquals(scanArrowAhead(tokens, i), stream.isArrowFunctionAhead(), tokens.stream().map(Token::getWord).toList() + ", cursor " + i);
+				}
+			}
+		}
+	}
+
+	/** Le scan d'origine de isArrowFunctionAhead, depuis la position i. */
+	private static boolean scanArrowAhead(List<Token> tokens, int i) {
+		int level = 1;
+		for (; i < tokens.size(); i++) {
+			var type = tokens.get(i).getType();
+			if (type == TokenType.ARROW) return true;
+			if (type == TokenType.PAR_LEFT) level++;
+			else if (type == TokenType.PAR_RIGHT && --level == 0) return false;
+		}
+		return false;
 	}
 
 	/**
