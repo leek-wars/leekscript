@@ -91,8 +91,10 @@ public abstract class AI {
 	public long maxOperations = MAX_OPERATIONS;
 
 	// Pas volatile : lu et écrit par le seul fil de l'IA (les RamUsage ramassés sont rendus par
-	// pollFreedRAM, dans ce fil). Une écriture volatile, à chaque push ou création de conteneur,
-	// coûtait une barrière mémoire : ~5 % d'un combat.
+	// pollFreedRAM, dans ce fil) ; chargeCodeRAM l'écrit avant, pendant le chargement, et l'IA doit
+	// être publiée au fil du combat par une passation sûre (démarrage du fil, file, Future).
+	// Une écriture volatile, à chaque push ou création de conteneur, coûtait une barrière
+	// mémoire : ~5 % d'un combat.
 	protected long mRAM = 0;
 
 	public final static int MAX_RAM = 12_500_000; // in 64 bits "quads" = 100 Mo

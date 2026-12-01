@@ -1853,7 +1853,7 @@ public class LeekFunctionCall extends Expression {
 					}));
 					version_unsafe = true;
 				// } else if (cast_type.ordinal() > CastType.SAFE_DOWNCAST.ordinal()) {
-				} else if (cast_type != CastType.EQUALS && !(cast_type == CastType.UPCAST && directUpcast(f_type, a_type, compiler.getVersion()))) {
+				} else if (needsRuntimeConversion(cast_type, f_type, a_type, compiler.getVersion())) {
 					version_unsafe = true;
 				} else if (compiler.getVersion() >= 4 && !f_type.getJavaPrimitiveName(compiler.getVersion()).equals("Object") && mParameters.get(i).hasObjectJavaResult()) {
 					// Un Object vers un paramètre Java typé (long, Number, String…) : l'appel direct
@@ -1874,6 +1874,9 @@ public class LeekFunctionCall extends Expression {
 			if (distance == best_distance) {
 				best_versions.add(version);
 				best_return = Type.compound(best_return, returnType);
+				// Plusieurs versions à égalité : l'appel direct n'en viserait qu'une, l'enveloppe
+				// générique choisit au runtime
+				unsafe |= version_unsafe || distance > 0;
 			} else if (distance < best_distance) {
 				best_distance = distance;
 				best_versions.clear();
@@ -1898,16 +1901,18 @@ public class LeekFunctionCall extends Expression {
 	}
 
 	/**
-	 * Un élargissement que l'appel direct d'une native (v4+) fait sans conversion au runtime : même
-	 * classe Java, integer vers real (long élargi en double), ou paramètre any (Object). Sinon
-	 * l'enveloppe générique convertit (big_integer vers real, tableau v1-3…).
+	 * L'argument doit-il passer par l'enveloppe générique, qui le convertit au runtime ? Non pour un
+	 * type égal, ni pour un élargissement que l'appel direct d'une native (v4+) fait seul : même
+	 * classe Java, integer vers real (long élargi en double), ou paramètre any (Object). Oui sinon
+	 * (big_integer vers real, tableau v1-3, conversion descendante…).
 	 */
-	private static boolean directUpcast(Type formal, Type actual, int version) {
-		if (version < 4) return false;
+	private static boolean needsRuntimeConversion(CastType cast, Type formal, Type actual, int version) {
+		if (cast == CastType.EQUALS) return false;
+		if (cast != CastType.UPCAST || version < 4) return true;
 		var formalJava = formal.getJavaPrimitiveName(version);
-		if (formalJava.equals("Object")) return true;
-		if (formal == Type.REAL && actual == Type.INT) return true;
-		return formalJava.equals(actual.getJavaPrimitiveName(version));
+		if (formalJava.equals("Object")) return false;
+		if (formal == Type.REAL && actual == Type.INT) return false;
+		return !formalJava.equals(actual.getJavaPrimitiveName(version));
 	}
 
 	/**
