@@ -46,6 +46,8 @@ public final class BytecodeCompare {
 	private static final Pattern ACCESSOR = Pattern.compile("access\\$\\d+");
 	// (et le sujet d'un match : un champ `$match<id>` pour javac, une locale pour le backend)
 	private static final Pattern SYNTHETIC_FIELD = Pattern.compile("this\\$\\d+|val\\$.*|\\$match\\d+");
+	// Constante boxée du backend (BytecodeWriter.loadBoxedConstant) : un champ de la classe racine rempli par son <clinit>
+	private static final Pattern BOXED_CONSTANT = Pattern.compile("\\$k\\d+");
 
 	/** La première différence entre les classes de javac et celles du backend, null si leurs empreintes sont les mêmes. */
 	public static String difference(Map<String, byte[]> javac, Map<String, byte[]> bytecode) {
@@ -112,6 +114,7 @@ public final class BytecodeCompare {
 		private final Map<String, Integer> superArity = new HashMap<>();
 		// Les noms et descripteurs déjà normalisés : peu de valeurs distinctes pour beaucoup d'instructions
 		private final Map<String, String> normalized = new HashMap<>();
+		private final Map<String, Object> boxedConstants = new HashMap<>();
 
 		Fingerprint(Map<String, byte[]> classes) {
 			var classFile = ClassFile.of();
@@ -171,6 +174,19 @@ public final class BytecodeCompare {
 				var calls = anonymousCalls.get(name);
 				if (calls != null) called.addAll(calls);
 			}
+			// Les constantes boxées du backend : la valeur de chaque champ `$kN`, lue dans le <clinit> qui le remplit
+			for (var e : models.entrySet()) {
+				for (var m : e.getValue().methods()) {
+					if (!m.methodName().equalsString("<clinit>") || m.code().isEmpty()) continue;
+					var list = instructions(m.code().get());
+					for (int k = 2; k < list.size(); k++) {
+						if (list.get(k) instanceof FieldInstruction f && f.opcode() == Opcode.PUTSTATIC && BOXED_CONSTANT.matcher(f.name().stringValue()).matches()
+								&& list.get(k - 2) instanceof ConstantInstruction c) {
+							boxedConstants.put(f.owner().asInternalName() + "." + f.name().stringValue(), c.constantValue());
+						}
+					}
+				}
+			}
 			// Ce que fait chaque méthode d'accès, compté là où elle est appelée
 			var accessors = new HashMap<String, java.util.List<String>>();
 			for (var e : models.entrySet()) {
@@ -199,7 +215,24 @@ public final class BytecodeCompare {
 					var key = anonymous ? name.substring(0, name.indexOf('$')) + "$anonymes" : name + "." + methodName + normalize(m.methodType().stringValue());
 					var bag = result.computeIfAbsent(key, k -> new HashMap<>());
 					m.code().ifPresent(code -> {
-						for (var element : instructions(code)) {
+						var list = instructions(code);
+						for (int k = 0; k < list.size(); k++) {
+							var element = list.get(k);
+							// Le remplissage d'un champ `$kN` (constante, valueOf, putstatic) : hors empreinte
+							if (k + 2 < list.size() && list.get(k + 2) instanceof FieldInstruction put && put.opcode() == Opcode.PUTSTATIC && BOXED_CONSTANT.matcher(put.name().stringValue()).matches()) {
+								k += 2;
+								continue;
+							}
+							if (element instanceof FieldInstruction f && BOXED_CONSTANT.matcher(f.name().stringValue()).matches()) {
+								// Lue : la constante et son valueOf, comme javac les écrit
+								if (f.opcode() == Opcode.GETSTATIC) {
+									bag.merge("constante " + boxedConstants.get(f.owner().asInternalName() + "." + f.name().stringValue()), 1, Integer::sum);
+									var box = f.typeSymbol();
+									var primitive = box.equals(java.lang.constant.ConstantDescs.CD_Long) ? "J" : "D";
+									bag.merge("appel " + normalize(box.packageName() + "." + box.displayName()) + ".valueOf" + normalize("(" + primitive + ")" + box.descriptorString()), 1, Integer::sum);
+								}
+								continue;
+							}
 							if (element instanceof InvokeInstruction call && ACCESSOR.matcher(call.name().stringValue()).matches()) {
 								for (var item : accessors.getOrDefault(callKey(call), java.util.List.of())) bag.merge(item, 1, Integer::sum);
 								continue;

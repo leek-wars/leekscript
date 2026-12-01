@@ -1682,6 +1682,11 @@ public class BytecodeWriter {
 				return;
 			}
 		}
+		// Constante entière ou réelle boxée : lue dans un champ statique plutôt qu'allouée à chaque passage
+		if (target != null && (stat == long.class || stat == double.class) && JTypes.subtypeRef(JTypes.box(stat), target)) {
+			var value = constant(e);
+			if (value != null && loadBoxedConstant(convertConstant(value, stat))) return;
+		}
 		var stack = emit(e);
 		try {
 			convert(stack, stat, target);
@@ -2717,15 +2722,42 @@ public class BytecodeWriter {
 		return value != null ? value : new JExpr.GetStatic(leekscript.runner.ContentType.class, "ANY");
 	}
 
-	/** `<clinit>` de la classe racine : ses champs statiques (cf staticField). Rien sans eux. */
+	// Constantes boxées (Long, Double) : un champ statique final de la classe racine par valeur, rempli par
+	// son <clinit> (un `Long.valueOf(1000)` alloue à chaque passage hors du cache -128..127)
+	private final java.util.LinkedHashMap<Object, StaticVar> boxedConstants = new java.util.LinkedHashMap<>();
+	private boolean staticInitWritten = false;
+
+	/** Charge la constante boxée `value` depuis son champ ; faux (rien d'émis) si le <clinit> est déjà écrit. */
+	private boolean loadBoxedConstant(Object value) {
+		var field = boxedConstants.get(value);
+		if (field == null) {
+			if (staticInitWritten || built) return false;
+			var name = "$k" + boxedConstants.size();
+			var type = value.getClass();
+			field = new StaticVar(aiContext.desc, name, type);
+			declareField(aiContext, builder -> builder.withField(name, JTypes.desc(type), java.lang.classfile.ClassFile.ACC_STATIC | java.lang.classfile.ClassFile.ACC_FINAL | java.lang.classfile.ClassFile.ACC_SYNTHETIC));
+			boxedConstants.put(value, field);
+		}
+		cb.getstatic(field.owner(), field.name(), JTypes.desc(field.type()));
+		return true;
+	}
+
+	/** `<clinit>` de la classe racine : ses champs statiques (cf staticField, loadBoxedConstant). Rien sans eux. */
 	public void writeStaticInit(java.lang.classfile.ClassBuilder builder) {
-		if (staticInitializers.isEmpty()) return;
+		staticInitWritten = true;
+		if (staticInitializers.isEmpty() && boxedConstants.isEmpty()) return;
 		builder.withMethodBody(ConstantDescs.CLASS_INIT_NAME, MethodTypeDesc.of(ConstantDescs.CD_void), java.lang.classfile.ClassFile.ACC_STATIC, code -> {
 			var saved = method;
 			var savedCb = cb;
 			method = new MethodState();
 			try {
 				begin(code, 0, void.class);
+				for (var e : boxedConstants.entrySet()) {
+					var field = e.getValue();
+					code.loadConstant((java.lang.constant.ConstantDesc) e.getKey());
+					box(JTypes.unbox(field.type()));
+					code.putstatic(field.owner(), field.name(), JTypes.desc(field.type()));
+				}
 				for (var e : staticInitializers.entrySet()) {
 					var field = e.getKey();
 					emitAs(e.getValue(), field.type());
