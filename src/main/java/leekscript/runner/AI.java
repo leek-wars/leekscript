@@ -90,7 +90,10 @@ public abstract class AI {
 	public final static int MAX_OPERATIONS = 20_000_000;
 	public long maxOperations = MAX_OPERATIONS;
 
-	protected volatile long mRAM = 0;
+	// Pas volatile : lu et écrit par le seul fil de l'IA (les RamUsage ramassés sont rendus par
+	// pollFreedRAM, dans ce fil). Une écriture volatile, à chaque push ou création de conteneur,
+	// coûtait une barrière mémoire : ~5 % d'un combat.
+	protected long mRAM = 0;
 
 	public final static int MAX_RAM = 12_500_000; // in 64 bits "quads" = 100 Mo
 	// Borne des chaînes fabriquées par join, string, jsonEncode, facturés au nombre d'éléments et non à la longueur
