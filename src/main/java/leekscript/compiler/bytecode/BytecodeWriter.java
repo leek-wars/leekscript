@@ -2720,12 +2720,15 @@ public class BytecodeWriter {
 	// son <clinit> (un `Long.valueOf(1000)` alloue à chaque passage hors du cache -128..127)
 	private final java.util.LinkedHashMap<Object, StaticVar> boxedConstants = new java.util.LinkedHashMap<>();
 	private boolean staticInitWritten = false;
+	// Plafond : 9 octets de <clinit> et ~4 entrées du pool de constantes par champ. Sans lui, une IA à
+	// quelques milliers de constantes distinctes (tableaux de données) dépasse les 64 Ko du <clinit>.
+	private static final int MAX_BOXED_CONSTANTS = 2048;
 
-	/** Charge la constante boxée `value` depuis son champ ; faux (rien d'émis) si le <clinit> est déjà écrit. */
+	/** Charge la constante boxée `value` depuis son champ ; faux (rien d'émis) si le <clinit> est déjà écrit ou plein. */
 	private boolean loadBoxedConstant(Object value) {
 		var field = boxedConstants.get(value);
 		if (field == null) {
-			if (staticInitWritten) return false;
+			if (staticInitWritten || boxedConstants.size() >= MAX_BOXED_CONSTANTS) return false;
 			var name = "$k" + boxedConstants.size();
 			var type = value.getClass();
 			field = new StaticVar(aiContext.desc, name, type);

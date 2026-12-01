@@ -59,6 +59,25 @@ public class TestJavaLimits {
 		assertEquals(Error.CODE_TOO_LARGE, e.getType());
 	}
 
+	/** 10 000 entiers distincts hors du cache des Long, en tableaux : le <clinit> du backend bytecode doit tenir. */
+	@Test
+	public void beaucoupDeConstantesBoxees() throws Exception {
+		var code = new StringBuilder();
+		for (int f = 0; f < 250; f++) {
+			var values = IntStream.range(1000 + f * 40, 1000 + f * 40 + 40).mapToObj(String::valueOf).collect(Collectors.joining(", "));
+			code.append("function f").append(f).append("() { return [").append(values).append("] }\n");
+		}
+		code.append("var s = 0\n");
+		code.append("for (var g in [").append(IntStream.range(0, 250).mapToObj(f -> "f" + f).collect(Collectors.joining(", "))).append("]) { s += count(g()) }\n");
+		code.append("return s");
+		leekscript.compiler.bytecode.BytecodeBackend.override.set(true);
+		try {
+			assertEquals("10000", run(code.toString(), false));
+		} finally {
+			leekscript.compiler.bytecode.BytecodeBackend.override.remove();
+		}
+	}
+
 	/** Plus de 65 535 caractères, puis moins de caractères mais plus de 65 535 octets en UTF-8 (€ en prend trois). */
 	@Test
 	public void chaineTropLongue() {
