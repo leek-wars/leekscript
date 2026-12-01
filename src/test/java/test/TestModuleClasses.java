@@ -57,8 +57,7 @@ public class TestModuleClasses {
 	@Test
 	public void oneJavaClassPerModule() throws Exception {
 		// Le Java des modules : écrit seulement quand javac compile (le backend bytecode n'en écrit pas)
-		leekscript.compiler.bytecode.BytecodeBackend.override.set(false);
-		try {
+		BackendDiff.withBackend(false, () -> {
 			write("geo.leek", "export function area(w, h) { return w * h }\nexport class Vec { public integer x = 1 }");
 			write("fmt.leek", "import { area } from \"geo\"\nexport function show(w, h) { return \"aire \" + area(w, h) }");
 			String main = writeMain("import { show } from \"fmt\"\nimport { Vec } from \"geo\"\nreturn show(2, 3) + \" \" + new Vec().x");
@@ -75,9 +74,8 @@ public class TestModuleClasses {
 			assertFalse(code.getJavaCode().contains("class u_") || code.getJavaCode().contains(" f_area("), code.getJavaCode());
 			// La classe d'un module ne s'appelle pas d'après son rang d'import
 			assertTrue(geo.className().matches("AI_\\w+_geo_[0-9a-z]+"), geo.className());
-		} finally {
-			leekscript.compiler.bytecode.BytecodeBackend.override.remove();
-		}
+			return null;
+		});
 	}
 
 	// `A.x` d'une classe d'un autre module : lu par la boîte du champ, gardée dans la classe Java du
@@ -85,8 +83,7 @@ public class TestModuleClasses {
 	@Test
 	public void staticFieldReadAcrossModules() throws Exception {
 		// Le Java des modules : écrit seulement quand javac compile (le backend bytecode n'en écrit pas)
-		leekscript.compiler.bytecode.BytecodeBackend.override.set(false);
-		try {
+		BackendDiff.withBackend(false, () -> {
 			write("conf.leek", "export class Conf {\n\tpublic static integer x = 3\n\tpublic static y = [1]\n\tstatic twice() { return x * 2 + class.x }\n}");
 			String main = writeMain("import { Conf } from \"conf\"\nConf.x = 5\nConf.y += [2]\nvar t = Conf.twice()\nreturn [Conf.x, Conf.y, t]");
 			assertEquals("[5, [1, 2], 15]", run(main));
@@ -95,9 +92,8 @@ public class TestModuleClasses {
 			assertTrue(conf.javaCode().contains("public ObjectVariableValue sf_Conf$x;"), conf.javaCode());
 			assertTrue(code.getJavaCode().contains(".sf_Conf$x.get()"), code.getJavaCode());
 			assertFalse(code.getJavaCode().contains("getField("), code.getJavaCode());
-		} finally {
-			leekscript.compiler.bytecode.BytecodeBackend.override.remove();
-		}
+			return null;
+		});
 	}
 
 	// Un programme sans import reste en une seule classe Java, comme en v1-4.

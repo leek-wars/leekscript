@@ -227,7 +227,6 @@ public final class BytecodeBackend {
 			clb.withSuperclass(rootDesc);
 
 			writer.setClassBuilder(clb);
-			main.setClassName(className);
 			// Champs, fonctions et runIA de l'IA
 			main.writeBytecode(writer, options);
 
@@ -317,7 +316,7 @@ public final class BytecodeBackend {
 			var name = module.aiContext.desc.displayName();
 			lines.append(leekscript.runner.AI.LINES_CLASS_MARK).append(' ').append(name).append('\n');
 			appendLines(lines, module);
-			roots.put(name, module.module.isInPackage() ? module.module.getPackage() : leekscript.compiler.PackageCache.PROGRAM_GROUP);
+			roots.put(name, module.module.group());
 		}
 		return new Result(classes, lines.toString(), verified, roots);
 	}

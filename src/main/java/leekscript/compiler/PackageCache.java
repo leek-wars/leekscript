@@ -426,7 +426,7 @@ public class PackageCache {
 	}
 
 	/** `AI_x$u_Foo$1` -> `AI_x` : la classe de premier niveau, celle d'une unité Java. */
-	private static String topLevel(String className) {
+	static String topLevel(String className) {
 		int inner = className.indexOf('$');
 		return inner < 0 ? className : className.substring(0, inner);
 	}
@@ -436,6 +436,19 @@ public class PackageCache {
 	private static boolean isAnonymous(String className) {
 		int last = className.lastIndexOf('$');
 		return last >= 0 && last + 1 < className.length() && Character.isDigit(className.charAt(last + 1));
+	}
+
+	/**
+	 * L'empreinte de classes compilées (nom et bytecode, dans l'ordre des noms) : la source d'une unité
+	 * écrite par le backend bytecode, qui n'a pas de Java (cf {@link Unit}).
+	 */
+	public static String fingerprint(java.util.SortedMap<String, byte[]> classes) {
+		var digest = digest();
+		for (var entry : classes.entrySet()) {
+			update(digest, entry.getKey());
+			digest.update(entry.getValue());
+		}
+		return hex(digest);
 	}
 
 	private static MessageDigest digest() {

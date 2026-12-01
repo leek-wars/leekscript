@@ -601,7 +601,7 @@ public class MainLeekBlock extends AbstractLeekBlock {
 	}
 
 	// Instructions du fichier d'entrée, et corps de chaque module importé (cf splitModules). Null
-	// tant que ni le Java ni le bytecode ne sont écrits, ou sans module importé.
+	// avant prepareEmission, ou sans module importé.
 	private List<LeekInstruction> mEntryInstructions;
 	private Map<ModuleScopeInstruction, List<LeekInstruction>> mModuleBodies;
 
@@ -642,7 +642,6 @@ public class MainLeekBlock extends AbstractLeekBlock {
 	 */
 	private void writeModuleMethods(JavaWriter writer) {
 		if (!mHasModules) return;
-		splitModules();
 		for (var module : mModuleBodies.entrySet()) {
 			var moduleWriter = writer.of(module.getKey().getModule());
 			moduleWriter.addLine(moduleWriter.privateMember() + "void " + module.getKey().getMethodName() + "() throws LeekRunException {");
@@ -966,12 +965,14 @@ public class MainLeekBlock extends AbstractLeekBlock {
 	}
 
 	/**
-	 * Le nom de la classe de l'IA, et en v5 le propriétaire Java de chaque classe utilisateur : posés
-	 * avant l'écriture du Java ou du bytecode (le backend peut écrire sans le Java).
+	 * Après l'analyse, ce que l'écriture du Java comme celle du bytecode lisent : le nom de la classe
+	 * de l'IA, et en v5 le code de haut niveau de chaque module (splitModules) et le propriétaire Java
+	 * de chaque classe utilisateur.
 	 */
-	public void setClassName(String className) {
+	public void prepareEmission(String className) {
 		this.className = className;
 		if (!mHasModules) return;
+		splitModules();
 		// Le type Java d'une classe utilisateur se lit d'un module à l'autre : `<classe du module>.u_X`
 		for (var clazz : mUserClassesList) {
 			if (clazz.internal) continue;
@@ -981,7 +982,7 @@ public class MainLeekBlock extends AbstractLeekBlock {
 	}
 
 	public void writeJavaCode(JavaWriter writer, String className, String AIClass, Options options) {
-		setClassName(className);
+		this.className = className;
 
 		openModuleClasses(writer, AIClass);
 		var moduleWriters = writer.getModuleWriters();
@@ -1136,8 +1137,6 @@ public class MainLeekBlock extends AbstractLeekBlock {
 	 * importés (écrites ensuite par {@link #writeModulesBytecode}). Lève {@link leekscript.compiler.bytecode.Unsupported} sinon.
 	 */
 	public void writeBytecode(BytecodeWriter writer, Options options) {
-		// Le code de haut niveau de chaque module, séparé de celui de l'entrée (le Java n'est pas forcément écrit)
-		if (mHasModules) splitModules();
 		// (une reprise, cf BytecodeWriter.Retry, peut avoir interrompu l'écriture d'une classe)
 		getWordCompiler().setCurrentClass(null);
 		getWordCompiler().setCurrentBlock(null);
@@ -1166,13 +1165,13 @@ public class MainLeekBlock extends AbstractLeekBlock {
 		for (String redefined : mRedefinedFunctions) writer.field(redefinedField(redefined), leekscript.runner.values.Box.class, java.lang.classfile.ClassFile.ACC_PRIVATE);
 		for (var module : writer.getModuleWriters()) declareBytecodeFields(module, classes);
 		java.util.function.BiFunction<FunctionBlock, BytecodeWriter, leekscript.compiler.bytecode.JExpr> functionValue = (function, w) -> function.bytecodeFunctionValue(this, w);
-		// Les valeurs fonction du Java, même celles que seul du code mort lit (javac les écrit)
+		// Les valeurs fonction du Java s'il est écrit, même celles que seul du code mort lit (javac les écrit)
 		var javaValues = new ArrayList<>(mJavaFunctionValues.getOrDefault(null, List.of()));
 		for (var module : writer.getModuleWriters()) javaValues.addAll(mJavaFunctionValues.getOrDefault(module.module, List.of()));
 		// Les fonctions système en valeur, déclarées avant les ufunction_ comme dans le Java
 		writer.predeclareSystemFunctionValues(mJavaSystemFunctionValues.getOrDefault(null, List.of()));
 		for (var module : writer.getModuleWriters()) module.predeclareSystemFunctionValues(mJavaSystemFunctionValues.getOrDefault(module.module, List.of()));
-		writer.predeclareFunctionValues(javaValues, functionValue);
+		for (var function : javaValues) writer.functionValue(function, w -> functionValue.apply(function, w));
 		for (var function : writer.getPredeclaredFunctionValues()) writer.functionValue(function, w -> functionValue.apply(function, w));
 
 		writeRootClassesBytecode(writer, classes);
@@ -1296,8 +1295,7 @@ public class MainLeekBlock extends AbstractLeekBlock {
 		// Avec des modules, dans l'ordre des clés (comme JavaWriter.stableOrder) : l'ordre d'une HashMap
 		// tient à tout le programme, et la classe d'un package doit être la même pour chaque programme
 		// qui l'importe (son empreinte la range dans le cache des packages)
-		var functions = new ArrayList<>(mFunctions.values());
-		if (writer.isMultiClass()) functions.sort(java.util.Comparator.comparing(FunctionBlock::getKey));
+		var functions = writer.isMultiClass() ? mFunctions.values().stream().sorted(java.util.Comparator.comparing(FunctionBlock::getKey)).toList() : mFunctions.values();
 		for (var function : functions) {
 			if (writer.writerOf(function.getModule()) == writer) function.writeBytecode(this, writer);
 		}
@@ -1362,9 +1360,9 @@ public class MainLeekBlock extends AbstractLeekBlock {
 	}
 
 	// v5 : les valeurs fonction (`ufunction_<nom>`) que le Java déclare dans chaque classe, par
-	// module (null : la classe de l'IA). Le backend bytecode déclare les mêmes, dans le même ordre :
-	// la classe d'un package, en cache sous l'empreinte de son Java, ne doit dépendre que de lui.
-	// Rempli par l'écriture du Java (closeClass) : le backend bytecode suppose le Java écrit avant lui.
+	// module (null : la classe de l'IA). Rempli par l'écriture du Java (closeClass), donc seulement
+	// quand javac compile aussi (mode compare) : le backend déclare alors les mêmes, dans le même
+	// ordre ; sans le Java, il les déclare à la première référence.
 	private final HashMap<Module, List<FunctionBlock>> mJavaFunctionValues = new HashMap<>();
 	// Idem pour les fonctions système en valeur (`<Classe>_<nom>`, writeAnonymousSystemFunctions)
 	private final HashMap<Module, List<LeekFunctions>> mJavaSystemFunctionValues = new HashMap<>();

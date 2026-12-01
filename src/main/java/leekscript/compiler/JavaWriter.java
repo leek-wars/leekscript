@@ -250,7 +250,7 @@ public class JavaWriter {
 	public AICode getCode() {
 		var code = new AICode(mCode.toString(), mLinesFile.toString(), mLines, mFilesList);
 		for (var writer : getModuleWriters()) {
-			code.addModule(writer.className, writer.mCode.toString(), writer.mLines, writer.module.isInPackage() ? writer.module.getPackage() : PackageCache.PROGRAM_GROUP);
+			code.addModule(writer.className, writer.mCode.toString(), writer.mLines, writer.module.group());
 		}
 		return code;
 	}

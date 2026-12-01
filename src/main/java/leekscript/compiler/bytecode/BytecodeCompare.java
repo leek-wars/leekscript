@@ -46,8 +46,6 @@ public final class BytecodeCompare {
 	private static final Pattern ACCESSOR = Pattern.compile("access\\$\\d+");
 	// (et le sujet d'un match : un champ `$match<id>` pour javac, une locale pour le backend)
 	private static final Pattern SYNTHETIC_FIELD = Pattern.compile("this\\$\\d+|val\\$.*|\\$match\\d+");
-	// Constante boxée du backend (BytecodeWriter.loadBoxedConstant) : un champ de la classe racine rempli par son <clinit>
-	private static final Pattern BOXED_CONSTANT = Pattern.compile("\\$k\\d+");
 
 	/** La première différence entre les classes de javac et celles du backend, null si leurs empreintes sont les mêmes. */
 	public static String difference(Map<String, byte[]> javac, Map<String, byte[]> bytecode) {
@@ -179,11 +177,10 @@ public final class BytecodeCompare {
 				for (var m : e.getValue().methods()) {
 					if (!m.methodName().equalsString("<clinit>") || m.code().isEmpty()) continue;
 					var list = instructions(m.code().get());
-					for (int k = 2; k < list.size(); k++) {
-						if (list.get(k) instanceof FieldInstruction f && f.opcode() == Opcode.PUTSTATIC && BOXED_CONSTANT.matcher(f.name().stringValue()).matches()
-								&& list.get(k - 2) instanceof ConstantInstruction c) {
-							boxedConstants.put(f.owner().asInternalName() + "." + f.name().stringValue(), c.constantValue());
-						}
+					for (int k = 0; k + 2 < list.size(); k++) {
+						if (!isBoxedConstantInit(list, k)) continue;
+						var field = (FieldInstruction) list.get(k + 2);
+						boxedConstants.put(field.owner().asInternalName() + "." + field.name().stringValue(), ((ConstantInstruction) list.get(k)).constantValue());
 					}
 				}
 			}
@@ -219,11 +216,11 @@ public final class BytecodeCompare {
 						for (int k = 0; k < list.size(); k++) {
 							var element = list.get(k);
 							// Le remplissage d'un champ `$kN` (constante, valueOf, putstatic) : hors empreinte
-							if (k + 2 < list.size() && list.get(k + 2) instanceof FieldInstruction put && put.opcode() == Opcode.PUTSTATIC && BOXED_CONSTANT.matcher(put.name().stringValue()).matches()) {
+							if (k + 2 < list.size() && isBoxedConstantInit(list, k)) {
 								k += 2;
 								continue;
 							}
-							if (element instanceof FieldInstruction f && BOXED_CONSTANT.matcher(f.name().stringValue()).matches()) {
+							if (element instanceof FieldInstruction f && isBoxedConstant(f.name().stringValue())) {
 								// Lue : la constante et son valueOf, comme javac les écrit
 								if (f.opcode() == Opcode.GETSTATIC) {
 									bag.merge("constante " + boxedConstants.get(f.owner().asInternalName() + "." + f.name().stringValue()), 1, Integer::sum);
@@ -247,6 +244,18 @@ public final class BytecodeCompare {
 					});
 				}
 			}
+		}
+
+		/** Une constante boxée du backend (BytecodeWriter.loadBoxedConstant) : un champ `$kN` de la classe racine. */
+		private static boolean isBoxedConstant(String field) {
+			return field.startsWith("$k");
+		}
+
+		/** `list[k..k+2]` remplit un champ `$kN` : une constante, son valueOf, le putstatic. */
+		private static boolean isBoxedConstantInit(java.util.List<java.lang.classfile.Instruction> list, int k) {
+			return list.get(k) instanceof ConstantInstruction
+				&& list.get(k + 1) instanceof InvokeInstruction box && box.opcode() == Opcode.INVOKESTATIC && box.name().equalsString("valueOf")
+				&& list.get(k + 2) instanceof FieldInstruction put && put.opcode() == Opcode.PUTSTATIC && isBoxedConstant(put.name().stringValue());
 		}
 
 		private static java.util.List<java.lang.classfile.Instruction> instructions(java.lang.classfile.CodeModel code) {

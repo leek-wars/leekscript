@@ -672,13 +672,8 @@ public class BytecodeWriter {
 		fileIndex(file);
 	}
 
-	// Valeurs fonction à déclarer avant d'écrire les classes (cf Retry), et le temps de les déclarer
+	// Valeurs fonction à déclarer avant d'écrire les classes (cf Retry)
 	private java.util.Set<leekscript.compiler.bloc.FunctionBlock> predeclaredFunctionValues = java.util.Set.of();
-
-	/** Déclare d'avance les valeurs fonction du Java, quand il a été écrit (mode compare : mêmes champs que javac). */
-	public void predeclareFunctionValues(java.util.Collection<leekscript.compiler.bloc.FunctionBlock> functions, java.util.function.BiFunction<leekscript.compiler.bloc.FunctionBlock, BytecodeWriter, JExpr> value) {
-		for (var function : functions) functionValue(function, w -> value.apply(function, w));
-	}
 
 	public void setPredeclaredFunctionValues(java.util.Set<leekscript.compiler.bloc.FunctionBlock> functions) {
 		entry.predeclaredFunctionValues = functions;
@@ -784,6 +779,8 @@ public class BytecodeWriter {
 	public FieldVar functionValue(String name, java.util.function.Supplier<JExpr> value) {
 		var field = functionValues.get(name);
 		if (field == null) {
+			// Son initialiseur va dans le constructeur : déjà écrit, le champ resterait à null
+			if (lazyInitializersTaken) throw new Unsupported("valeur fonction après le constructeur");
 			field = new FieldVar(aiContext, name, leekscript.runner.values.FunctionLeekValue.class);
 			aiContext.fields.put(name, field);
 			int flags = memberFlags();
@@ -808,7 +805,6 @@ public class BytecodeWriter {
 	public FieldVar systemFunctionValue(leekscript.runner.LeekFunctions function) {
 		var field = functionValues.get(GenericFunctions.valueField(function));
 		if (field != null) return field;
-		if (built) throw new Unsupported("fonction système en valeur après l'écriture de la classe");
 		predeclareSystemFunctionValues(java.util.List.of(function));
 		return functionValues.get(GenericFunctions.valueField(function));
 	}
@@ -848,8 +844,11 @@ public class BytecodeWriter {
 		var result = new ArrayList<JExpr>();
 		// Une valeur fonction peut en référencer d'autres : la liste grandit pendant qu'on la parcourt
 		for (int i = 0; i < lazyInitializers.size(); i++) result.add(new JExpr.Assign(lazyFields.get(i), lazyInitializers.get(i).get()));
+		lazyInitializersTaken = true;
 		return result;
 	}
+
+	private boolean lazyInitializersTaken = false;
 
 	// Corps du constructeur de l'IA après les initialiseurs (defineClass_X()…)
 	private final ArrayList<JExpr> constructorStatements = new ArrayList<>();
@@ -2726,7 +2725,7 @@ public class BytecodeWriter {
 	private boolean loadBoxedConstant(Object value) {
 		var field = boxedConstants.get(value);
 		if (field == null) {
-			if (staticInitWritten || built) return false;
+			if (staticInitWritten) return false;
 			var name = "$k" + boxedConstants.size();
 			var type = value.getClass();
 			field = new StaticVar(aiContext.desc, name, type);

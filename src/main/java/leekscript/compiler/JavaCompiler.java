@@ -9,6 +9,7 @@ import java.lang.ref.SoftReference;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -197,17 +198,17 @@ public class JavaCompiler {
 	/** Le programme par javac : chaque package par le cache des packages, sinon toutes les unités ensemble. */
 	private static Compiled compileJavac(AIFile file, Options options) throws LeekScriptException {
 		if (file.getCompiledCode().hasPackages()) {
-			var result = packageCache(file, options, "").compile((units, classpath) -> javac(file, units, classpath));
+			var result = packageCache(file, options).compile((units, classpath) -> javac(file, units, classpath));
 			return new Compiled(result.classes, result.directories, result.compiled);
 		}
 		var units = allUnits(file);
 		return new Compiled(javac(file, units, List.of()), null, units.stream().map(PackageCache.Unit::className).toList());
 	}
 
-	/** Le cache des packages du programme, ses groupes posés ; `backend` : celui qui en écrit les classes (cf PackageCache). */
-	private static PackageCache packageCache(AIFile file, Options options, String backend) {
+	/** Le cache des packages du programme compilé par javac, ses groupes posés (cf bytecodePackageCache). */
+	private static PackageCache packageCache(AIFile file, Options options) {
 		var code = file.getCompiledCode();
-		var cache = new PackageCache(new File(IA_PATH, PACKAGES_PATH), options.useCache(), backend);
+		var cache = new PackageCache(new File(IA_PATH, PACKAGES_PATH), options.useCache());
 		cache.add(PackageCache.PROGRAM_GROUP, file.getJavaClass(), code.getJavaCode());
 		for (var module : code.getModules()) cache.add(module.group(), module.className(), module.javaCode());
 		return cache;
@@ -219,21 +220,15 @@ public class JavaCompiler {
 	 * Deux groupes au même bytecode sont interchangeables ; les interfaces lues des autres groupes
 	 * restent vérifiées par le cache.
 	 */
-	private static PackageCache bytecodePackageCache(BytecodeBackend.Result bytecode, Options options) throws LeekScriptException {
+	private static PackageCache bytecodePackageCache(BytecodeBackend.Result bytecode, Options options) {
+		// Les classes de chaque racine (elle et ses classes internes), en un passage
+		var byRoot = new java.util.HashMap<String, java.util.TreeMap<String, byte[]>>();
+		for (var entry : bytecode.classes().entrySet()) {
+			byRoot.computeIfAbsent(PackageCache.topLevel(entry.getKey()), k -> new java.util.TreeMap<>()).put(entry.getKey(), entry.getValue());
+		}
 		var cache = new PackageCache(new File(IA_PATH, PACKAGES_PATH), options.useCache(), "bytecode");
 		for (var root : bytecode.roots().entrySet()) {
-			var unit = java.util.List.of(new PackageCache.Unit(root.getKey(), ""));
-			var classes = new java.util.TreeMap<>(ofUnits(bytecode.classes(), unit));
-			try {
-				var digest = java.security.MessageDigest.getInstance("SHA-256");
-				for (var entry : classes.entrySet()) {
-					digest.update(entry.getKey().getBytes(StandardCharsets.UTF_8));
-					digest.update(entry.getValue());
-				}
-				cache.add(root.getValue(), root.getKey(), java.util.HexFormat.of().formatHex(digest.digest()));
-			} catch (java.security.NoSuchAlgorithmException e) {
-				throw new LeekScriptException(Error.CANNOT_LOAD_AI, e.getMessage());
-			}
+			cache.add(root.getValue(), root.getKey(), PackageCache.fingerprint(byRoot.getOrDefault(root.getKey(), new java.util.TreeMap<>())));
 		}
 		return cache;
 	}
@@ -253,9 +248,7 @@ public class JavaCompiler {
 		for (var unit : units) names.add(unit.className());
 		var result = new java.util.HashMap<String, byte[]>();
 		for (var entry : classes.entrySet()) {
-			var name = entry.getKey();
-			int inner = name.indexOf('$');
-			if (names.contains(inner < 0 ? name : name.substring(0, inner))) result.put(name, entry.getValue());
+			if (names.contains(PackageCache.topLevel(entry.getKey()))) result.put(entry.getKey(), entry.getValue());
 		}
 		return result;
 	}
@@ -439,45 +432,46 @@ public class JavaCompiler {
 
 			long t = System.nanoTime();
 			var lsCompiler = new IACompiler();
-			// Le Java n'est écrit que si javac compile : backend désactivé ou en comparaison, repli du
-			// backend (plus bas)
+			// Le Java n'est écrit que si javac compile : backend désactivé ou en comparaison, repli du backend
 			boolean deferJava = BytecodeBackend.enabled() && !BytecodeBackend.comparing();
-			var analyzed = lsCompiler.compile(file, options, !deferJava);
-			file.setCompiledCode(analyzed != null ? analyzed : new AICode("", "", new java.util.TreeMap<>(), new ArrayList<>()));
-			boolean javaWritten = analyzed != null;
-			long analyze_time = System.nanoTime() - t;
-
-			if (javaWritten && file.getCompiledCode().getJavaCode().isEmpty()) {
-				throw new LeekScriptException(Error.TRANSPILE_TO_JAVA, "No java generated!");
-			}
-
+			AICode javaCode;
+			long analyze_time;
 			// Backend bytecode : la classe directement depuis l'AST, sans javac, quand il sait tout le programme
 			BytecodeBackend.Result bytecode = null;
 			// Mode `compare` : la compilation par javac (cache des packages compris), contre laquelle celle du
 			// backend se vérifie, et qui sert telle quelle si elles diffèrent
 			Compiled javacCompiled = null;
 			long compareTime = 0;
-			if (BytecodeBackend.enabled()) {
-				t = System.nanoTime();
-				bytecode = BytecodeBackend.compile(lsCompiler.getMainBlock(), file, file.getJavaClass(), options);
-				analyze_time += System.nanoTime() - t;
-				if (bytecode != null && BytecodeBackend.comparing()) {
+			// De l'analyse à l'écriture des classes : un module partagé ne doit pas être réanalysé entre-temps
+			synchronized (IACompiler.lock(file)) {
+				javaCode = lsCompiler.compile(file, options, !deferJava);
+				file.setCompiledCode(javaCode != null ? javaCode : new AICode("", "", new java.util.TreeMap<>(), new ArrayList<>()));
+				analyze_time = System.nanoTime() - t;
+
+				if (BytecodeBackend.enabled()) {
 					t = System.nanoTime();
-					javacCompiled = compileJavac(file, options);
-					if (BytecodeBackend.differs(file, javacCompiled.classes(), bytecode)) bytecode = null;
-					compareTime = System.nanoTime() - t;
+					bytecode = BytecodeBackend.compile(lsCompiler.getMainBlock(), file, file.getJavaClass(), options);
+					analyze_time += System.nanoTime() - t;
+					if (bytecode != null && BytecodeBackend.comparing()) {
+						t = System.nanoTime();
+						javacCompiled = compileJavac(file, options);
+						if (BytecodeBackend.differs(file, javacCompiled.classes(), bytecode)) bytecode = null;
+						compareTime = System.nanoTime() - t;
+					}
+					// (sans lui, les lignes restent celles du Java)
+					if (bytecode != null) file.getCompiledCode().setLines(bytecode.lines());
 				}
-				// (sans lui, les lignes restent celles du Java)
-				if (bytecode != null) file.getCompiledCode().setLines(bytecode.lines());
+				if (bytecode == null && javaCode == null) {
+					// Repli du backend : javac compile, sur le Java de la même analyse
+					t = System.nanoTime();
+					javaCode = lsCompiler.writeJava(file, options);
+					file.setCompiledCode(javaCode);
+					analyze_time += System.nanoTime() - t;
+				}
 			}
-			if (bytecode == null && !javaWritten) {
-				// Repli du backend : javac compile, sur le Java écrit maintenant
-				t = System.nanoTime();
-				var written = lsCompiler.writeJava(file, options);
-				file.setCompiledCode(written);
-				javaWritten = true;
-				analyze_time += System.nanoTime() - t;
-				if (written.getJavaCode().isEmpty()) throw new LeekScriptException(Error.TRANSPILE_TO_JAVA, "No java generated!");
+			boolean javaWritten = javaCode != null;
+			if (javaWritten && javaCode.getJavaCode().isEmpty()) {
+				throw new LeekScriptException(Error.TRANSPILE_TO_JAVA, "No java generated!");
 			}
 
 			if (options.useCache()) {
@@ -492,8 +486,9 @@ public class JavaCompiler {
 							if (!module.group().equals(PackageCache.PROGRAM_GROUP)) continue;
 							try (var moduleOutput = new FileOutputStream(Paths.get(IA_PATH, module.className() + ".java").toFile())) { moduleOutput.write(module.javaCode().getBytes(StandardCharsets.UTF_8)); }
 						}
-					} else if (java.exists() && !java.delete()) {
-						throw new IOException("suppression de " + java);
+					} else {
+						// (celui de l'IA et ceux de ses modules hors package, qu'une compilation javac a pu laisser)
+						for (var className : bytecode.roots().keySet()) Files.deleteIfExists(Paths.get(IA_PATH, className + ".java"));
 					}
 				} catch (IOException e) {
 					throw new LeekScriptException(Error.CANNOT_WRITE_AI, e.getMessage());
@@ -511,10 +506,13 @@ public class JavaCompiler {
 			t = System.nanoTime();
 			var code = file.getCompiledCode();
 			boolean hasPackages = bytecode != null ? bytecode.hasPackages() : code.hasPackages();
+			// Les classes du backend telles quelles, déjà vérifiées : sans package, ou sans cache disque
+			// (le cache des packages ne servirait qu'à les hacher pour rien)
+			boolean direct = bytecode != null && (!hasPackages || !options.useCache());
 			Map<String, byte[]> classes;
 			List<File> packageDirectories = null;
 			code.setBytecode(bytecode != null);
-			if (bytecode != null && !hasPackages) {
+			if (direct) {
 				classes = bytecode.classes();
 				code.setJavacUnits(new ArrayList<>(classes.keySet().stream().filter(name -> !name.contains("$")).toList()));
 			} else if (bytecode != null) {
@@ -537,7 +535,7 @@ public class JavaCompiler {
 			t = System.nanoTime();
 			// (le backend bytecode a déjà défini et vérifié ses classes dans un chargeur : réutilisé, sauf
 			// si des groupes viennent du cache des packages)
-			ClassLoader classLoader = bytecode != null && bytecode.loader() != null && !hasPackages ? bytecode.loader() : inMemoryLoader(classes);
+			ClassLoader classLoader = direct && bytecode.loader() != null ? bytecode.loader() : inMemoryLoader(classes);
 
 			long bytecodeSize = 0;
 			for (var compiledClass : classes.entrySet()) {

@@ -96,7 +96,7 @@ public class TestConcurrentModuleCompile {
 		var file = fs.getRoot(0).resolve("Main" + program);
 		file.setJavaClass("AI_conc_" + program + suffix);
 		file.setRootClass("AI");
-		new IACompiler().compile(file, file.getJavaClass(), new Options(LeekScript.MAX_VERSION, false, false, true, null, true));
+		new IACompiler().compile(file, new Options(LeekScript.MAX_VERSION, false, false, true, null, true), true);
 	}
 
 	/**

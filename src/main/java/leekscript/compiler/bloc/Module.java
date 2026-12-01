@@ -107,6 +107,11 @@ public class Module {
 		return packageId;
 	}
 
+	/** Son groupe du cache des packages : son package, ou le groupe du programme. */
+	public String group() {
+		return packageId != null ? packageId : leekscript.compiler.PackageCache.PROGRAM_GROUP;
+	}
+
 	public boolean isInPackage() {
 		return packageId != null;
 	}

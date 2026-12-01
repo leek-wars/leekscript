@@ -30,23 +30,33 @@ final class BackendDiff {
 	private record Execution(String result, long operations, String error, boolean bytecode) {}
 
 	/** Compare les deux backends sur le programme d'entrée `file` (de classe racine `rootClass`). */
+	/** `body` sous le backend imposé (vrai : bytecode, faux : javac), puis le forçage d'avant rendu. */
+	static <T> T withBackend(boolean bytecode, java.util.concurrent.Callable<T> body) {
+		var previous = BytecodeBackend.override.get();
+		BytecodeBackend.override.set(bytecode);
+		try {
+			return body.call();
+		} catch (RuntimeException e) {
+			throw e;
+		} catch (Exception e) {
+			throw new RuntimeException(e);
+		} finally {
+			if (previous != null) BytecodeBackend.override.set(previous); else BytecodeBackend.override.remove();
+		}
+	}
+
 	static void compare(AIFile file, String rootClass) {
 		if (!ENABLED) return;
-		// (un forçage posé par le test lui-même lui est rendu)
-		var forced = BytecodeBackend.override.get();
 		var javaClass = file.getJavaClass();
 		try {
-			BytecodeBackend.override.set(false);
-			var javac = execute(file, rootClass);
-			BytecodeBackend.override.set(true);
-			var bytecode = execute(file, rootClass);
+			var javac = withBackend(false, () -> execute(file, rootClass));
+			var bytecode = withBackend(true, () -> execute(file, rootClass));
 			if (!bytecode.bytecode()) return;
 			compared.incrementAndGet();
 			if (!javac.equals(new Execution(bytecode.result(), bytecode.operations(), bytecode.error(), false))) {
 				System.out.println("[DIFF] " + file.getPath() + " : javac " + javac + " / bytecode " + bytecode);
 			}
 		} finally {
-			if (forced != null) BytecodeBackend.override.set(forced); else BytecodeBackend.override.remove();
 			file.setJavaClass(javaClass);
 			file.setRootClass(rootClass);
 		}
@@ -55,19 +65,14 @@ final class BackendDiff {
 	/** Compare les deux backends sur le module de tests `file`, test par test (cf TestRunner.runModule). */
 	static void compareTests(AIFile file, String rootClass) {
 		if (!ENABLED) return;
-		// (un forçage posé par le test lui-même lui est rendu)
-		var forced = BytecodeBackend.override.get();
 		var javaClass = file.getJavaClass();
 		try {
-			BytecodeBackend.override.set(false);
-			var javac = runTests(file, rootClass);
-			BytecodeBackend.override.set(true);
-			var bytecode = runTests(file, rootClass);
+			var javac = withBackend(false, () -> runTests(file, rootClass));
+			var bytecode = withBackend(true, () -> runTests(file, rootClass));
 			if (!file.getCompiledCode().isBytecode()) return;
 			compared.incrementAndGet();
 			if (!javac.equals(bytecode)) System.out.println("[DIFF] tests de " + file.getPath() + " : javac " + javac + " / bytecode " + bytecode);
 		} finally {
-			if (forced != null) BytecodeBackend.override.set(forced); else BytecodeBackend.override.remove();
 			file.setJavaClass(javaClass);
 			file.setRootClass(rootClass);
 		}

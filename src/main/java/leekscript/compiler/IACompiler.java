@@ -366,13 +366,9 @@ public class IACompiler {
 		return result;
 	}
 
-	public AICode compile(AIFile ai, String AIClass, Options options) throws LeekCompilerException {
-		return compile(ai, options, true);
-	}
-
 	/**
-	 * Analyse le programme ; `java` : écrit aussi son Java. Sans lui, le code rendu est vide et
-	 * {@link #writeJava} l'écrit plus tard, si javac doit compiler (repli du backend bytecode).
+	 * Analyse le programme ; `java` : écrit aussi son Java. Sans lui, rend null : le backend bytecode
+	 * n'en a pas besoin, et {@link #writeJava} l'écrit plus tard depuis la même analyse (repli).
 	 */
 	public AICode compile(AIFile ai, Options options, boolean java) throws LeekCompilerException {
 		synchronized (ownerLock(ai)) {
@@ -380,27 +376,28 @@ public class IACompiler {
 		}
 	}
 
-	/** Le Java du programme analysé par la dernière compilation sans Java. */
+	/**
+	 * Le Java du programme de la dernière analyse. Sous {@link #lock} tenu depuis l'analyse : un module
+	 * partagé ne doit pas être réanalysé par une autre compilation entre les deux.
+	 */
 	public AICode writeJava(AIFile ai, Options options) {
 		synchronized (ownerLock(ai)) {
-			var writer = newWriter(ai, options);
-			wordCompiler.writeJava(ai.getJavaClass(), writer, ai.getRootClass(), options);
+			JavaWriter writer = new JavaWriter(true, ai.getJavaClass(), options.enableOperations());
+			writer.options = options;
+			mainBlock.getWordCompiler().writeJava(ai.getJavaClass(), writer, ai.getRootClass(), options);
 			return writer.getCode();
 		}
 	}
 
-	private static JavaWriter newWriter(AIFile ai, Options options) {
-		JavaWriter writer = new JavaWriter(true, ai.getJavaClass(), options.enableOperations());
-		writer.options = options;
-		return writer;
+	/** Le verrou des compilations des IA du propriétaire de `ai` (elles partagent ses modules) : à tenir de l'analyse à l'écriture des classes. */
+	public static Object lock(AIFile ai) {
+		return ownerLock(ai);
 	}
-
-	// Le compilateur de la dernière analyse, pour écrire son Java plus tard (cf writeJava)
-	private WordCompiler wordCompiler;
 
 	private AICode compileUnderLock(AIFile ai, Options options, boolean java) throws LeekCompilerException {
 		this.analyzeStart = System.currentTimeMillis(); // For timeout
-		JavaWriter writer = newWriter(ai, options);
+		JavaWriter writer = new JavaWriter(true, ai.getJavaClass(), options.enableOperations());
+		writer.options = options;
 		try {
 			ai.clearErrors();
 			PragmaParser.apply(ai);
@@ -411,7 +408,6 @@ public class IACompiler {
 			MainLeekBlock main = new MainLeekBlock(this, compiler, ai);
 			main.setWordCompiler(compiler);
 			mainBlock = main;
-			wordCompiler = compiler;
 
 			// Ajout des variables de la session
 			if (options.session() != null) {
@@ -433,6 +429,7 @@ public class IACompiler {
 					}
 				}
 			}
+			main.prepareEmission(ai.getJavaClass());
 			if (!java) return null;
 			compiler.writeJava(ai.getJavaClass(), writer, ai.getRootClass(), options);
 
