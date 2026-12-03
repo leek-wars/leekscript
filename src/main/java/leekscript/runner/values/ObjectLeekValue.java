@@ -68,6 +68,17 @@ public class ObjectLeekValue implements LeekValue {
 		return getField(field, clazz);
 	}
 
+	/**
+	 * `"x" in objet` : vrai si l'objet a un champ public x, c'est-à-dire lisible de
+	 * l'extérieur sans erreur. Les méthodes et le pseudo-champ `class` n'en sont pas.
+	 */
+	public boolean operatorIn(Object value) throws LeekRunException {
+		clazz.ai.ops(1);
+		if (!(value instanceof String name)) return false;
+		var field = fields.get(name);
+		return field != null && field.level == AccessLevel.PUBLIC;
+	}
+
 	public Object getField(String field, ClassLeekValue fromClass) throws LeekRunException {
 		// System.out.println("getField " + field);
 		if (field.equals("class")) {

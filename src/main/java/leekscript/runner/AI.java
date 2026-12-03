@@ -4015,28 +4015,24 @@ public abstract class AI {
 	}
 
 	private static CachedField getCachedField(Class<?> clazz, String fieldName) throws NoSuchFieldException {
+		var field = findCachedField(clazz, fieldName);
+		if (field == null) throw new NoSuchFieldException(fieldName);
+		return field;
+	}
+
+	/** Le champ public en cache, ou null s'il n'existe pas (absence elle aussi mise en cache). */
+	private static CachedField findCachedField(Class<?> clazz, String fieldName) {
 		Map<String, Object> classCache = singleFieldCache.get(clazz);
-
 		Object cached = classCache.get(fieldName);
-
 		if (cached == null) {
-			// Not in cache, try to get it
 			try {
-				var field = new CachedField(clazz.getField(fieldName));
-				classCache.put(fieldName, field);
-				return field;
+				cached = new CachedField(clazz.getField(fieldName));
 			} catch (NoSuchFieldException e) {
-				// Cache the fact that this field doesn't exist
-				classCache.put(fieldName, FIELD_NOT_FOUND);
-				throw e;
+				cached = FIELD_NOT_FOUND;
 			}
-		} else if (cached == FIELD_NOT_FOUND) {
-			// We've already tried and failed to find this field
-			throw new NoSuchFieldException(fieldName);
-		} else {
-			// Found in cache
-			return (CachedField) cached;
+			classCache.put(fieldName, cached);
 		}
+		return cached == FIELD_NOT_FOUND ? null : (CachedField) cached;
 	}
 
 	public Object callMethod(Object value, String method, ClassLeekValue fromClass, Object... args) throws LeekRunException {
@@ -4419,6 +4415,14 @@ public abstract class AI {
 			return ((MapLeekValue) container).operatorIn(value);
 		} else if (container instanceof SetLeekValue) {
 			return ((SetLeekValue) container).operatorIn(value);
+		} else if (container instanceof ObjectLeekValue object) {
+			return object.operatorIn(value);
+		} else if (container instanceof NativeObjectLeekValue) {
+			// Comme ObjectLeekValue.operatorIn : un champ public, lisible de l'extérieur sans erreur
+			ops(1);
+			if (!(value instanceof String name)) return false;
+			var field = findCachedField(container.getClass(), name);
+			return field != null && !field.isPrivate() && !field.isProtected();
 		}
 
 		ops(1);

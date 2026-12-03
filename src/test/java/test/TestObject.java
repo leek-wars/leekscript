@@ -1003,8 +1003,28 @@ public class TestObject extends TestCommon {
 		// code_v11("var a = {a: 32, b: 'toto', c: false}; return |a|").equals("3");
 
 		section("Object.operator in ()");
-		// code_v11("return 12 in {x: 5, y: 12}").equals("true");
-		// code_v11("return 12 in {x: 5, y: 'yo'}").equals("false");
+		// Teste les champs, comme `in` teste les clés d'une map
+		code_v2_("return 'x' in {x: 5, y: 'yo'}").equals("true");
+		code_v2_("return 'z' in {x: 5, y: 'yo'}").equals("false");
+		code_v2_("return 12 in {x: 5, y: 12}").equals("false");
+		code_v2_("return 1 in {a: 1}").equals("false");
+		code_v2_("return null in {a: 1}").equals("false");
+		code_v2_("return 'x' in {x: null}").equals("true");
+		code_v2_("return 'class' in {a: 1}").equals("false");
+		code_v2_("var k = 'b' return k in {a: 1, b: 2}").equals("true");
+		code_v2_("var o = {a: {b: 1}} return ['b' in o.a, 'a' in o.a]").equals("[true, false]");
+		code_v2_("return 'z' not in {x: 5}").equals("true");
+		code_v2_("return 'x' not in {x: 5}").equals("false");
+		code_v2_("return 'x' in {}").equals("false");
+		// Instances de classe : les champs publics seulement, lisibles de l'extérieur sans erreur
+		code_v2_("class A { x y } var a = new A() return ['x' in a, 'y' in a, 'z' in a]").equals("[true, true, false]");
+		code_v2_("class A { private x public y } var a = new A() return ['x' in a, 'y' in a]").equals("[false, true]");
+		code_v2_("class A { protected x } return 'x' in new A()").equals("false");
+		code_v2_("class A { x m() {} } var a = new A() return ['m' in a, 'class' in a]").equals("[false, false]");
+		code_v2_("class B { x } class A extends B { y } var a = new A() return ['x' in a, 'y' in a]").equals("[true, true]");
+		code_v2_("class A { x } return 'x' not in new A()").equals("false");
+		code_v4_("class A { integer x = 1 } A a = new A() return 'x' in a").equals("true");
+		code_v4_("class A { private integer x = 1 } A a = new A() return 'x' in a").equals("false");
 
 		section("Object.operator . ()");
 		code_v2_("return { v: 12 }.v").equals("12");
@@ -1084,8 +1104,8 @@ public class TestObject extends TestCommon {
 		code_v3_("return {a: 5, b: 'toto', c: true, d: function() { return 5 } }.keys()").equals("[\"a\", \"b\", \"c\", \"d\"]");
 		code_v3_("class A { x y z } return new A().keys()").equals("[\"x\", \"y\", \"z\"]");
 		code_v3_("class A { z y x } return new A().keys()").equals("[\"z\", \"y\", \"x\"]");
-		// code_v2_("return 'x' in {x: 5, y: 'yo'}.keys()").equals("true");
-		// code_v2_("return 'x' in {a: 5, y: 'yo'}.keys()").equals("false");
+		code_v3_("return 'x' in {x: 5, y: 'yo'}.keys()").equals("true");
+		code_v3_("return 'x' in {a: 5, y: 'yo'}.keys()").equals("false");
 
 		section("Object.values()");
 		code_v3_("return {}.values()").equals("[]");
