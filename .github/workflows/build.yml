@@ -53,11 +53,12 @@ jobs:
     with:
       leekscript-ref: ${{ github.sha }}
 
-  # Déploiement : le serveur recompile le worker et le démon avec le master de ce dépôt.
+  # Déploiement : le serveur recompile le worker et le démon avec le master de ce dépôt. Envoyé dès
+  # le push, sans attendre les tests : le serveur bâtit l'image pendant qu'ils tournent, et ne la
+  # déploie qu'une fois la CI de ce commit verte (son commit est dans le message).
   # Job à part, sur une machine neuve et sans checkout : aucun code du dépôt ne tourne à côté
   # du jeton. Jamais depuis un fork : le secret n'y existe pas.
   deploy:
-    needs: [build, generator-tests]
     if: github.event_name == 'push' && github.repository == 'leek-wars/leekscript'
     runs-on: ubuntu-latest
     # Le jeton est un secret de l'environnement `deploy`, limité à master.
@@ -66,4 +67,4 @@ jobs:
     - name: Trigger server deploy
       env:
         GH_TOKEN: ${{ secrets.SERVER_DISPATCH_PAT }}
-      run: gh api repos/5pilow/leek-wars/dispatches -f event_type=leekscript-updated
+      run: gh api repos/5pilow/leek-wars/dispatches -f event_type=leekscript-updated -f 'client_payload[sha]=${{ github.sha }}'
