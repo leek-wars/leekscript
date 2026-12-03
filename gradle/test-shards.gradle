@@ -1,0 +1,69 @@
+// Répartit la tâche `test` entre plusieurs runners de CI : gradle test -PtestShard=<index>/<total>
+// (strategy.job-index et strategy.job-total de GitHub Actions). Sans la propriété, rien ne change.
+//
+// Chaque classe de test tombe dans exactement UNE part, calculée ici à partir des fichiers sources :
+// une classe ajoutée est répartie d'office, aucune ne peut être oubliée ni lancée deux fois. Les
+// poids ne servent qu'à équilibrer les parts : un poids faux ralentit la CI, il ne saute aucun test.
+//
+// À poser dans le build.gradle avant `apply from` :
+//   ext.testShardWeights  poids en secondes de CI des unités lourdes (0.5 par défaut)
+//   ext.testShardSplits   classe -> motifs de méthodes : chaque motif devient une unité, le reste
+//                         de la classe en forme une autre
+//   ext.testShardClasses  motif des classes de test (Gradle) ; toutes les classes par défaut
+//   ext.testShardReserve  secondes de travail que la part 0 fait en plus de ses tests (0 par défaut)
+
+def shard = project.findProperty('testShard')
+if (shard) {
+	def parsed = shard =~ /^(\d+)\/(\d+)$/
+	if (!parsed.matches() || (parsed.group(1) as int) >= (parsed.group(2) as int)) {
+		throw new GradleException("testShard attendu sous la forme <index>/<total> (index < total), reçu : $shard")
+	}
+	int index = parsed.group(1) as int
+	int total = parsed.group(2) as int
+	// Propriétés du projet lui-même : celles d'un projet parent (générateur autour de leekscript)
+	// ne le concernent pas.
+	def own = project.extensions.extraProperties
+	Map weights = own.has('testShardWeights') ? own.get('testShardWeights') : [:]
+	Map splits = own.has('testShardSplits') ? own.get('testShardSplits') : [:]
+	String classPattern = own.has('testShardClasses') ? own.get('testShardClasses') : '*'
+	double reserve = own.has('testShardReserve') ? own.get('testShardReserve') as double : 0
+	def classRegex = ~('^' + classPattern.split('\\*', -1).collect { java.util.regex.Pattern.quote(it) }.join('.*') + '$')
+
+	List<String> classes = sourceSets.test.java.srcDirs.collectMany { dir ->
+		fileTree(dir) { include '**/*.java' }.files.collect { file ->
+			dir.toPath().relativize(file.toPath()).toString().replace(File.separator, '.') - ~/\.java$/
+		}
+	}.findAll { it ==~ classRegex }.sort()
+	splits.keySet().each { cls ->
+		if (!(cls in classes)) throw new GradleException("testShardSplits : classe de test introuvable : $cls")
+	}
+
+	// Plus lourdes d'abord, chacune dans la part la moins chargée : ordre total, donc la même
+	// répartition sur chaque runner.
+	List units = classes.collectMany { cls -> splits.get(cls, []).collect { "${cls}.${it}".toString() } + [cls] }
+		.collect { [it, (weights.get(it, 0.5)) as double] }
+		.sort { a, b -> b[1] <=> a[1] ?: a[0] <=> b[0] }
+	double[] loads = new double[total]
+	loads[0] = reserve
+	List<String> mine = []
+	units.each { unit ->
+		int best = 0
+		for (int i = 1; i < total; i++) if (loads[i] < loads[best]) best = i
+		loads[best] += unit[1]
+		if (best == index) mine << unit[0]
+	}
+	logger.lifecycle("Tests de ${project.name}, part ${index + 1}/${total} : ${mine.size()} unités, ~${Math.round(loads[index])} s estimées")
+
+	tasks.named('test', Test) {
+		// Part sans unité (plus de parts que de classes) : un filtre vide lancerait toute la suite.
+		enabled = !mine.isEmpty()
+		filter {
+			// Remplace le filtre du build : seules les unités de cette part.
+			includePatterns = mine as Set
+			// Classe coupée : les motifs partis dans une autre part ne repassent pas avec le reste.
+			splits.each { cls, patterns ->
+				if (cls in mine) patterns.each { p -> if (!("${cls}.${p}".toString() in mine)) excludeTestsMatching "${cls}.${p}" }
+			}
+		}
+	}
+}

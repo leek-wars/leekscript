@@ -57,3 +57,18 @@ test {
 	}
 	maxHeapSize = '4g'
 }
+
+// Répartition sur plusieurs runners en CI (-PtestShard=<index>/<total>), cf gradle/test-shards.gradle.
+// Poids : secondes d'une classe mesurées sur une exécution complète, pour équilibrer les parts.
+ext.testShardClasses = 'test.Test*'
+ext.testShardWeights = [
+	'test.TestArray': 87, 'test.TestMap': 78, 'test.TestFunction': 74, 'test.TestObject': 54, 'test.TestInterval': 52,
+	'test.TestOperators': 51, 'test.TestGeneral': 48, 'test.TestClass': 44, 'test.TestBigInt': 43, 'test.TestEdgeCases': 43,
+	'test.TestNumber': 43, 'test.TestNarrowing': 42, 'test.TestLoops': 29, 'test.TestGlobals': 25, 'test.TestString': 23,
+	'test.TestSwitch': 22, 'test.TestConstantFolding': 21, 'test.TestMapStress': 21, 'test.TestMethods': 19,
+	'test.TestNumberSyntax': 17, 'test.TestV5Types': 16, 'test.TestRamInvariantCoverage': 15, 'test.TestOperations': 13,
+	'test.TestFiles': 13, 'test.TestAnnotations': 13, 'test.TestElvis': 12, 'test.TestSet': 12, 'test.TestSystem': 12,
+	'test.TestJSON': 12, 'test.TestSwitchOpt': 11, 'test.TestIf': 11, 'test.TestEuler': 10,
+	'test.TestRegressionOperatorsMath': 10, 'test.TestBoolean': 10, 'test.TestFieldTypeRepro': 10,
+]
+apply from: 'gradle/test-shards.gradle'
