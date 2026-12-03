@@ -299,6 +299,9 @@ public class TestLoops extends TestCommon {
 		code_v4(p3).ops(1406);
 		code_v4("var r = []; for (integer k : string x in ['a', 'b']) { push(r, k); push(r, x) } return r").equals("[0, \"a\", 1, \"b\"]");
 		code_v4("var r = []; for (string k : var x in ['a', 'b']) { push(r, k) } return r").error(Error.IMPOSSIBLE_CAST);
+		// Variable d'itération capturée par une fonction : une seule boîte pour toute la boucle
+		code_v4("var fs = []; for (var k : var x in [5, 6]) { push(fs, function() { return [k, x] }) } return [fs[0](), fs[1]()]").equals("[[1, 6], [1, 6]]");
+		code_v4("var fs = []; for (var x in [5, 6]) { push(fs, function() { return x }) } return [fs[0](), fs[1]()]").equals("[6, 6]");
 		// Conteneur `any` : tableau, map, set ou intervalle selon l'appel
 		var p4 = "function f(a) { var r = []; for (var k : var x in a) { push(r, [k, x]) } return r } return [f([5, 6]), f([1: 'a', 'b': 2]), f(<7, 8>), f([2..4]), f([1.0..2.0])]";
 		code_v4(p4).equals("[[[0, 5], [1, 6]], [[1, \"a\"], [\"b\", 2]], [[0, 7], [1, 8]], [[0, 2], [1, 3], [2, 4]], [[0, 1.0], [1, 2.0]]]");

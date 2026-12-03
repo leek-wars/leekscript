@@ -108,8 +108,9 @@ public class ArrayLeekValue extends ArrayList<Object> implements GenericArrayLee
 
 		/**
 		 * L'iterator se sert lui-même d'Entry pour éviter d'allouer un
-		 * SimpleEntry par itération. Le foreach compilé ne passe pas par ici
-		 * mais par AI.foreachIterator, qui suit le même parcours. L'Entry
+		 * SimpleEntry par itération. Le foreach compilé d'un conteneur typé
+		 * tableau ou `any` passe par AI.foreachIterator, qui suit le même
+		 * parcours : garder les deux identiques. L'Entry
 		 * retournée est invalidée par le prochain appel à {@code next()} ;
 		 * copier via {@code Map.entry(e.getKey(), e.getValue())} si besoin
 		 * de la conserver.
