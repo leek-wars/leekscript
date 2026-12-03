@@ -4083,7 +4083,7 @@ public abstract class AI {
 					} catch (NoSuchFieldException e1) {
 						// Champ inexistant (typo) : deja logge proprement plus bas (Error.UNKNOWN_FIELD).
 						// Ne pas re-logger le brut ici : ca passe par "[AI] Unknown error" qui crache la
-						// stack sur stdout a chaque tour (spam Loki / canary Error log spike).
+						// stack sur stdout a chaque tour.
 					} catch (IllegalArgumentException | IllegalAccessException | SecurityException e1) {
 						addSystemLog(AILog.ERROR, e1);
 					}
@@ -4120,7 +4120,7 @@ public abstract class AI {
 					} catch (NoSuchFieldException e1) {
 						// Champ inexistant (typo) : deja logge proprement plus bas (Error.UNKNOWN_FIELD).
 						// Ne pas re-logger le brut ici : ca passe par "[AI] Unknown error" qui crache la
-						// stack sur stdout a chaque tour (spam Loki / canary Error log spike).
+						// stack sur stdout a chaque tour.
 					} catch (IllegalArgumentException | IllegalAccessException | SecurityException e1) {
 						addSystemLog(AILog.ERROR, e1);
 					}
