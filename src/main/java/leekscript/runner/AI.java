@@ -494,8 +494,91 @@ public abstract class AI {
 		// System.out.println("ops " + nb);
 		mOperations += nb;
 		if (mOperations >= maxOperations) {
-			throw new LeekRunException(Error.TOO_MUCH_OPERATIONS);
+			throw tooMuchOperations();
 		}
+	}
+
+	// Les frames de réflexion (Method.invoke…) sont dans la pile de fillInStackTrace : elles comptent dans sa limite
+	private static final StackWalker OPERATIONS_STACK_WALKER = StackWalker.getInstance(StackWalker.Option.SHOW_REFLECT_FRAMES);
+	// Frames que fillInStackTrace garde au plus. Lu au chargement de la classe et pas au premier TOO_MUCH_OPERATIONS,
+	// qui tombe souvent au bord de la pile.
+	private static final int MAX_JAVA_STACK_TRACE_DEPTH = maxJavaStackTraceDepth();
+
+	private static int maxJavaStackTraceDepth() {
+		try {
+			var bean = java.lang.management.ManagementFactory.getPlatformMXBean(com.sun.management.HotSpotDiagnosticMXBean.class);
+			int depth = Integer.parseInt(bean.getVMOption("MaxJavaStackTraceDepth").getValue());
+			return depth > 0 ? depth : Integer.MAX_VALUE; // 0 : toute la pile
+		} catch (Throwable e) {
+			return 1024; // valeur par défaut de l'option
+		}
+	}
+
+	/**
+	 * TOO_MUCH_OPERATIONS arrive souvent une fois par tour, au fond d'une récursion : remplir
+	 * puis matérialiser toute la pile Java coûtait plus cher que le reste de l'interruption.
+	 * La pile de l'exception ne garde que ce que lit {@link #getErrorMessage(StackTraceElement[])} :
+	 * les frames du code compilé (AI_*) parmi les MAX_JAVA_STACK_TRACE_DEPTH frames qu'aurait
+	 * gardées fillInStackTrace, jusqu'à la dernière ligne LeekScript qu'il affiche. Le message
+	 * est donc le même.
+	 */
+	private LeekRunException tooMuchOperations() {
+		// Une IA qui n'est pas du LeekScript compilé (polyglotte, tests) n'a aucune frame AI_* à garder
+		if (!getClass().getName().startsWith("AI_")) return new LeekRunException(Error.TOO_MUCH_OPERATIONS);
+		try {
+			return new TooMuchOperationsException(OPERATIONS_STACK_WALKER.walk(new OperationsTrace(this)));
+		} catch (StackOverflowError | LinkageError e) {
+			// Le parcours demande plus de pile que fillInStackTrace : au bord de la pile, on revient à la pile complète
+			return new LeekRunException(Error.TOO_MUCH_OPERATIONS);
+		}
+	}
+
+	/** Le parcours de {@link #tooMuchOperations()} : une classe et pas une lambda, liée d'avance (cf plus bas). */
+	private static final class OperationsTrace implements java.util.function.Function<Stream<StackWalker.StackFrame>, StackTraceElement[]> {
+		private final AI ai;
+
+		OperationsTrace(AI ai) {
+			this.ai = ai;
+		}
+
+		@Override
+		public StackTraceElement[] apply(Stream<StackWalker.StackFrame> stack) {
+			var frames = new ArrayList<StackTraceElement>();
+			int located = 0;
+			// La pile de fillInStackTrace commence à ops : on saute tooMuchOperations
+			var it = stack.skip(1).limit(MAX_JAVA_STACK_TRACE_DEPTH).iterator();
+			while (located < ERROR_TRACE_LINES && it.hasNext()) {
+				var frame = it.next();
+				if (!frame.getClassName().startsWith("AI_")) continue;
+				frames.add(frame.toStackTraceElement());
+				// Lignes pas encore lues (fichier lu au premier message d'erreur) : pas de lecture ici, au fond
+				// de la pile, toutes les frames AI_* sont gardées
+				if (ai != null && ai.linesLoaded && ai.getLineMapping(frame.getClassName(), frame.getLineNumber()) != null) located++;
+			}
+			return frames.toArray(new StackTraceElement[0]);
+		}
+	}
+
+	// Le premier TOO_MUCH_OPERATIONS tombe souvent au bord de la pile : y charger les classes du parcours
+	// (ou y lier une lambda) pourrait échouer, et la JVM garderait l'échec. On le fait ici, une fois.
+	static {
+		try {
+			OPERATIONS_STACK_WALKER.walk(new OperationsTrace(null));
+			new TooMuchOperationsException(new StackTraceElement[0]);
+		} catch (Throwable e) {}
+	}
+
+	private static final class TooMuchOperationsException extends LeekRunException {
+		private static final long serialVersionUID = 1L;
+
+		TooMuchOperationsException(StackTraceElement[] trace) {
+			super(Error.TOO_MUCH_OPERATIONS);
+			setStackTrace(trace);
+		}
+
+		// La pile est posée par le constructeur
+		@Override
+		public synchronized Throwable fillInStackTrace() { return this; }
 	}
 
 	/**
@@ -682,6 +765,9 @@ public abstract class AI {
 		}
 	}
 
+	// Lignes LeekScript au plus dans la trace d'une erreur, suivies de « [...] »
+	private static final int ERROR_TRACE_LINES = 52;
+
 	public String getErrorMessage(StackTraceElement[] elements) {
 		StringBuilder sb = new StringBuilder();
 		int count = 0;
@@ -695,7 +781,7 @@ public abstract class AI {
 					continue;
 				}
 				sb.append(loc);
-				if (count++ > 50) {
+				if (++count >= ERROR_TRACE_LINES) {
 					sb.append("[...]");
 					break;
 				}
