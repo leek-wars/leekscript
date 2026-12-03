@@ -1023,6 +1023,8 @@ public class TestObject extends TestCommon {
 		code_v2_("class A { x m() {} } var a = new A() return ['m' in a, 'class' in a]").equals("[false, false]");
 		code_v2_("class B { x } class A extends B { y } var a = new A() return ['x' in a, 'y' in a]").equals("[true, true]");
 		code_v2_("class A { x } return 'x' not in new A()").equals("false");
+		// Dans une méthode, le code généré vit dans la classe de l'objet : aucune de ses méthodes ne doit masquer operatorIn
+		code_v2_("class A { x m(c) { return [1 in c, 'x' in this, 'y' in c] } } return new A().m([1, 2])").equals("[true, true, false]");
 		code_v4_("class A { integer x = 1 } A a = new A() return 'x' in a").equals("true");
 		code_v4_("class A { private integer x = 1 } A a = new A() return 'x' in a").equals("false");
 
