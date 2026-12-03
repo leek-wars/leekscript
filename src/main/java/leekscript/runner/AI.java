@@ -2422,14 +2422,19 @@ public abstract class AI {
 	}
 
 	private Field getWriteableField(Object object, String field, ClassLeekValue fromClass) throws LeekRunException, NoSuchFieldException, SecurityException {
+		return getWriteableField(object, field, fromClass, false);
+	}
+
+	/** javaClassName : nom de classe Java brut dans l'erreur (field_* et initField) au lieu du nom LeekScript. */
+	private Field getWriteableField(Object object, String field, ClassLeekValue fromClass, boolean javaClassName) throws LeekRunException, NoSuchFieldException, SecurityException {
 		var cached = accessibleField(object.getClass(), field, fromClass);
 		if (cached == null) return null;
-		var f = cached.field();
 		if (cached.isFinal()) {
-			this.addSystemLog(AILog.ERROR, Error.CANNOT_ASSIGN_FINAL_FIELD, new String[] { userClassName(object.getClass()), field });
+			var className = javaClassName ? object.getClass().getName() : userClassName(object.getClass());
+			this.addSystemLog(AILog.ERROR, Error.CANNOT_ASSIGN_FINAL_FIELD, new String[] { className, field });
 			return null;
 		}
-		return f;
+		return cached.field();
 	}
 
 	/**
@@ -2533,13 +2538,8 @@ public abstract class AI {
 		}
 		if (object instanceof NativeObjectLeekValue) {
 			try {
-				var cached = accessibleField(object.getClass(), field, fromClass);
-				if (cached == null) return null;
-				var f = cached.field();
-				if (cached.isFinal()) {
-					this.addSystemLog(AILog.ERROR, Error.CANNOT_ASSIGN_FINAL_FIELD, new String[] { object.getClass().getName(), field });
-					return null;
-				}
+				var f = getWriteableField(object, field, fromClass, true);
+				if (f == null) return null;
 				return setFieldConverted(object, f, value);
 			} catch (NoSuchFieldException | SecurityException e) {
 				// Champ réellement inexistant
@@ -2558,13 +2558,8 @@ public abstract class AI {
 			return ((ClassLeekValue) object).getFieldL(field).increment();
 		}
 		try {
-			var cached = accessibleField(object.getClass(), field, fromClass);
-			if (cached == null) return null;
-			var f = cached.field();
-			if (cached.isFinal()) {
-				this.addSystemLog(AILog.ERROR, Error.CANNOT_ASSIGN_FINAL_FIELD, new String[] { object.getClass().getName(), field });
-				return null;
-			}
+			var f = getWriteableField(object, field, fromClass, true);
+			if (f == null) return null;
 			var previous = f.get(object);
 			setFieldConverted(object, f, add(previous, 1l));
 			return previous;
@@ -2585,13 +2580,8 @@ public abstract class AI {
 			return ((ClassLeekValue) object).getFieldL(field).pre_increment();
 		}
 		try {
-			var cached = accessibleField(object.getClass(), field, fromClass);
-			if (cached == null) return null;
-			var f = cached.field();
-			if (cached.isFinal()) {
-				this.addSystemLog(AILog.ERROR, Error.CANNOT_ASSIGN_FINAL_FIELD, new String[] { object.getClass().getName(), field });
-				return null;
-			}
+			var f = getWriteableField(object, field, fromClass, true);
+			if (f == null) return null;
 			return setFieldConverted(object, f, add(f.get(object), 1l));
 		} catch (IllegalArgumentException | IllegalAccessException | NoSuchFieldException | SecurityException e) {
 			addSystemLog(AILog.ERROR, e);
@@ -2609,13 +2599,8 @@ public abstract class AI {
 			return ((ClassLeekValue) object).getFieldL(field).decrement();
 		}
 		try {
-			var cached = accessibleField(object.getClass(), field, fromClass);
-			if (cached == null) return null;
-			var f = cached.field();
-			if (cached.isFinal()) {
-				this.addSystemLog(AILog.ERROR, Error.CANNOT_ASSIGN_FINAL_FIELD, new String[] { object.getClass().getName(), field });
-				return null;
-			}
+			var f = getWriteableField(object, field, fromClass, true);
+			if (f == null) return null;
 			var previous = f.get(object);
 			setFieldConverted(object, f, sub(previous, 1l));
 			return previous;
@@ -2635,13 +2620,8 @@ public abstract class AI {
 			return ((ClassLeekValue) object).getFieldL(field).pre_decrement();
 		}
 		try {
-			var cached = accessibleField(object.getClass(), field, fromClass);
-			if (cached == null) return null;
-			var f = cached.field();
-			if (cached.isFinal()) {
-				this.addSystemLog(AILog.ERROR, Error.CANNOT_ASSIGN_FINAL_FIELD, new String[] { object.getClass().getName(), field });
-				return null;
-			}
+			var f = getWriteableField(object, field, fromClass, true);
+			if (f == null) return null;
 			return setFieldConverted(object, f, sub(f.get(object), 1l));
 		} catch (IllegalArgumentException | IllegalAccessException | NoSuchFieldException | SecurityException e) {
 			addSystemLog(AILog.ERROR, e);
@@ -2659,13 +2639,8 @@ public abstract class AI {
 			return ((ClassLeekValue) object).getFieldL(field).add_eq(value);
 		}
 		try {
-			var cached = accessibleField(object.getClass(), field, fromClass);
-			if (cached == null) return null;
-			var f = cached.field();
-			if (cached.isFinal()) {
-				this.addSystemLog(AILog.ERROR, Error.CANNOT_ASSIGN_FINAL_FIELD, new String[] { object.getClass().getName(), field });
-				return null;
-			}
+			var f = getWriteableField(object, field, fromClass, true);
+			if (f == null) return null;
 			return setFieldConverted(object, f, addAssign(f.get(object), value));
 		} catch (IllegalArgumentException | IllegalAccessException | NoSuchFieldException | SecurityException e) {
 			addSystemLog(AILog.ERROR, e);
@@ -2683,13 +2658,8 @@ public abstract class AI {
 			return ((ClassLeekValue) object).field_coalesce_eq(field, value);
 		}
 		try {
-			var cached = accessibleField(object.getClass(), field, fromClass);
-			if (cached == null) return null;
-			var f = cached.field();
-			if (cached.isFinal()) {
-				this.addSystemLog(AILog.ERROR, Error.CANNOT_ASSIGN_FINAL_FIELD, new String[] { object.getClass().getName(), field });
-				return null;
-			}
+			var f = getWriteableField(object, field, fromClass, true);
+			if (f == null) return null;
 			var current = f.get(object);
 			if (current != null) return current;
 			return setFieldConverted(object, f, value);
@@ -2709,13 +2679,8 @@ public abstract class AI {
 			return ((ClassLeekValue) object).getFieldL(field).sub_eq(value);
 		}
 		try {
-			var cached = accessibleField(object.getClass(), field, fromClass);
-			if (cached == null) return null;
-			var f = cached.field();
-			if (cached.isFinal()) {
-				this.addSystemLog(AILog.ERROR, Error.CANNOT_ASSIGN_FINAL_FIELD, new String[] { object.getClass().getName(), field });
-				return null;
-			}
+			var f = getWriteableField(object, field, fromClass, true);
+			if (f == null) return null;
 			return setFieldConverted(object, f, sub(f.get(object), value));
 		} catch (IllegalArgumentException | IllegalAccessException | NoSuchFieldException | SecurityException e) {
 			addSystemLog(AILog.ERROR, e);
@@ -2733,13 +2698,8 @@ public abstract class AI {
 			return ((ClassLeekValue) object).getFieldL(field).mul_eq(value);
 		}
 		try {
-			var cached = accessibleField(object.getClass(), field, fromClass);
-			if (cached == null) return null;
-			var f = cached.field();
-			if (cached.isFinal()) {
-				this.addSystemLog(AILog.ERROR, Error.CANNOT_ASSIGN_FINAL_FIELD, new String[] { object.getClass().getName(), field });
-				return null;
-			}
+			var f = getWriteableField(object, field, fromClass, true);
+			if (f == null) return null;
 			return setFieldConverted(object, f, mul(f.get(object), value));
 		} catch (IllegalArgumentException | IllegalAccessException | NoSuchFieldException | SecurityException e) {
 			addSystemLog(AILog.ERROR, e);
@@ -2757,13 +2717,8 @@ public abstract class AI {
 			return ((ClassLeekValue) object).getFieldL(field).pow_eq(value);
 		}
 		try {
-			var cached = accessibleField(object.getClass(), field, fromClass);
-			if (cached == null) return null;
-			var f = cached.field();
-			if (cached.isFinal()) {
-				this.addSystemLog(AILog.ERROR, Error.CANNOT_ASSIGN_FINAL_FIELD, new String[] { object.getClass().getName(), field });
-				return null;
-			}
+			var f = getWriteableField(object, field, fromClass, true);
+			if (f == null) return null;
 			return setFieldConverted(object, f, pow(f.get(object), value));
 		} catch (IllegalArgumentException | IllegalAccessException | NoSuchFieldException | SecurityException e) {
 			addSystemLog(AILog.ERROR, e);
@@ -2781,13 +2736,8 @@ public abstract class AI {
 			return ((ClassLeekValue) object).getFieldL(field).div_eq(value);
 		}
 		try {
-			var cached = accessibleField(object.getClass(), field, fromClass);
-			if (cached == null) return null;
-			var f = cached.field();
-			if (cached.isFinal()) {
-				this.addSystemLog(AILog.ERROR, Error.CANNOT_ASSIGN_FINAL_FIELD, new String[] { object.getClass().getName(), field });
-				return null;
-			}
+			var f = getWriteableField(object, field, fromClass, true);
+			if (f == null) return null;
 			return setFieldConverted(object, f, div(f.get(object), value));
 		} catch (IllegalArgumentException | IllegalAccessException | NoSuchFieldException | SecurityException e) {
 			addSystemLog(AILog.ERROR, e);
@@ -2805,13 +2755,8 @@ public abstract class AI {
 			return ((ClassLeekValue) object).getFieldL(field).intdiv_eq(value);
 		}
 		try {
-			var cached = accessibleField(object.getClass(), field, fromClass);
-			if (cached == null) return null;
-			var f = cached.field();
-			if (cached.isFinal()) {
-				this.addSystemLog(AILog.ERROR, Error.CANNOT_ASSIGN_FINAL_FIELD, new String[] { object.getClass().getName(), field });
-				return null;
-			}
+			var f = getWriteableField(object, field, fromClass, true);
+			if (f == null) return null;
 			return setFieldConverted(object, f, intdivAny(f.get(object), value));
 		} catch (IllegalArgumentException | IllegalAccessException | NoSuchFieldException | SecurityException e) {
 			addSystemLog(AILog.ERROR, e);
@@ -2829,13 +2774,8 @@ public abstract class AI {
 			return ((ClassLeekValue) object).getFieldL(field).mod_eq(value);
 		}
 		try {
-			var cached = accessibleField(object.getClass(), field, fromClass);
-			if (cached == null) return null;
-			var f = cached.field();
-			if (cached.isFinal()) {
-				this.addSystemLog(AILog.ERROR, Error.CANNOT_ASSIGN_FINAL_FIELD, new String[] { object.getClass().getName(), field });
-				return null;
-			}
+			var f = getWriteableField(object, field, fromClass, true);
+			if (f == null) return null;
 			return setFieldConverted(object, f, mod(f.get(object), value));
 		} catch (IllegalArgumentException | IllegalAccessException | NoSuchFieldException | SecurityException e) {
 			addSystemLog(AILog.ERROR, e);

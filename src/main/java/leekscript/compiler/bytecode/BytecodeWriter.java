@@ -2560,7 +2560,7 @@ public class BytecodeWriter {
 		return JExpr.call("foreachKey", new JExpr.Read(entry), new JExpr.Read(f.index));
 	}
 
-	/** `foreachEntryValue($v, $k++)` */
+	/** `foreachEntryValue($v, $k++)` : incrémente `$k`, donc à lire APRÈS {@link #foreachIndexedKey}. */
 	public JExpr foreachIndexedEntryValue(IndexedForeach f, LocalVar entry) {
 		return JExpr.call("foreachEntryValue", new JExpr.Read(entry), foreachStep(f));
 	}

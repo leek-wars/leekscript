@@ -256,7 +256,7 @@ public class ForeachKeyBlock extends AbstractLeekBlock {
 				sb.append(key_iterator).append(".set(").append(key).append("); ops(1); ");
 			}
 		}
-		// Maj de la valeur
+		// Maj de la valeur (indexé : `$k++` se fait ici, donc après la lecture de la clé)
 		if (mainblock.getVersion() >= 2) {
 			if (iteratorVariable != null && iteratorVariable.isBox()) {
 				sb.append(val_iterator).append(".set(").append(value).append(");");
