@@ -91,6 +91,12 @@ public class LexicalParserTokenStream {
 		return cursor < tokens.size();
 	}
 
+	/** Délie les jetons de l'AST de la dernière analyse, qu'ils retiennent sinon tout entier. */
+	public void clearAnalysis() {
+		for (var token : tokens) token.clearAnalysis();
+		EOFToken.clearAnalysis();
+	}
+
 	public List<Token> getTokens() {
 		return Collections.unmodifiableList(tokens);
 	}

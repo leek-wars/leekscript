@@ -75,4 +75,10 @@ public class Token {
 	public Expression getExpression() {
 		return this.expression;
 	}
+
+	/** Oublie ce que la dernière analyse a posé sur le jeton : son expression (et par elle l'AST), sa Location. */
+	public void clearAnalysis() {
+		expression = null;
+		location = null;
+	}
 }
