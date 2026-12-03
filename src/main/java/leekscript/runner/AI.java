@@ -34,6 +34,7 @@ import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.nio.file.Files;
 import java.text.DecimalFormat;
 import java.util.ArrayList;
@@ -2333,10 +2334,9 @@ public abstract class AI {
 		if (value instanceof NativeObjectLeekValue object) {
 			Class<?> valueClass = value.getClass();
 			try {
-				var f = getFieldCached(valueClass, field);
-				if (!checkFieldAccessLevel(f, value, fromClass)) {
-					return null;
-				}
+				var cached = accessibleField(valueClass, field, fromClass);
+				if (cached == null) return null;
+				var f = cached.field();
 				return f.get(value);
 			} catch (IllegalArgumentException | IllegalAccessException | NoSuchFieldException | SecurityException e) {
 				// Method ?
@@ -2356,11 +2356,10 @@ public abstract class AI {
 	}
 
 	private Field getWriteableField(Object object, String field, ClassLeekValue fromClass) throws LeekRunException, NoSuchFieldException, SecurityException {
-		var f = getFieldCached(object.getClass(), field);
-		if (!checkFieldAccessLevel(f, object, fromClass)) {
-			return null;
-		}
-		if (f.isAnnotationPresent(Final.class)) {
+		var cached = accessibleField(object.getClass(), field, fromClass);
+		if (cached == null) return null;
+		var f = cached.field();
+		if (cached.isFinal()) {
 			this.addSystemLog(AILog.ERROR, Error.CANNOT_ASSIGN_FINAL_FIELD, new String[] { userClassName(object.getClass()), field });
 			return null;
 		}
@@ -2424,22 +2423,25 @@ public abstract class AI {
 		}
 	}
 
-	private boolean checkFieldAccessLevel(Field field, Object value, ClassLeekValue fromClass) throws LeekRunException {
-		// Classe déclarante (pas value.getClass()) : une méthode héritée définie dans A
+	/** Le champ en cache, ou null après avoir journalisé l'erreur s'il est privé ou protégé et hors de portée de fromClass. */
+	private CachedField accessibleField(Class<?> clazz, String name, ClassLeekValue fromClass) throws LeekRunException, NoSuchFieldException {
+		var cached = getCachedField(clazz, name);
+		var field = cached.field();
+		// Classe déclarante (pas celle de l'instance) : une méthode héritée définie dans A
 		// doit garder l'accès à ses champs même si l'instance runtime est une sous-classe.
 		var declaring = field.getDeclaringClass();
-		if (field.isAnnotationPresent(Private.class)) {
+		if (cached.isPrivate()) {
 			if (fromClass == null || declaring != fromClass.clazz) {
 				addSystemLog(AILog.ERROR, Error.PRIVATE_FIELD, new Object[] { userClassName(declaring), field.getName() });
-				return false;
+				return null;
 			}
-		} else if (field.isAnnotationPresent(Protected.class)) {
+		} else if (cached.isProtected()) {
 			if (fromClass == null || !declaring.isAssignableFrom(fromClass.clazz)) {
 				addSystemLog(AILog.ERROR, Error.PROTECTED_FIELD, new Object[] { userClassName(declaring), field.getName() });
-				return false;
+				return null;
 			}
 		}
-		return true;
+		return cached;
 	}
 
 	public Object initField(Object object, String field, Object value) throws LeekRunException {
@@ -2465,11 +2467,10 @@ public abstract class AI {
 		}
 		if (object instanceof NativeObjectLeekValue) {
 			try {
-				var f = getFieldCached(object.getClass(), field);
-				if (!checkFieldAccessLevel(f, object, fromClass)) {
-					return null;
-				}
-				if (f.isAnnotationPresent(Final.class)) {
+				var cached = accessibleField(object.getClass(), field, fromClass);
+				if (cached == null) return null;
+				var f = cached.field();
+				if (cached.isFinal()) {
 					this.addSystemLog(AILog.ERROR, Error.CANNOT_ASSIGN_FINAL_FIELD, new String[] { object.getClass().getName(), field });
 					return null;
 				}
@@ -2491,11 +2492,10 @@ public abstract class AI {
 			return ((ClassLeekValue) object).getFieldL(field).increment();
 		}
 		try {
-			var f = getFieldCached(object.getClass(), field);
-			if (!checkFieldAccessLevel(f, object, fromClass)) {
-				return null;
-			}
-			if (f.isAnnotationPresent(Final.class)) {
+			var cached = accessibleField(object.getClass(), field, fromClass);
+			if (cached == null) return null;
+			var f = cached.field();
+			if (cached.isFinal()) {
 				this.addSystemLog(AILog.ERROR, Error.CANNOT_ASSIGN_FINAL_FIELD, new String[] { object.getClass().getName(), field });
 				return null;
 			}
@@ -2519,11 +2519,10 @@ public abstract class AI {
 			return ((ClassLeekValue) object).getFieldL(field).pre_increment();
 		}
 		try {
-			var f = getFieldCached(object.getClass(), field);
-			if (!checkFieldAccessLevel(f, object, fromClass)) {
-				return null;
-			}
-			if (f.isAnnotationPresent(Final.class)) {
+			var cached = accessibleField(object.getClass(), field, fromClass);
+			if (cached == null) return null;
+			var f = cached.field();
+			if (cached.isFinal()) {
 				this.addSystemLog(AILog.ERROR, Error.CANNOT_ASSIGN_FINAL_FIELD, new String[] { object.getClass().getName(), field });
 				return null;
 			}
@@ -2544,11 +2543,10 @@ public abstract class AI {
 			return ((ClassLeekValue) object).getFieldL(field).decrement();
 		}
 		try {
-			var f = getFieldCached(object.getClass(), field);
-			if (!checkFieldAccessLevel(f, object, fromClass)) {
-				return null;
-			}
-			if (f.isAnnotationPresent(Final.class)) {
+			var cached = accessibleField(object.getClass(), field, fromClass);
+			if (cached == null) return null;
+			var f = cached.field();
+			if (cached.isFinal()) {
 				this.addSystemLog(AILog.ERROR, Error.CANNOT_ASSIGN_FINAL_FIELD, new String[] { object.getClass().getName(), field });
 				return null;
 			}
@@ -2571,11 +2569,10 @@ public abstract class AI {
 			return ((ClassLeekValue) object).getFieldL(field).pre_decrement();
 		}
 		try {
-			var f = getFieldCached(object.getClass(), field);
-			if (!checkFieldAccessLevel(f, object, fromClass)) {
-				return null;
-			}
-			if (f.isAnnotationPresent(Final.class)) {
+			var cached = accessibleField(object.getClass(), field, fromClass);
+			if (cached == null) return null;
+			var f = cached.field();
+			if (cached.isFinal()) {
 				this.addSystemLog(AILog.ERROR, Error.CANNOT_ASSIGN_FINAL_FIELD, new String[] { object.getClass().getName(), field });
 				return null;
 			}
@@ -2596,11 +2593,10 @@ public abstract class AI {
 			return ((ClassLeekValue) object).getFieldL(field).add_eq(value);
 		}
 		try {
-			var f = getFieldCached(object.getClass(), field);
-			if (!checkFieldAccessLevel(f, object, fromClass)) {
-				return null;
-			}
-			if (f.isAnnotationPresent(Final.class)) {
+			var cached = accessibleField(object.getClass(), field, fromClass);
+			if (cached == null) return null;
+			var f = cached.field();
+			if (cached.isFinal()) {
 				this.addSystemLog(AILog.ERROR, Error.CANNOT_ASSIGN_FINAL_FIELD, new String[] { object.getClass().getName(), field });
 				return null;
 			}
@@ -2621,11 +2617,10 @@ public abstract class AI {
 			return ((ClassLeekValue) object).field_coalesce_eq(field, value);
 		}
 		try {
-			var f = getFieldCached(object.getClass(), field);
-			if (!checkFieldAccessLevel(f, object, fromClass)) {
-				return null;
-			}
-			if (f.isAnnotationPresent(Final.class)) {
+			var cached = accessibleField(object.getClass(), field, fromClass);
+			if (cached == null) return null;
+			var f = cached.field();
+			if (cached.isFinal()) {
 				this.addSystemLog(AILog.ERROR, Error.CANNOT_ASSIGN_FINAL_FIELD, new String[] { object.getClass().getName(), field });
 				return null;
 			}
@@ -2648,11 +2643,10 @@ public abstract class AI {
 			return ((ClassLeekValue) object).getFieldL(field).sub_eq(value);
 		}
 		try {
-			var f = getFieldCached(object.getClass(), field);
-			if (!checkFieldAccessLevel(f, object, fromClass)) {
-				return null;
-			}
-			if (f.isAnnotationPresent(Final.class)) {
+			var cached = accessibleField(object.getClass(), field, fromClass);
+			if (cached == null) return null;
+			var f = cached.field();
+			if (cached.isFinal()) {
 				this.addSystemLog(AILog.ERROR, Error.CANNOT_ASSIGN_FINAL_FIELD, new String[] { object.getClass().getName(), field });
 				return null;
 			}
@@ -2673,11 +2667,10 @@ public abstract class AI {
 			return ((ClassLeekValue) object).getFieldL(field).mul_eq(value);
 		}
 		try {
-			var f = getFieldCached(object.getClass(), field);
-			if (!checkFieldAccessLevel(f, object, fromClass)) {
-				return null;
-			}
-			if (f.isAnnotationPresent(Final.class)) {
+			var cached = accessibleField(object.getClass(), field, fromClass);
+			if (cached == null) return null;
+			var f = cached.field();
+			if (cached.isFinal()) {
 				this.addSystemLog(AILog.ERROR, Error.CANNOT_ASSIGN_FINAL_FIELD, new String[] { object.getClass().getName(), field });
 				return null;
 			}
@@ -2698,11 +2691,10 @@ public abstract class AI {
 			return ((ClassLeekValue) object).getFieldL(field).pow_eq(value);
 		}
 		try {
-			var f = getFieldCached(object.getClass(), field);
-			if (!checkFieldAccessLevel(f, object, fromClass)) {
-				return null;
-			}
-			if (f.isAnnotationPresent(Final.class)) {
+			var cached = accessibleField(object.getClass(), field, fromClass);
+			if (cached == null) return null;
+			var f = cached.field();
+			if (cached.isFinal()) {
 				this.addSystemLog(AILog.ERROR, Error.CANNOT_ASSIGN_FINAL_FIELD, new String[] { object.getClass().getName(), field });
 				return null;
 			}
@@ -2723,11 +2715,10 @@ public abstract class AI {
 			return ((ClassLeekValue) object).getFieldL(field).div_eq(value);
 		}
 		try {
-			var f = getFieldCached(object.getClass(), field);
-			if (!checkFieldAccessLevel(f, object, fromClass)) {
-				return null;
-			}
-			if (f.isAnnotationPresent(Final.class)) {
+			var cached = accessibleField(object.getClass(), field, fromClass);
+			if (cached == null) return null;
+			var f = cached.field();
+			if (cached.isFinal()) {
 				this.addSystemLog(AILog.ERROR, Error.CANNOT_ASSIGN_FINAL_FIELD, new String[] { object.getClass().getName(), field });
 				return null;
 			}
@@ -2748,11 +2739,10 @@ public abstract class AI {
 			return ((ClassLeekValue) object).getFieldL(field).intdiv_eq(value);
 		}
 		try {
-			var f = getFieldCached(object.getClass(), field);
-			if (!checkFieldAccessLevel(f, object, fromClass)) {
-				return null;
-			}
-			if (f.isAnnotationPresent(Final.class)) {
+			var cached = accessibleField(object.getClass(), field, fromClass);
+			if (cached == null) return null;
+			var f = cached.field();
+			if (cached.isFinal()) {
 				this.addSystemLog(AILog.ERROR, Error.CANNOT_ASSIGN_FINAL_FIELD, new String[] { object.getClass().getName(), field });
 				return null;
 			}
@@ -2773,11 +2763,10 @@ public abstract class AI {
 			return ((ClassLeekValue) object).getFieldL(field).mod_eq(value);
 		}
 		try {
-			var f = getFieldCached(object.getClass(), field);
-			if (!checkFieldAccessLevel(f, object, fromClass)) {
-				return null;
-			}
-			if (f.isAnnotationPresent(Final.class)) {
+			var cached = accessibleField(object.getClass(), field, fromClass);
+			if (cached == null) return null;
+			var f = cached.field();
+			if (cached.isFinal()) {
 				this.addSystemLog(AILog.ERROR, Error.CANNOT_ASSIGN_FINAL_FIELD, new String[] { object.getClass().getName(), field });
 				return null;
 			}
@@ -3727,10 +3716,9 @@ public abstract class AI {
 			var fieldName = string(index);
 			Class<?> valueClass = value.getClass();
 			try {
-				var f = getFieldCached(valueClass, fieldName);
-				if (!checkFieldAccessLevel(f, value, fromClass)) {
-					return null;
-				}
+				var cached = accessibleField(valueClass, fieldName, fromClass);
+				if (cached == null) return null;
+				var f = cached.field();
 				return f.get(value);
 			} catch (IllegalArgumentException | IllegalAccessException | NoSuchFieldException | SecurityException e) {
 				// Method ?
@@ -4003,6 +3991,24 @@ public abstract class AI {
 	}
 
 	public static java.lang.reflect.Field getFieldCached(Class<?> clazz, String fieldName) throws NoSuchFieldException {
+		return getCachedField(clazz, fieldName).field();
+	}
+
+	/** Un champ public et ses annotations d'accès, lues une fois : isAnnotationPresent coûte à chaque appel. */
+	private record CachedField(java.lang.reflect.Field field, boolean isPrivate, boolean isProtected, boolean isFinal) {
+		CachedField(java.lang.reflect.Field field) {
+			this(field, field.isAnnotationPresent(Private.class), field.isAnnotationPresent(Protected.class), field.isAnnotationPresent(Final.class));
+			// Sans le drapeau, Field.get et Field.set refont un contrôle d'accès à chaque appel (2 à 3 fois le coût
+			// de l'accès hors du code optimisé par C2). Posé seulement là où il ne change rien : un champ public et
+			// modifiable d'une classe publique, déjà accessible ; un champ final resterait sinon inscriptible.
+			int modifiers = field.getModifiers();
+			if (Modifier.isPublic(modifiers) && !Modifier.isFinal(modifiers) && Modifier.isPublic(field.getDeclaringClass().getModifiers())) {
+				field.trySetAccessible();
+			}
+		}
+	}
+
+	private static CachedField getCachedField(Class<?> clazz, String fieldName) throws NoSuchFieldException {
 		Map<String, Object> classCache = singleFieldCache.get(clazz);
 
 		Object cached = classCache.get(fieldName);
@@ -4010,7 +4016,7 @@ public abstract class AI {
 		if (cached == null) {
 			// Not in cache, try to get it
 			try {
-				java.lang.reflect.Field field = clazz.getField(fieldName);
+				var field = new CachedField(clazz.getField(fieldName));
 				classCache.put(fieldName, field);
 				return field;
 			} catch (NoSuchFieldException e) {
@@ -4023,7 +4029,7 @@ public abstract class AI {
 			throw new NoSuchFieldException(fieldName);
 		} else {
 			// Found in cache
-			return (java.lang.reflect.Field) cached;
+			return (CachedField) cached;
 		}
 	}
 
@@ -4068,10 +4074,9 @@ public abstract class AI {
 				Method m = findMethod(valueClass, method, args.length);
 				if (m == null) {
 					try {
-						var f = getFieldCached(valueClass, field);
-						if (!checkFieldAccessLevel(f, value, fromClass)) {
-							return null;
-						}
+						var cached = accessibleField(valueClass, field, fromClass);
+						if (cached == null) return null;
+						var f = cached.field();
 						return execute(f.get(value), args);
 					} catch (NoSuchFieldException e1) {
 						// Champ inexistant (typo) : deja logge proprement plus bas (Error.UNKNOWN_FIELD).
@@ -4106,10 +4111,9 @@ public abstract class AI {
 					return null;
 				} else {
 					try {
-						var f = getFieldCached(valueClass, field);
-						if (!checkFieldAccessLevel(f, value, fromClass)) {
-							return null;
-						}
+						var cached = accessibleField(valueClass, field, fromClass);
+						if (cached == null) return null;
+						var f = cached.field();
 						return execute(f.get(value), args);
 					} catch (NoSuchFieldException e1) {
 						// Champ inexistant (typo) : deja logge proprement plus bas (Error.UNKNOWN_FIELD).
