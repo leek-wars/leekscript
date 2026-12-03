@@ -278,6 +278,37 @@ public class TestLoops extends TestCommon {
 	}
 
 	@Test
+	public void testForeach_array_modified() throws Exception {
+		section("Foreach on a modified array");
+		// Le parcours d'un tableau relit sa taille à chaque tour et lit l'élément courant au moment du tour
+		var p1 = "var a = [1, 2, 3]; var r = []; for (var x in a) { if (count(a) < 6) push(a, x * 10); push(r, x) } return [r, a]";
+		code_v4(p1).equals("[[1, 2, 3, 10, 20, 30], [1, 2, 3, 10, 20, 30]]");
+		code_v4(p1).ops(61);
+		code_v4("var a = [1, 2, 3, 4]; var r = []; for (var x in a) { removeElement(a, x); push(r, x) } return [r, a]").equals("[[1, 3], [2, 4]]");
+		code_v4("var a = [1, 2, 3, 4]; var r = []; for (var k : var x in a) { if (k == 0) { remove(a, 2) } push(r, [k, x]) } return [r, a]").equals("[[[0, 1], [1, 2], [2, 4]], [1, 2, 4]]");
+		var p2 = "var a = [1, 2, 3]; var r = []; for (var k : var x in a) { if (k < 3) insert(a, 0, 0); push(r, [k, x]) } return [r, a]";
+		code_v4(p2).equals("[[[0, 1], [1, 1], [2, 1], [3, 1], [4, 2], [5, 3]], [0, 0, 0, 1, 2, 3]]");
+		code_v4(p2).ops(83);
+		code_v4("var a = [1, 2, 3]; var r = []; for (var x in a) { a = [9]; push(r, x) } return [r, a]").equals("[[1, 2, 3], [9]]");
+		code_v4("var a = [1, 2, 3]; var r = []; for (var x in a) { pop(a); push(r, x) } return [r, a]").equals("[[1, 2], [1]]");
+		code_v4("var a = [3, 1, 2]; var r = []; for (var x in a) { sort(a); push(r, x) } return [r, a]").equals("[[3, 2, 3], [1, 2, 3]]");
+		code_v4("var a = [1, 2, 3]; var n = 0; for (var x in a) { for (var y in a) { if (count(a) < 5) push(a, y); n++ } } return [n, a]").equals("[25, [1, 2, 3, 1, 2]]");
+		// Clés au-delà du cache des Long
+		var p3 = "var big = []; for (var i = 0; i < 200; i++) push(big, i); var t = 0; for (var k : var x in big) { t += k } return t";
+		code_v4(p3).equals("19900");
+		code_v4(p3).ops(1406);
+		code_v4("var r = []; for (integer k : string x in ['a', 'b']) { push(r, k); push(r, x) } return r").equals("[0, \"a\", 1, \"b\"]");
+		code_v4("var r = []; for (string k : var x in ['a', 'b']) { push(r, k) } return r").error(Error.IMPOSSIBLE_CAST);
+		// Conteneur `any` : tableau, map, set ou intervalle selon l'appel
+		var p4 = "function f(a) { var r = []; for (var k : var x in a) { push(r, [k, x]) } return r } return [f([5, 6]), f([1: 'a', 'b': 2]), f(<7, 8>), f([2..4]), f([1.0..2.0])]";
+		code_v4(p4).equals("[[[0, 5], [1, 6]], [[1, \"a\"], [\"b\", 2]], [[0, 7], [1, 8]], [[0, 2], [1, 3], [2, 4]], [[0, 1.0], [1, 2.0]]]");
+		code_v4(p4).ops(123);
+		var p5 = "function f(a) { var t = 0; for (var x in a) { t += x } return t } return [f([5, 6]), f([1: 3, 'b': 2]), f(<7, 8>), f([2..4])]";
+		code_v4(p5).equals("[11, 5, 15, 9]");
+		code_v4(p5).ops(52);
+	}
+
+	@Test
 	public void testNormal_containers() throws Exception {
 		section("Normal containers");
 		code("for (var v in [1, 2, 3, 4]) {}").equals("null");

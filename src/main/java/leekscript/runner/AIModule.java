@@ -375,6 +375,30 @@ public abstract class AIModule {
 		return AI.findMethod(a0, a1, a2);
 	}
 
+	public static java.lang.Object foreachEntry(java.lang.Object a0) {
+		return AI.foreachEntry(a0);
+	}
+
+	public static java.lang.Object foreachEntryValue(java.lang.Object a0, int a1) {
+		return AI.foreachEntryValue(a0, a1);
+	}
+
+	public static boolean foreachHasNext(java.lang.Object a0, int a1) {
+		return AI.foreachHasNext(a0, a1);
+	}
+
+	public static java.lang.Object foreachIterator(java.lang.Object a0) {
+		return AI.foreachIterator(a0);
+	}
+
+	public static java.lang.Object foreachKey(java.lang.Object a0, int a1) {
+		return AI.foreachKey(a0, a1);
+	}
+
+	public static java.lang.Object foreachValue(java.lang.Object a0, int a1) {
+		return AI.foreachValue(a0, a1);
+	}
+
 	public final java.lang.Object get(java.lang.Object a0, java.lang.Object a1, leekscript.runner.values.ClassLeekValue a2) throws leekscript.runner.LeekRunException {
 		return ai.get(a0, a1, a2);
 	}

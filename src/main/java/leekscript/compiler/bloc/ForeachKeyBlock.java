@@ -179,6 +179,7 @@ public class ForeachKeyBlock extends AbstractLeekBlock {
 		int block_count = writer.nextId(mainblock);
 		String var = "$v" + block_count;
 		String it = "$i" + block_count;
+		String index = "$k" + block_count;
 		String ar = "$ar" + block_count;
 
 		String key_iterator = mainblock.hasGlobal(mKeyIterator.getWord()) ? ("g_" + mKeyIterator) : ("u_" + mKeyIterator);
@@ -220,46 +221,53 @@ public class ForeachKeyBlock extends AbstractLeekBlock {
 		}
 
 		// On fait le parcours
-		sb.append("var ").append(it).append(" = iterator(").append(ar).append("); while (").append(it).append(".hasNext()) { var ").append(var).append(" = ").append(it).append(".next(); ");
+		String key, value;
+		if (ForeachBlock.isIndexed(mainblock, mArray)) {
+			sb.append("var ").append(it).append(" = foreachIterator(").append(ar).append("); int ").append(index).append(" = 0; while (foreachHasNext(").append(it).append(", ").append(index).append(")) { var ").append(var).append(" = foreachEntry(").append(it).append("); ");
+			key = "foreachKey(" + var + ", " + index + ")";
+			value = "foreachEntryValue(" + var + ", " + index + "++)";
+		} else {
+			sb.append("var ").append(it).append(" = iterator(").append(ar).append("); while (").append(it).append(".hasNext()) { var ").append(var).append(" = ").append(it).append(".next(); ");
+			key = var + ".getKey()";
+			value = var + ".getValue()";
+		}
 
 		// Maj de la clé
 		if (mainblock.getVersion() >= 4) {
 			if (iteratorKeyVariable != null && iteratorKeyVariable.isBox()) {
-				sb.append(key_iterator).append(".set(").append(var).append(".getKey()); ");
+				sb.append(key_iterator).append(".set(").append(key).append("); ");
 			} else {
-				sb.append(key_iterator).append(" = ").append(JavaWriter.castObject(iteratorKeyVariable.getType().getJavaName(mainblock.getVersion()), var + ".getKey()")).append("; ");
+				sb.append(key_iterator).append(" = ").append(JavaWriter.castObject(iteratorKeyVariable.getType().getJavaName(mainblock.getVersion()), key)).append("; ");
 			}
 		} else if (mainblock.getVersion() >= 2) {
 			if (iteratorKeyVariable != null && iteratorKeyVariable.isBox()) {
-				sb.append(key_iterator).append(".set(").append(var).append(".getKey()); ");
+				sb.append(key_iterator).append(".set(").append(key).append("); ");
 			} else if (mIsKeyDeclaration) {
-				sb.append(key_iterator).append(" = ").append(JavaWriter.castObject(iteratorKeyDeclaration.getVariable().getType().getJavaName(mainblock.getVersion()), var + ".getKey()")).append("; ");
+				sb.append(key_iterator).append(" = ").append(JavaWriter.castObject(iteratorKeyDeclaration.getVariable().getType().getJavaName(mainblock.getVersion()), key)).append("; ");
 			} else {
-				sb.append(key_iterator).append(" = ").append(var).append(".getKey(); ");
+				sb.append(key_iterator).append(" = ").append(key).append("; ");
 			}
 		} else {
-			if (iteratorKeyVariable != null && iteratorKeyVariable.getDeclaration() != null && iteratorKeyVariable.getDeclaration().isCaptured()) {
-				sb.append(key_iterator).append(".set(").append(var).append(".getKey()); ops(1); ");
-			} else if (mKeyReference) {
-				sb.append(key_iterator).append(".set(").append(var).append(".getKey()); ");
+			// v1 : une clé capturée compte son opération même par référence
+			boolean captured = iteratorKeyVariable != null && iteratorKeyVariable.getDeclaration() != null && iteratorKeyVariable.getDeclaration().isCaptured();
+			if (mKeyReference && !captured) {
+				sb.append(key_iterator).append(".set(").append(key).append("); ");
 			} else {
-				sb.append(key_iterator).append(".set(").append(var).append(".getKey()); ops(1); ");
+				sb.append(key_iterator).append(".set(").append(key).append("); ops(1); ");
 			}
 		}
 		// Maj de la valeur
 		if (mainblock.getVersion() >= 2) {
 			if (iteratorVariable != null && iteratorVariable.isBox()) {
-				sb.append(val_iterator).append(".set(").append(var).append(".getValue());");
+				sb.append(val_iterator).append(".set(").append(value).append(");");
 			} else {
-				sb.append(val_iterator).append(" = ").append(JavaWriter.castObject(iteratorVariable.getType().getJavaName(mainblock.getVersion()), var + ".getValue()")).append(";");
+				sb.append(val_iterator).append(" = ").append(JavaWriter.castObject(iteratorVariable.getType().getJavaName(mainblock.getVersion()), value)).append(";");
 			}
 		} else {
 			if (mValueReference) {
-				sb.append(val_iterator).append(".set(").append(var).append(".getValue());");
-			} else if (iteratorVariable != null && iteratorVariable.getDeclaration() != null && iteratorVariable.getDeclaration().isCaptured()) {
-				sb.append(val_iterator).append(".set(").append(var).append(".getValue()); ops(1);");
+				sb.append(val_iterator).append(".set(").append(value).append(");");
 			} else {
-				sb.append(val_iterator).append(".set(").append(var).append(".getValue()); ops(1);");
+				sb.append(val_iterator).append(".set(").append(value).append("); ops(1);");
 			}
 		}
 
@@ -320,10 +328,19 @@ public class ForeachKeyBlock extends AbstractLeekBlock {
 		var ar = writer.foreachContainer(version < 2 ? writer.compileLoad(mainblock, mArray) : writer.expr(mainblock, mArray), mArray.getOperations(), end);
 		var key = foreachSlot(mainblock, writer, mIsKeyDeclaration, iteratorKeyDeclaration, mKeyIterator, iteratorKeyVariable, version);
 		var value = foreachSlot(mainblock, writer, mIsDeclaration, iteratorDeclaration, mIterator, iteratorVariable, version);
-		var it = writer.foreachIterator(ar);
 		var test = writer.newLabel();
-		var entry = writer.foreachNext(it, test, end);
-		JExpr keyValue = new JExpr.Call(new JExpr.Read(entry), "getKey", List.of());
+		JExpr keyValue, valueValue;
+		if (ForeachBlock.isIndexed(mainblock, mArray)) {
+			var loop = writer.foreachIndexed(ar);
+			writer.foreachIndexedTest(loop, test, end);
+			var entry = writer.foreachIndexedEntry(loop);
+			keyValue = writer.foreachIndexedKey(loop, entry);
+			valueValue = writer.foreachIndexedEntryValue(loop, entry);
+		} else {
+			var entry = writer.foreachNext(writer.foreachIterator(ar), test, end);
+			keyValue = new JExpr.Call(new JExpr.Read(entry), "getKey", List.of());
+			valueValue = new JExpr.Call(new JExpr.Read(entry), "getValue", List.of());
+		}
 		if (key.box()) {
 			writer.emitStatement(new JExpr.Call(new JExpr.Read(key.slot()), "set", List.of(keyValue)));
 			// v1 : une clé capturée compte son opération même par référence (le Java teste la capture d'abord)
@@ -334,7 +351,6 @@ public class ForeachKeyBlock extends AbstractLeekBlock {
 			else if (mIsKeyDeclaration) keyValue = writer.castObject(iteratorKeyDeclaration.getVariable().getType().getJavaName(version), keyValue);
 			writer.emitStatement(new JExpr.Assign(key.slot(), keyValue));
 		}
-		JExpr valueValue = new JExpr.Call(new JExpr.Read(entry), "getValue", List.of());
 		if (value.box()) {
 			writer.emitStatement(new JExpr.Call(new JExpr.Read(value.slot()), "set", List.of(valueValue)));
 			if (version < 2 && !mValueReference) writer.counter(1);

@@ -180,6 +180,7 @@ public class ForeachBlock extends AbstractLeekBlock {
 		int block_count = writer.nextId(mainblock);
 		String var = "$v" + block_count;
 		String it = "$i" + block_count;
+		String index = "$k" + block_count;
 		String ar = "$ar" + block_count;
 		String iterator_name = mainblock.hasGlobal(mIterator.getWord()) ? ("g_" + mIterator) : "u_" + mIterator;
 		// Filet defensif : depuis #4268 iteratorVariable ne devrait plus etre null ici
@@ -211,23 +212,27 @@ public class ForeachBlock extends AbstractLeekBlock {
 		}
 
 		// On fait le parcours
-		writer.addCode("var " + it + " = iterator(" + ar + "); while (" + it + ".hasNext()) { var " + var + " = " + it + ".next(); ");
+		String value;
+		if (isIndexed(mainblock, mArray)) {
+			writer.addCode("var " + it + " = foreachIterator(" + ar + "); int " + index + " = 0; while (foreachHasNext(" + it + ", " + index + ")) { ");
+			value = "foreachValue(" + it + ", " + index + "++)";
+		} else {
+			writer.addCode("var " + it + " = iterator(" + ar + "); while (" + it + ".hasNext()) { var " + var + " = " + it + ".next(); ");
+			value = var + ".getValue()";
+		}
 
 		if (mainblock.getVersion() >= 2) {
 			// Box : variable capturée, paramètre @ ou variable de session de la console
 			if (iteratorVariable != null && iteratorVariable.isBox()) {
-				writer.addCode(iterator_name + ".set(" + var + ".getValue());");
+				writer.addCode(iterator_name + ".set(" + value + ");");
 			} else {
-				writer.addCode(iterator_name + " = " + JavaWriter.castObject(iterJavaType, var + ".getValue()") + ";");
+				writer.addCode(iterator_name + " = " + JavaWriter.castObject(iterJavaType, value) + ";");
 			}
 		} else {
 			if (mReference) {
-				writer.addCode(iterator_name + ".set(" + var + ".getValue());");
-			} else if (iteratorVariable != null && iteratorVariable.getDeclaration() != null && iteratorVariable.getDeclaration().isCaptured()) {
-				writer.addCode(iterator_name + ".set(" + var + ".getValue());");
-				writer.addCounter(1);
+				writer.addCode(iterator_name + ".set(" + value + ");");
 			} else {
-				writer.addCode(iterator_name + ".set(" + var + ".getValue());");
+				writer.addCode(iterator_name + ".set(" + value + ");");
 				writer.addCounter(1);
 			}
 		}
@@ -275,10 +280,16 @@ public class ForeachBlock extends AbstractLeekBlock {
 			iteratorBox = iteratorVariable.bytecodeIteratorBox(mainblock, writer);
 			if (iteratorBox == null) iterator = iteratorVariable.bytecodeIteratorSlot(mainblock, writer);
 		}
-		var it = writer.foreachIterator(ar);
 		var test = writer.newLabel();
-		var entry = writer.foreachNext(it, test, end);
-		var value = new JExpr.Call(new JExpr.Read(entry), "getValue", List.of());
+		JExpr value;
+		if (isIndexed(mainblock, mArray)) {
+			var loop = writer.foreachIndexed(ar);
+			writer.foreachIndexedTest(loop, test, end);
+			value = writer.foreachIndexedValue(loop);
+		} else {
+			var entry = writer.foreachNext(writer.foreachIterator(ar), test, end);
+			value = new JExpr.Call(new JExpr.Read(entry), "getValue", List.of());
+		}
 		if (iteratorBox != null) writer.emitStatement(new JExpr.Call(new JExpr.Read(iteratorBox), "set", List.of(value)));
 		else writer.emitStatement(new JExpr.Assign(iterator, writer.castObject(iterJavaType, value)));
 		if (v1 && !mReference) writer.counter(1);
@@ -291,6 +302,17 @@ public class ForeachBlock extends AbstractLeekBlock {
 		if (writer.isAlive()) writer.goto_(test);
 		writer.bind(end);
 		writer.closeScope();
+	}
+
+	/**
+	 * Parcours par AI.foreachIterator (un tableau par index, sans itérateur) à partir de la v4 (avant,
+	 * un tableau est un LegacyArrayLeekValue), quand le conteneur peut être un tableau : typé tableau,
+	 * ou `any` (toute variable `var` hors mode strict). Un conteneur typé map, set ou intervalle garde
+	 * l'itérateur, appelé directement par la boucle.
+	 */
+	static boolean isIndexed(MainLeekBlock mainblock, Expression container) {
+		var type = container.getType();
+		return mainblock.getVersion() >= 4 && (type == Type.ANY || type.isArray() || type.isArrayOrNull());
 	}
 
 	@Override

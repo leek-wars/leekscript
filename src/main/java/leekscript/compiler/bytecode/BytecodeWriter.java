@@ -2520,6 +2520,51 @@ public class BytecodeWriter {
 		return v;
 	}
 
+	/** Les locales d'un parcours indexé de foreach (cf AI.foreachIterator) : l'itérateur, ou le tableau lui-même, et l'index. */
+	public record IndexedForeach(LocalVar iterator, LocalVar index) {}
+
+	/** `var $i = foreachIterator($ar); int $k = 0;` */
+	public IndexedForeach foreachIndexed(LocalVar ar) {
+		var it = declare(new Object(), Object.class, "$i");
+		emitStatement(new JExpr.Assign(it, JExpr.call("foreachIterator", new JExpr.Read(ar))));
+		var index = declare(new Object(), int.class, "$k");
+		emitStatement(new JExpr.Assign(index, JExpr.of(0)));
+		return new IndexedForeach(it, index);
+	}
+
+	/** `while (foreachHasNext($i, $k)) {` : le test, sous l'étiquette `test`. */
+	public void foreachIndexedTest(IndexedForeach f, Label test, Label end) {
+		bind(test);
+		jump(JExpr.call("foreachHasNext", new JExpr.Read(f.iterator), new JExpr.Read(f.index)), false, end);
+	}
+
+	/** `$k++` */
+	private static JExpr foreachStep(IndexedForeach f) {
+		return new JExpr.Inc(f.index, true, false);
+	}
+
+	/** `foreachValue($i, $k++)` : la valeur suivante. */
+	public JExpr foreachIndexedValue(IndexedForeach f) {
+		return JExpr.call("foreachValue", new JExpr.Read(f.iterator), foreachStep(f));
+	}
+
+	/** `var $v = foreachEntry($i);` : l'entrée suivante, ou le tableau. */
+	public LocalVar foreachIndexedEntry(IndexedForeach f) {
+		var v = declare(new Object(), Object.class, "$v");
+		emitStatement(new JExpr.Assign(v, JExpr.call("foreachEntry", new JExpr.Read(f.iterator))));
+		return v;
+	}
+
+	/** `foreachKey($v, $k)` */
+	public JExpr foreachIndexedKey(IndexedForeach f, LocalVar entry) {
+		return JExpr.call("foreachKey", new JExpr.Read(entry), new JExpr.Read(f.index));
+	}
+
+	/** `foreachEntryValue($v, $k++)` */
+	public JExpr foreachIndexedEntryValue(IndexedForeach f, LocalVar entry) {
+		return JExpr.call("foreachEntryValue", new JExpr.Read(entry), foreachStep(f));
+	}
+
 	/** openCastObject : `realBox(x)` vers Double, un cast sinon. */
 	public JExpr castObject(String javaType, JExpr e) {
 		if (javaType.equals("Double")) return JExpr.call("realBox", e);

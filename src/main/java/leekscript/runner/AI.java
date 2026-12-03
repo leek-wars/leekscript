@@ -2289,6 +2289,10 @@ public abstract class AI {
 	}
 
 	public Iterator<Entry<Object, Object>> iterator(Object value) {
+		return containerIterator(value);
+	}
+
+	private static Iterator<Entry<Object, Object>> containerIterator(Object value) {
 		if (value instanceof LegacyArrayLeekValue) {
 			return ((LegacyArrayLeekValue) value).iterator();
 		} else if (value instanceof ArrayLeekValue) {
@@ -2301,6 +2305,68 @@ public abstract class AI {
 			return interval.iterator();
 		}
 		return null;
+	}
+
+	/*
+	 * Parcours d'un foreach compilé (cf ForeachBlock.isIndexed). Un ArrayLeekValue se parcourt par
+	 * index, sans allouer d'itérateur : foreachIterator rend le tableau lui-même à la place de
+	 * l'itérateur, et l'index courant vit dans une locale int du code généré, passée à chaque appel
+	 * puis incrémentée. Même parcours qu'ArrayLeekValue.ArrayIterator : taille relue à chaque tour,
+	 * lecture par ArrayList.get(int) (sans opérations), clé en Long. Les autres conteneurs passent par
+	 * leur itérateur. Ces méthodes servent toutes les boucles de toutes les IA : les itérateurs connus
+	 * sont testés un par un pour que chaque appel reste monomorphe pour le JIT (le dernier, générique,
+	 * ne voit en pratique que ceux des maps).
+	 */
+
+	public static Object foreachIterator(Object value) {
+		return value instanceof ArrayLeekValue ? value : containerIterator(value);
+	}
+
+	@SuppressWarnings("unchecked")
+	public static boolean foreachHasNext(Object iterator, int index) {
+		if (iterator instanceof ArrayLeekValue array) return index < array.size();
+		if (iterator instanceof SetLeekValue.SetIterator set) return set.hasNext();
+		if (iterator instanceof IntegerIntervalLeekValue.IntervalIterator interval) return interval.hasNext();
+		if (iterator instanceof RealIntervalLeekValue.IntervalIterator interval) return interval.hasNext();
+		return ((Iterator<Entry<Object, Object>>) iterator).hasNext();
+	}
+
+	/** L'entrée suivante, ou le tableau lui-même : sa clé et sa valeur se lisent par foreachKey et foreachEntryValue. */
+	@SuppressWarnings("unchecked")
+	public static Object foreachEntry(Object iterator) {
+		if (iterator instanceof ArrayLeekValue) return iterator;
+		if (iterator instanceof SetLeekValue.SetIterator set) return set.next();
+		if (iterator instanceof IntegerIntervalLeekValue.IntervalIterator interval) return interval.next();
+		if (iterator instanceof RealIntervalLeekValue.IntervalIterator interval) return interval.next();
+		return ((Iterator<Entry<Object, Object>>) iterator).next();
+	}
+
+	@SuppressWarnings("unchecked")
+	public static Object foreachKey(Object entry, int index) {
+		if (entry instanceof ArrayLeekValue) return (long) index;
+		if (entry instanceof SetLeekValue.SetIterator set) return set.getKey();
+		if (entry instanceof IntegerIntervalLeekValue.IntervalIterator interval) return interval.getKey();
+		if (entry instanceof RealIntervalLeekValue.IntervalIterator interval) return interval.getKey();
+		return ((Entry<Object, Object>) entry).getKey();
+	}
+
+	@SuppressWarnings("unchecked")
+	public static Object foreachEntryValue(Object entry, int index) {
+		if (entry instanceof ArrayLeekValue array) return array.get(index);
+		if (entry instanceof SetLeekValue.SetIterator set) return set.getValue();
+		if (entry instanceof IntegerIntervalLeekValue.IntervalIterator interval) return interval.getValue();
+		if (entry instanceof RealIntervalLeekValue.IntervalIterator interval) return interval.getValue();
+		return ((Entry<Object, Object>) entry).getValue();
+	}
+
+	/** La valeur suivante, quand seule la valeur est lue. */
+	@SuppressWarnings("unchecked")
+	public static Object foreachValue(Object iterator, int index) {
+		if (iterator instanceof ArrayLeekValue array) return array.get(index);
+		if (iterator instanceof SetLeekValue.SetIterator set) return set.next().getValue();
+		if (iterator instanceof IntegerIntervalLeekValue.IntervalIterator interval) return interval.next().getValue();
+		if (iterator instanceof RealIntervalLeekValue.IntervalIterator interval) return interval.next().getValue();
+		return ((Iterator<Entry<Object, Object>>) iterator).next().getValue();
 	}
 
 	/**
