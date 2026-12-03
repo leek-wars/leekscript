@@ -228,6 +228,14 @@ public abstract class AI {
 			return getFieldsCached(this.getClass()).length;
 		}
 
+		/** `"x" in objet` : vrai si l'objet a un champ public x, lisible de l'extérieur sans erreur. */
+		public boolean operatorIn(Object value) throws LeekRunException {
+			ops(1);
+			if (!(value instanceof String name)) return false;
+			var field = findCachedField(this.getClass(), name);
+			return field != null && field.isPublic();
+		}
+
 		public String string(AI ai, Set<Object> visited) throws LeekRunException {
 			return getStringBase(visited, false);
 		}
@@ -4002,6 +4010,10 @@ public abstract class AI {
 
 	/** Un champ public et ses annotations d'accès, lues une fois : isAnnotationPresent coûte à chaque appel. */
 	private record CachedField(java.lang.reflect.Field field, boolean isPrivate, boolean isProtected, boolean isFinal) {
+		boolean isPublic() {
+			return !isPrivate && !isProtected;
+		}
+
 		CachedField(java.lang.reflect.Field field) {
 			this(field, field.isAnnotationPresent(Private.class), field.isAnnotationPresent(Protected.class), field.isAnnotationPresent(Final.class));
 			// Sans le drapeau, Field.get et Field.set refont un contrôle d'accès à chaque appel (2 à 3 fois le coût
@@ -4417,12 +4429,8 @@ public abstract class AI {
 			return ((SetLeekValue) container).operatorIn(value);
 		} else if (container instanceof ObjectLeekValue object) {
 			return object.operatorIn(value);
-		} else if (container instanceof NativeObjectLeekValue) {
-			// Comme ObjectLeekValue.operatorIn : un champ public, lisible de l'extérieur sans erreur
-			ops(1);
-			if (!(value instanceof String name)) return false;
-			var field = findCachedField(container.getClass(), name);
-			return field != null && !field.isPrivate() && !field.isProtected();
+		} else if (container instanceof NativeObjectLeekValue object) {
+			return object.operatorIn(value);
 		}
 
 		ops(1);
