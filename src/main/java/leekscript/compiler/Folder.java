@@ -56,36 +56,49 @@ public class Folder {
 
 	public AIFile resolve(String path) throws FileNotFoundException {
 
-		// System.out.println("Resolve " + path);
-
-		// Chemin qui commence par / : on repart de la racine
-		if (path.startsWith("/")) {
-			return root.resolve(path.substring(1));
-		}
-
-		// Chemin qui commence par ./ : ignoré
-		if (path.startsWith("./")) {
-			return resolve(path.substring(2));
-		}
-
-		// Chemin qui commence par ../ : on cherche dans le parent
-		if (path.startsWith("../")) {
-			return this.parent.resolve(path.substring(3));
-		}
-
-		// Découpage des sous-dossiers
-		// Certaines anciennes IA ont des / dans le nom, ils ont été remplacés par \/
-		// On ne fait donc pas un split classique, les \/ sont ignorés
-		for (int i = 1; i < path.length(); ++i) {
-			if (path.charAt(i) == '/' && path.charAt(i - 1) != '\\') {
-
-				var subFolder = getFolder(path.substring(0, i));
-				if (subFolder == null) {
-					throw new FileNotFoundException();
-				}
-				return subFolder.resolve(path.substring(i + 1));
+		// Parcours itératif sur un index : un préfixe par pas, sans recopier la fin du chemin
+		Folder folder = this;
+		int start = 0;
+		while (true) {
+			// Chemin qui commence par / : on repart de la racine
+			if (path.startsWith("/", start)) {
+				folder = folder.root;
+				start += 1;
+				continue;
 			}
+			// Chemin qui commence par ./ : ignoré
+			if (path.startsWith("./", start)) {
+				start += 2;
+				continue;
+			}
+			// Chemin qui commence par ../ : on cherche dans le parent
+			if (path.startsWith("../", start)) {
+				folder = folder.parent;
+				start += 3;
+				continue;
+			}
+			// Découpage des sous-dossiers
+			// Certaines anciennes IA ont des / dans le nom, ils ont été remplacés par \/
+			// On ne fait donc pas un split classique, les \/ sont ignorés
+			int slash = -1;
+			for (int i = start + 1; i < path.length(); ++i) {
+				if (path.charAt(i) == '/' && path.charAt(i - 1) != '\\') {
+					slash = i;
+					break;
+				}
+			}
+			if (slash == -1) break;
+			var subFolder = folder.getFolder(path.substring(start, slash));
+			if (subFolder == null) {
+				throw new FileNotFoundException();
+			}
+			folder = subFolder;
+			start = slash + 1;
 		}
+		return folder.resolveFile(path.substring(start));
+	}
+
+	private AIFile resolveFile(String path) throws FileNotFoundException {
 
 		String name = path.replace("\\/", "/"); // On convertit les \/ en / à nouveau
 
