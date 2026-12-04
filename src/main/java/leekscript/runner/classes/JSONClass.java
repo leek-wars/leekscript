@@ -13,12 +13,12 @@ public class JSONClass {
 
 		try {
 
-			// toJSON facture chaque nœud au fil de la construction ; le texte coûte 10 par
-			// caractère, au moins autant puisque chaque nœud en écrit un : on complète.
-			long before = ai.getOperations();
+			// toJSON facture chaque nœud au fil de la construction, au prix d'un caractère ;
+			// chaque nœud en écrit au moins un : on complète jusqu'au prix du texte.
+			long nodesBefore = ai.getJsonNodes();
 			String json = Json.toJson(ai.toJSON(value), AI.MAX_STRING_LENGTH);
 			if (json == null) return encodeFailed(ai, "Cannot encode object: JSON longer than " + AI.MAX_STRING_LENGTH + " characters");
-			ai.ops(Math.max(0, (long) json.length() * 10 - (ai.getOperations() - before)));
+			ai.ops(Math.max(0, (json.length() - (ai.getJsonNodes() - nodesBefore)) * AI.JSON_NODE_OPERATIONS));
 			return json;
 
 		} catch (Exception e) {

@@ -487,6 +487,10 @@ public abstract class AIModule {
 		return ai.getInstructions();
 	}
 
+	public final long getJsonNodes() {
+		return ai.getJsonNodes();
+	}
+
 	protected final leekscript.compiler.LineMapping getLineMapping(int a0) {
 		return ai.getLineMapping(a0);
 	}

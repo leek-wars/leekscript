@@ -2239,6 +2239,13 @@ public abstract class AI {
 		throw new RuntimeException("Valeur invalide : " + value + " class=" + value.getClass());
 	}
 
+	/** Nœuds JSON construits depuis le début de l'IA (cf toJSON), compteur qui ne fait que croître. */
+	private long jsonNodes = 0;
+
+	public long getJsonNodes() {
+		return jsonNodes;
+	}
+
 	public Object toJSON(Object v) throws LeekRunException {
 		return toJSON(v, new HashSet<>());
 	}
@@ -2246,6 +2253,7 @@ public abstract class AI {
 	public Object toJSON(Object v, HashSet<Object> visited) throws LeekRunException {
 		// Facturé par nœud pendant la construction : une référence partagée se ré-encode à
 		// chaque occurrence, l'arbre peut être bien plus gros que la valeur en RAM.
+		jsonNodes++;
 		ops(JSON_NODE_OPERATIONS);
 		if (v instanceof ArrayLeekValue) {
 			return ((ArrayLeekValue) v).toJSON(this, visited);

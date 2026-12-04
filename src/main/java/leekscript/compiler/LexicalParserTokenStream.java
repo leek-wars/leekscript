@@ -170,7 +170,7 @@ public class LexicalParserTokenStream {
 	 * fin du fichier à chaque `var x = …` sans flèche, quadratique sur un gros fichier.
 	 */
 	public boolean isArrowFunctionAhead() {
-		return cursor < tokens.size() && arrowAhead.get(cursor);
+		return arrowAhead.get(cursor);
 	}
 
 	@Override
