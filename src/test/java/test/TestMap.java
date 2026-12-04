@@ -496,6 +496,9 @@ public class TestMap extends TestCommon {
 		code_v4("var a = ['cle1':'a','cle2':'b','cle3':'c','cle4':'d']; return mapSearch(a,'454')").equals("null");
 		code_v4("var a = [1: null, 2: 5, 3: 12] return mapSearch(a, 12)").equals("3");
 		code_v4("var a = [1: [1], 2: [2], 3: [3]] return mapSearch(a, [2])").equals("2");
+		// Facturée à la position de la valeur trouvée
+		code_v4("var m = [:] for (var i = 0; i < 1000; i++) m[i] = i for (var k = 0; k < 1000; k++) mapSearch(m, 999)").max_ops(1_000_000).error(Error.TOO_MUCH_OPERATIONS);
+		code_v4("var m = [:] for (var i = 0; i < 1000; i++) m[i] = i for (var k = 0; k < 1000; k++) mapSearch(m, 0) return 1").max_ops(1_000_000).equals("1");
 	}
 
 	@Test

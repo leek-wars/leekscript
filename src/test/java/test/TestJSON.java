@@ -150,6 +150,15 @@ public class TestJSON extends TestCommon {
 	}
 
 	@Test
+	public void testSharedReferencesBilledWhileBuilding() throws Exception {
+		section("jsonEncode() : une référence partagée se facture à chaque occurrence");
+		code_v4("var a = [1] for (var i = 0; i < 3; i++) a = [a, a] return jsonEncode(a)").equals("\"[[[[1],[1]],[[1],[1]]],[[[1],[1]],[[1],[1]]]]\"");
+		code_v4("var a = [1] for (var i = 0; i < 40; i++) a = [a, a] return jsonEncode(a)").max_ops(10_000_000).equals("\"\"");
+		section("jsonDecode() : un texte refusé se facture à sa longueur");
+		code_v4("var s = 'x' for (var i = 0; i < 17; i++) s += s for (var k = 0; k < 20; k++) jsonDecode(s) return 1").max_ops(10_000_000).error(Error.TOO_MUCH_OPERATIONS);
+	}
+
+	@Test
 	public void testDeepNestingReturnsNull() throws Exception {
 		// Deeply-nested JSON used to throw StackOverflowError, killing the worker
 		// thread. The mapper now caps nesting at 64 and jsonDecode catches Throwable,

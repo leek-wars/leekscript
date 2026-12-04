@@ -429,6 +429,16 @@ public class TestInterval extends TestCommon {
 	}
 
 	@Test
+	public void testInterval_stepOverflow() throws Exception {
+		section("Interval : pas entier au bord des entiers");
+		code_v4_("return intervalToSet([0..9223372036854775806], 4611686018427387904)").equals("<0, 4611686018427387904>");
+		code_v4_("return intervalToArray([0..9223372036854775806], 4611686018427387904)").equals("[0, 4611686018427387904]");
+		code_v4_("return intervalToArray([-9223372036854775807..9223372036854775806], -4611686018427387904)").equals("[9223372036854775806, 4611686018427387902, -2, -4611686018427387906]");
+		code_v4_("return intervalToSet([1..10], 3)").equals("<1, 4, 7, 10>");
+		code_v4_("return intervalToSet([1..10], -3)").equals("<10, 7, 4, 1>");
+	}
+
+	@Test
 	public void testInterval_intervalToSet_2() throws Exception {
 		section("Interval.intervalToSet(<step>)");
 		code_v4_("return intervalToSet([1.0 ..2.0], 0.8);").equals("<1.0, 1.8>");

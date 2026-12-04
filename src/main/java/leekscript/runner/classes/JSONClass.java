@@ -4,6 +4,7 @@ import leekscript.util.Json;
 
 import leekscript.AILog;
 import leekscript.runner.AI;
+import leekscript.runner.LeekRunException;
 import leekscript.runner.LeekValueManager;
 
 public class JSONClass {
@@ -12,9 +13,12 @@ public class JSONClass {
 
 		try {
 
+			// toJSON facture chaque nœud au fil de la construction ; le texte coûte 10 par
+			// caractère, au moins autant puisque chaque nœud en écrit un : on complète.
+			long before = ai.getOperations();
 			String json = Json.toJson(ai.toJSON(value), AI.MAX_STRING_LENGTH);
 			if (json == null) return encodeFailed(ai, "Cannot encode object: JSON longer than " + AI.MAX_STRING_LENGTH + " characters");
-			ai.ops((long) json.length() * 10);
+			ai.ops(Math.max(0, (long) json.length() * 10 - (ai.getOperations() - before)));
 			return json;
 
 		} catch (Exception e) {
@@ -34,13 +38,14 @@ public class JSONClass {
 		return "";
 	}
 
-	public static Object jsonDecode(AI ai, String json) {
+	public static Object jsonDecode(AI ai, String json) throws LeekRunException {
+
+		// Facturé avant l'analyse : un texte refusé (syntaxe, RAM) coûte le travail fait
+		ai.ops((long) json.length() * 10);
 
 		try {
 
-			var obj = LeekValueManager.parseJSON(Json.parse(json), ai);
-			ai.ops((long) json.length() * 10);
-			return obj;
+			return LeekValueManager.parseJSON(Json.parse(json), ai);
 
 		} catch (Throwable e) {
 			// Catch Throwable (not just Exception) so StackOverflowError or OOM from a

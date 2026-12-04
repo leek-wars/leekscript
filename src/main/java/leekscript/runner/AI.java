@@ -98,6 +98,8 @@ public abstract class AI {
 	public final static int MAX_RAM = 12_500_000; // in 64 bits "quads" = 100 Mo
 	// Borne des chaînes fabriquées par join, string, jsonEncode, facturés au nombre d'éléments et non à la longueur
 	public final static int MAX_STRING_LENGTH = 1 << 25;
+	/** Coût d'un nœud de l'arbre JSON : celui d'un caractère du texte, qui en compte au moins un par nœud. */
+	public final static int JSON_NODE_OPERATIONS = 10;
 	public long maxRAM = MAX_RAM;
 	/** Taille d'une case de RAM, en octets : une valeur de 64 bits. */
 	public static final long BYTES_PER_RAM_UNIT = 8;
@@ -2242,6 +2244,9 @@ public abstract class AI {
 	}
 
 	public Object toJSON(Object v, HashSet<Object> visited) throws LeekRunException {
+		// Facturé par nœud pendant la construction : une référence partagée se ré-encode à
+		// chaque occurrence, l'arbre peut être bien plus gros que la valeur en RAM.
+		ops(JSON_NODE_OPERATIONS);
 		if (v instanceof ArrayLeekValue) {
 			return ((ArrayLeekValue) v).toJSON(this, visited);
 		}

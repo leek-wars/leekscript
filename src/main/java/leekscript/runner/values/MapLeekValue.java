@@ -423,6 +423,7 @@ public class MapLeekValue extends LinkedHashMap<Object, Object> implements Itera
 				ai.ops(2 * i);
 				return entry.getKey();
 			}
+			i++;
 		}
 		ai.ops(2 * size());
 		return null;

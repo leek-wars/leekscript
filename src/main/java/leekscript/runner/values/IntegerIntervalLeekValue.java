@@ -264,6 +264,15 @@ public class IntegerIntervalLeekValue extends IntervalLeekValue {
 		return new RealIntervalLeekValue(ai, unionMinClosed, Math.min(getRealFrom(), interval.getFrom()), unionMaxClosed, Math.max(getRealTo(), interval.getTo()));
 	}
 
+	/**
+	 * Vrai si `from + step` dépasse `to` (`from <= to`, `step > 0`) : la boucle s'arrête avant
+	 * que l'indice ne déborde et ne revienne sur des valeurs déjà vues. L'écart `to - from` et
+	 * `step` (même `-Long.MIN_VALUE`) se lisent sans perte en non signé.
+	 */
+	private static boolean isLastStep(long from, long to, long step) {
+		return Long.compareUnsigned(to - from, step) < 0;
+	}
+
 	public ArrayLeekValue intervalToArray(AI ai) throws LeekRunException {
 		return intervalToArray(ai, 1);
 	}
@@ -283,12 +292,14 @@ public class IntegerIntervalLeekValue extends IntervalLeekValue {
 			var end = maxClosed ? to : to - 1;
 			for (var i = start; i <= end; i += step) {
 				array.push(ai, i);
+				if (isLastStep(i, end, step)) break;
 			}
 		} else {
 			var start = maxClosed ? to : to - 1;
 			var end = minClosed ? from : from + 1;
 			for (var i = start; i >= end; i += step) {
 				array.push(ai, i);
+				if (isLastStep(end, i, -step)) break;
 			}
 		}
 
@@ -316,12 +327,14 @@ public class IntegerIntervalLeekValue extends IntervalLeekValue {
 			var end = maxClosed ? to : to - 1;
 			for (var i = start; i <= end; i += step) {
 				array.push(ai, i);
+				if (isLastStep(i, end, step)) break;
 			}
 		} else {
 			var start = maxClosed ? to : to - 1;
 			var end = minClosed ? from : from + 1;
 			for (var i = start; i >= end; i += step) {
 				array.push(ai, i);
+				if (isLastStep(end, i, -step)) break;
 			}
 		}
 
@@ -403,12 +416,14 @@ public class IntegerIntervalLeekValue extends IntervalLeekValue {
 			var end = maxClosed ? to : to - 1;
 			for (var i = start; i <= end; i += step) {
 				set.setPut(ai, i);
+				if (isLastStep(i, end, step)) break;
 			}
 		} else {
 			var start = maxClosed ? to : to - 1;
 			var end = minClosed ? from : from + 1;
 			for (var i = start; i >= end; i += step) {
 				set.setPut(ai, i);
+				if (isLastStep(end, i, -step)) break;
 			}
 		}
 
