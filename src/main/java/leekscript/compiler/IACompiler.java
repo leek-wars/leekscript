@@ -367,8 +367,11 @@ public class IACompiler {
 			ai.getErrors().add(new AnalyzeError(e.getLocation(), AnalyzeErrorLevel.ERROR, e.getError()));
 			addError(e.getLocation(), e.getError(), e.getParameters());
 			result.success = false;
+		} finally {
+			// Coupée (y compris par une exception inattendue), l'analyse a pu réécrire une partie des
+			// expressions : ces jetons ne passent plus pour analysés, le prochain survol la refera
+			if (main != null) main.setReadTokensAnalyzed(analyzed);
 		}
-		if (analyzed && main != null) main.setReadTokensAnalyzed(true);
 		result.informations = informations;
 		return result;
 	}
@@ -466,8 +469,13 @@ public class IACompiler {
 			WordCompiler compiler = new WordCompiler(ai, ai.getVersion(), ai.getOptions());
 			MainLeekBlock main = new MainLeekBlock(this, compiler, ai);
 			main.setWordCompiler(compiler);
-			compiler.readCode();
-			return main.getCode();
+			try {
+				compiler.readCode();
+				return main.getCode();
+			} finally {
+				// Le parse seul pose ses expressions sur les jetons, sans analyse
+				main.setReadTokensAnalyzed(false);
+			}
 		}
 	}
 

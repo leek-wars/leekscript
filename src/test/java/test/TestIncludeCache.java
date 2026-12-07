@@ -1225,6 +1225,27 @@ public class TestIncludeCache {
 	}
 
 	@Test
+	public void anIncludeCutShort_unmarksTheWholeProgram() throws Exception {
+		// L'erreur d'un include coupé est rattrapée et le programme continue : ni l'include ni ses
+		// voisins, réécrits en partie, ne passent pour analysés, même s'ils l'étaient avant.
+		String lib = "Lib_" + uniqueId;
+		write(lib + ".leek", "function f() { return 1; }\n");
+		String main = writeMain("include(\"" + lib + "\");\nreturn f();\n");
+		var file = fs.getRoot(0).resolve(main);
+		new IACompiler().analyze(file);
+		assertTrue(file.hasBeenAnalyzed());
+
+		write(lib + ".leek", "inconnue\n".repeat(10_010));
+		bumpMtime(lib + ".leek", 1000);
+		new IACompiler().analyze(file);
+		assertTrue(file.hasBeenParsed());
+		assertFalse(file.hasBeenAnalyzed());
+		var libFile = fs.getRoot(0).resolve(lib);
+		assertTrue(libFile.hasBeenParsed());
+		assertFalse(libFile.hasBeenAnalyzed());
+	}
+
+	@Test
 	public void nonLeekScriptFile_isNeverTheRootOfAnAnalysis() throws Exception {
 		// Une doc Markdown cite `include("Lib")` dans un exemple : elle n'est jamais compilée
 		// seule, analyser Lib ne doit donc pas compiler toute la doc comme du LeekScript.

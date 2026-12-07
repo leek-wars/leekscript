@@ -79,14 +79,9 @@ public class JavaCompiler {
 	 * l'éditeur le fait) : qu'une autre lecture du fichier, sous le verrou ou non (graphe des
 	 * includes), le voie à ce moment ne change rien.
 	 */
-	private static void releaseProgram(AIFile file, IACompiler compiler) {
-		var files = new ArrayList<AIFile>(List.of(file));
+	private static void releaseProgram(IACompiler compiler) {
 		var main = compiler.getMainBlock();
-		if (main != null) files.addAll(main.getIncludedAIs());
-		for (var f : files) {
-			var tokens = f.getTokenStream();
-			if (tokens != null) tokens.clearAnalysis();
-		}
+		if (main != null) main.clearReadTokensAnalysis();
 	}
 
 	/** Fichier du cache disque de la classe de `file`. */
@@ -518,7 +513,7 @@ public class JavaCompiler {
 					analyze_time += System.nanoTime() - t;
 				}
 			} finally {
-				if (releaseAnalysis) releaseProgram(file, lsCompiler);
+				if (releaseAnalysis) releaseProgram(lsCompiler);
 			}
 		}
 		boolean javaWritten = javaCode != null;

@@ -298,22 +298,32 @@ public class MainLeekBlock extends AbstractLeekBlock {
 	private record ImportName(Module importer, Token name) {}
 	private final List<ImportName> mImportNames = new ArrayList<>();
 
-	// Les jetons lus pour chaque fichier du programme ; null si deux passes en ont lu deux différents
-	// (fichier modifié entre-temps) : l'analyse n'est alors celle d'aucun des deux.
-	private final Map<AIFile, LexicalParserTokenStream> mReadTokens = new IdentityHashMap<>();
+	// Les jetons lus pour chaque fichier du programme. Plusieurs flux pour un fichier : il a changé
+	// entre deux passes, l'analyse n'est celle d'aucun d'eux.
+	private final Map<AIFile, List<LexicalParserTokenStream>> mReadTokens = new IdentityHashMap<>();
+	// Un fichier inclus ou importé coupé en route (temps écoulé, trop d'erreurs) : son erreur est
+	// rattrapée pour que le programme continue, mais ses jetons ne sont pas analysés jusqu'au bout.
+	private boolean mInterrupted = false;
 
 	public void recordTokens(AIFile file, LexicalParserTokenStream tokens) {
-		if (mReadTokens.containsKey(file) && mReadTokens.get(file) != tokens) {
-			mReadTokens.put(file, null);
-		} else {
-			mReadTokens.put(file, tokens);
+		var read = mReadTokens.computeIfAbsent(file, f -> new ArrayList<>(1));
+		if (!read.contains(tokens)) read.add(tokens);
+	}
+
+	/**
+	 * Pose l'état « analysé » des jetons que le programme a lus (cf LexicalParserTokenStream.isAnalyzed).
+	 * Vrai : seulement pour un fichier lu d'un seul flux, sur une analyse que rien n'a coupée.
+	 */
+	public void setReadTokensAnalyzed(boolean analyzed) {
+		for (var read : mReadTokens.values()) {
+			for (var tokens : read) tokens.setAnalyzed(analyzed && read.size() == 1 && !mInterrupted);
 		}
 	}
 
-	/** Pose l'état « analysé » des jetons que le programme a lus (cf LexicalParserTokenStream.isAnalyzed). */
-	public void setReadTokensAnalyzed(boolean analyzed) {
-		for (var tokens : mReadTokens.values()) {
-			if (tokens != null) tokens.setAnalyzed(analyzed);
+	/** Délie de l'AST de ce programme les jetons qu'il a lus (cf LexicalParserTokenStream.clearAnalysis). */
+	public void clearReadTokensAnalysis() {
+		for (var read : mReadTokens.values()) {
+			for (var tokens : read) tokens.clearAnalysis();
 		}
 	}
 
@@ -591,7 +601,8 @@ public class MainLeekBlock extends AbstractLeekBlock {
 	// la matérialise sur l'AIFile : sinon l'erreur est invisible côté utilisateur
 	// (ex: doublon de fonction → on ne voyait que l'UNKNOWN_FUNCTION trompeur en
 	// aval, jamais le FUNCTION_NAME_UNAVAILABLE qui pointe la vraie cause).
-	private static void recordIncludeError(AIFile ai, LeekCompilerException e) {
+	private void recordIncludeError(AIFile ai, LeekCompilerException e) {
+		if (e.getError() == Error.AI_TIMEOUT || e.getError() == Error.TOO_MUCH_ERRORS) mInterrupted = true;
 		ai.getErrors().add(new AnalyzeError(e.getLocation(), AnalyzeErrorLevel.ERROR,
 				e.getError(), e.getParameters()));
 	}
