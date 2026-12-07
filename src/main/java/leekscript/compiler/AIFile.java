@@ -236,13 +236,23 @@ public class AIFile {
 	}
 
 	/**
-	 * Les jetons actuels du fichier portent les expressions d'une analyse de l'éditeur, que lisent
-	 * le survol et les références (cf LexicalParserTokenStream.isAnalyzed). L'état suit les jetons :
-	 * des jetons remplacés ou retirés ne sont plus analysés.
+	 * Les jetons actuels du fichier portent les expressions d'une analyse de l'éditeur allée au bout,
+	 * que lisent le survol et les références (cf LexicalParserTokenStream.Analysis). L'état suit les
+	 * jetons : des jetons remplacés ou retirés ne sont plus analysés.
 	 */
 	public boolean hasBeenAnalyzed() {
 		var current = tokens.get();
-		return current != null && current.isAnalyzed();
+		return current != null && current.getAnalysis() == LexicalParserTokenStream.Analysis.ANALYZED;
+	}
+
+	/**
+	 * Le survol ou les références doivent d'abord analyser le fichier : pas de jetons, ou des jetons
+	 * qu'aucune analyse de l'éditeur n'a encore tentés. Une analyse coupée sur ces jetons n'est pas
+	 * refaite : le survol rend ce qu'il peut, jusqu'aux prochains jetons.
+	 */
+	public boolean needsAnalysis() {
+		var current = tokens.get();
+		return current == null || current.getAnalysis() == LexicalParserTokenStream.Analysis.NONE;
 	}
 
 	public Hover hover(int line, int column) {

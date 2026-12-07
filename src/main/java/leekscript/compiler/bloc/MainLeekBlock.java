@@ -307,23 +307,26 @@ public class MainLeekBlock extends AbstractLeekBlock {
 
 	/**
 	 * Le programme lit `tokens` : il va y poser ses propres expressions, ce ne sont plus celles d'une
-	 * analyse de l'éditeur (cf LexicalParserTokenStream.isAnalyzed) tant que finishAnalysis ne les marque pas.
+	 * analyse de l'éditeur allée au bout (cf LexicalParserTokenStream.Analysis) tant que finishAnalysis
+	 * ne les marque pas. Une analyse coupée le reste : ces jetons-là la couperaient encore.
 	 */
 	public void recordTokens(AIFile file, LexicalParserTokenStream tokens) {
-		tokens.setAnalyzed(false);
+		tokens.unsetAnalyzed();
 		var read = mReadTokens.computeIfAbsent(file, f -> new ArrayList<>(1));
 		if (!read.contains(tokens)) read.add(tokens);
 	}
 
 	/**
-	 * Fin d'une analyse de l'éditeur : `completed`, elle est allée au bout, et les jetons d'un fichier
-	 * lu d'un seul flux sont marqués analysés, sauf si un fichier du programme a été coupé. Les flux
-	 * lus ne sont plus retenus ensuite.
+	 * Fin d'une analyse de l'éditeur. Coupée (`cut`, ou un fichier du programme coupé en route) : tous
+	 * les jetons lus sont marqués CUT. Allée au bout (`completed`) : ANALYZED pour les fichiers lus d'un
+	 * seul flux. Sinon (exception inattendue) : rien. Les flux lus ne sont plus retenus ensuite.
 	 */
-	public void finishAnalysis(boolean completed) {
-		if (completed && !mInterrupted) {
-			for (var read : mReadTokens.values()) {
-				if (read.size() == 1) read.get(0).setAnalyzed(true);
+	public void finishAnalysis(boolean completed, boolean cut) {
+		for (var read : mReadTokens.values()) {
+			if (cut || mInterrupted) {
+				for (var tokens : read) tokens.setAnalysis(LexicalParserTokenStream.Analysis.CUT);
+			} else if (completed && read.size() == 1) {
+				read.get(0).setAnalysis(LexicalParserTokenStream.Analysis.ANALYZED);
 			}
 		}
 		mReadTokens.clear();

@@ -309,7 +309,7 @@ public class IACompiler {
 		AnalyzeResult result = new AnalyzeResult();
 		this.analyzeStart = System.currentTimeMillis(); // For timeout
 		MainLeekBlock main = null;
-		boolean analyzed = false;
+		boolean analyzed = false, cut = false;
 		try {
 			ai.clearErrors();
 			// Reset version/strict avant PragmaParser pour éviter qu'un pragma précédent
@@ -357,7 +357,8 @@ public class IACompiler {
 		} catch (LeekCompilerException e) {
 			// Erreur ordinaire : l'analyse est allée aussi loin qu'elle irait sur ces jetons. Coupée
 			// (temps écoulé, trop d'erreurs), elle se retentera.
-			analyzed = !e.isInterruption();
+			cut = e.isInterruption();
+			analyzed = !cut;
 			if (e.getError() == Error.TOO_MUCH_ERRORS) {
 				result.tooMuchErrors = e;
 			}
@@ -368,8 +369,8 @@ public class IACompiler {
 			addError(e.getLocation(), e.getError(), e.getParameters());
 			result.success = false;
 		} finally {
-			// Coupée, y compris par une exception inattendue : ses jetons lus restent non analysés
-			if (main != null) main.finishAnalysis(analyzed);
+			// Quelle qu'en soit l'issue, exception inattendue comprise (cf finishAnalysis)
+			if (main != null) main.finishAnalysis(analyzed, cut);
 		}
 		result.informations = informations;
 		return result;

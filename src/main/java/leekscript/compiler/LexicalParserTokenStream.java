@@ -4,7 +4,7 @@ import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.Collections;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 public class LexicalParserTokenStream {
 	private ArrayList<Token> tokens;
@@ -16,20 +16,33 @@ public class LexicalParserTokenStream {
 	private final int[] matchingBracket;
 	// Bit i : cf isArrowFunctionAhead, avec le curseur en i. Pré-calculé avec les jetons.
 	private final BitSet arrowAhead;
-	// Les expressions des jetons viennent d'une analyse de l'éditeur (cf isAnalyzed). Partagé avec
-	// les curseurs (reader) : ce sont les mêmes jetons.
-	private final AtomicBoolean analyzed;
+	// Ce qu'une analyse de l'éditeur a fait de ces jetons (cf Analysis). Partagé avec les curseurs
+	// (reader) : ce sont les mêmes jetons.
+	private final AtomicReference<Analysis> analysis;
 
-	public LexicalParserTokenStream(ArrayList<Token> tokens, Token EOFToken, int[] matchingBracket) {
-		this(tokens, EOFToken, matchingBracket, computeArrowAhead(tokens, matchingBracket), new AtomicBoolean());
+	/** Ce qu'une analyse de l'éditeur (IACompiler.analyze) a fait de ces jetons. */
+	public enum Analysis {
+		/** Rien : jetons seulement lexés (graphe des includes, en-tête), ou relus depuis par une compilation de combat */
+		NONE,
+		/** Allée au bout : les expressions des jetons sont les siennes, que lisent le survol et les références */
+		ANALYZED,
+		/**
+		 * Coupée en route (temps écoulé, trop d'erreurs) : la refaire sur les mêmes jetons coûterait
+		 * autant pour le même résultat. Elle repart avec de nouveaux jetons (code modifié, nouveau lexage).
+		 */
+		CUT,
 	}
 
-	private LexicalParserTokenStream(ArrayList<Token> tokens, Token EOFToken, int[] matchingBracket, BitSet arrowAhead, AtomicBoolean analyzed) {
+	public LexicalParserTokenStream(ArrayList<Token> tokens, Token EOFToken, int[] matchingBracket) {
+		this(tokens, EOFToken, matchingBracket, computeArrowAhead(tokens, matchingBracket), new AtomicReference<>(Analysis.NONE));
+	}
+
+	private LexicalParserTokenStream(ArrayList<Token> tokens, Token EOFToken, int[] matchingBracket, BitSet arrowAhead, AtomicReference<Analysis> analysis) {
 		this.tokens = tokens;
 		this.EOFToken = EOFToken;
 		this.matchingBracket = matchingBracket;
 		this.arrowAhead = arrowAhead;
-		this.analyzed = analyzed;
+		this.analysis = analysis;
 	}
 
 	/**
@@ -70,7 +83,7 @@ public class LexicalParserTokenStream {
 
 	/** Les mêmes jetons, avec un curseur à soi : le flux d'un fichier sert à toutes les compilations qui le lisent. */
 	public LexicalParserTokenStream reader() {
-		return new LexicalParserTokenStream(tokens, EOFToken, matchingBracket, arrowAhead, analyzed);
+		return new LexicalParserTokenStream(tokens, EOFToken, matchingBracket, arrowAhead, analysis);
 	}
 
 	public int getCursor() {
@@ -134,22 +147,22 @@ public class LexicalParserTokenStream {
 
 	/** Délie les jetons de l'AST de la dernière analyse, qu'ils retiennent sinon tout entier. */
 	public void clearAnalysis() {
-		analyzed.set(false);
+		analysis.set(Analysis.NONE);
 		for (var token : tokens) token.clearAnalysis();
 		EOFToken.clearAnalysis();
 	}
 
-	/**
-	 * Les expressions des jetons sont celles d'une analyse de l'éditeur allée au bout (IACompiler.analyze),
-	 * que lisent le survol et les références. Faux pour des jetons seulement lexés (graphe des
-	 * includes, lecture d'un en-tête) ou réanalysés depuis par une compilation de combat.
-	 */
-	public boolean isAnalyzed() {
-		return analyzed.get();
+	public Analysis getAnalysis() {
+		return analysis.get();
 	}
 
-	public void setAnalyzed(boolean analyzed) {
-		this.analyzed.set(analyzed);
+	public void setAnalysis(Analysis analysis) {
+		this.analysis.set(analysis);
+	}
+
+	/** Une lecture qui va réécrire les expressions : celles d'une analyse allée au bout ne le sont plus. */
+	public void unsetAnalyzed() {
+		analysis.compareAndSet(Analysis.ANALYZED, Analysis.NONE);
 	}
 
 	public List<Token> getTokens() {

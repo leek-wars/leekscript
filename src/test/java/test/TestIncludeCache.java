@@ -1151,6 +1151,7 @@ public class TestIncludeCache {
 		fs.getIncluders(libFile);
 		assertTrue(file.hasBeenParsed(), "le graphe a posé les jetons de Main");
 		assertFalse(file.hasBeenAnalyzed());
+		assertTrue(file.needsAnalysis());
 		assertNull(file.hover(2, 2).defined, "jetons seulement lexés : aucune définition");
 		assertTrue(file.references(2, 2, java.util.Set.of(file, libFile)).isEmpty(), "ni aucune référence");
 
@@ -1222,6 +1223,17 @@ public class TestIncludeCache {
 		assertNotNull(result.tooMuchErrors);
 		assertTrue(file.hasBeenParsed());
 		assertFalse(file.hasBeenAnalyzed());
+		// Mais tentée : le survol ne la refait pas sur ces jetons, qui la couperaient encore...
+		assertFalse(file.needsAnalysis());
+		// ...même après une compilation de combat qui les relit
+		new IACompiler().merge(file);
+		assertFalse(file.needsAnalysis());
+		// De nouveaux jetons la relancent
+		file.setCode("return 1;");
+		assertTrue(file.needsAnalysis());
+		new IACompiler().analyze(file);
+		assertTrue(file.hasBeenAnalyzed());
+		assertFalse(file.needsAnalysis());
 	}
 
 	@Test
@@ -1243,6 +1255,9 @@ public class TestIncludeCache {
 		var libFile = fs.getRoot(0).resolve(lib);
 		assertTrue(libFile.hasBeenParsed());
 		assertFalse(libFile.hasBeenAnalyzed());
+		// Tous deux tentés : ni l'un ni l'autre n'est réanalysé au survol
+		assertFalse(file.needsAnalysis());
+		assertFalse(libFile.needsAnalysis());
 	}
 
 	@Test
