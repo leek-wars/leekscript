@@ -11,6 +11,13 @@ public class TestArray extends TestCommon {
 
 
 		@Test
+	public void testLegacyArraySparseKeys() throws Exception {
+		section("Tableau v1-3 : clés entières espacées");
+		code_v1_3("var a = [] for (var i = 1; i <= 60000; i++) a[i * 65536] = i var s = 0 for (var k = 0; k < 60000; k++) s += a[60000 * 65536] return s").max_ops(50_000_000).equals("3600000000");
+		code_v1_3("var a = [] for (var i = 5; i >= 1; i--) a[i * 65536] = i return a").equals("[327680 : 5, 262144 : 4, 196608 : 3, 131072 : 2, 65536 : 1]");
+	}
+
+	@Test
 	public void addEqInPlaceEverywhereV5() throws Exception {
 		// #5655 : jusqu'à la v4, `x += y` n'étend un conteneur en place que sur une locale ;
 		// ailleurs, une copie. En v5, en place partout.

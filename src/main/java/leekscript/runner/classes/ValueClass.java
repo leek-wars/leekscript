@@ -22,11 +22,13 @@ public class ValueClass {
 		return ai.export(value);
 	}
 
-	public static Number number(AI ai, Object value) {
+	public static Number number(AI ai, Object value) throws LeekRunException {
 		if (value instanceof Number)
 			return (Number) value;
 		if (value instanceof String) {
 			var s = (String) value;
+			int n = s.length() / AI.STRING_CHARS_PER_OPERATION;
+			if (n > 0) ai.ops(n);
 			try {
 				if (s.contains(".")) {
 					if (NumberSyntax.isReal(s)) return Double.parseDouble(s);

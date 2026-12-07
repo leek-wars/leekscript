@@ -541,7 +541,7 @@ public class ObjectLeekValue implements LeekValue {
 			ai.checkStringLength(sb.length());
 		}
 		sb.append("}");
-		return sb.toString();
+		return ai.builtString(sb);
 	}
 
 	public boolean equals(AI ai, Object comp) throws LeekRunException {

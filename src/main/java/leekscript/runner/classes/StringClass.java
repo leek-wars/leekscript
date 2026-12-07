@@ -139,7 +139,9 @@ public class StringClass {
 		return string.endsWith(prefix);
 	}
 
-	public static String trim(AI ai, String string) {
+	public static String trim(AI ai, String string) throws LeekRunException {
+		int n = string.length() / AI.STRING_CHARS_PER_OPERATION;
+		if (n > 0) ai.ops(n);
 		return string.trim();
 	}
 }

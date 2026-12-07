@@ -100,6 +100,10 @@ public abstract class AI {
 	public final static int MAX_STRING_LENGTH = 1 << 25;
 	/** Coût d'un nœud de l'arbre JSON : celui d'un caractère du texte, qui en compte au moins un par nœud. */
 	public final static int JSON_NODE_OPERATIONS = 10;
+	/** Caractères comparés ou copiés par opération (égalité de chaînes, chaînes fabriquées) : rien sous ce seuil. */
+	public final static int STRING_CHARS_PER_OPERATION = 64;
+	/** Bits d'un big_integer comparés par opération : rien sous ce seuil. */
+	public final static int BIG_BITS_PER_OPERATION = 512;
 	public long maxRAM = MAX_RAM;
 	/** Taille d'une case de RAM, en octets : une valeur de 64 bits. */
 	public static final long BYTES_PER_RAM_UNIT = 8;
@@ -301,7 +305,7 @@ public abstract class AI {
 				AI.this.checkStringLength(sb.length());
 			}
 			sb.append("}");
-			return sb.toString();
+			return AI.this.builtString(sb);
 		}
 
 		public Object toJSON(AI ai, HashSet<Object> visited) throws LeekRunException {
@@ -683,6 +687,28 @@ public abstract class AI {
 		last.slot = slot;
 		ramUsages[ramUsagesCount] = null;
 		usage.slot = -1;
+	}
+
+	/** Égalité de chaînes facturée au contenu réellement comparé (même longueur, objets distincts). */
+	public final boolean stringEquals(String a, String b) throws LeekRunException {
+		if (a != b && a.length() == b.length()) {
+			int n = a.length() / STRING_CHARS_PER_OPERATION;
+			if (n > 0) ops(n);
+		}
+		return a.equals(b);
+	}
+
+	/** Comparaison de deux big_integer facturée à la taille du plus petit. */
+	public final void bigCompareOps(java.math.BigInteger a, java.math.BigInteger b) throws LeekRunException {
+		int n = Math.min(a.bitLength(), b.bitLength()) / BIG_BITS_PER_OPERATION;
+		if (n > 0) ops(n);
+	}
+
+	/** Chaîne fabriquée par un join, un string ou un export : facturée à sa longueur. */
+	public final String builtString(StringBuilder sb) throws LeekRunException {
+		int n = sb.length() / STRING_CHARS_PER_OPERATION;
+		if (n > 0) ops(n);
+		return sb.toString();
 	}
 
 	public final void checkStringLength(int length) throws LeekRunException {
@@ -1133,7 +1159,10 @@ public abstract class AI {
 		// (sinon doubleValue() perdrait les chiffres au-delà de 2^53). Face à un
 		// réel, on retombe sur la comparaison double (sémantique real).
 		if (x instanceof BigIntegerValue bx) {
-			if (y instanceof BigIntegerValue by) return bx.getValue().equals(by.getValue());
+			if (y instanceof BigIntegerValue by) {
+				bigCompareOps(bx.getValue(), by.getValue());
+				return bx.getValue().equals(by.getValue());
+			}
 			if (y instanceof Long ly) return bx.getValue().equals(java.math.BigInteger.valueOf(ly));
 			if (y instanceof Boolean by) return bx.getValue().equals(by ? java.math.BigInteger.ONE : java.math.BigInteger.ZERO);
 		} else if (y instanceof BigIntegerValue by) {
@@ -1254,7 +1283,7 @@ public abstract class AI {
 		if (y == null) return x == null;
 		// Fast paths : mêmes types primitifs (cas largement majoritaire en v4)
 		if (x instanceof Long lx && y instanceof Long ly) return (long) lx == (long) ly;
-		if (x instanceof String sx && y instanceof String sy) return sx.equals(sy);
+		if (x instanceof String sx && y instanceof String sy) return stringEquals(sx, sy);
 		if (x instanceof Boolean bx && y instanceof Boolean by) return (boolean) bx == (boolean) by;
 		if (x instanceof Double dx && y instanceof Double dy) return (double) dx == (double) dy;
 		if (x instanceof ObjectLeekValue && y instanceof ObjectLeekValue) {
@@ -1303,7 +1332,10 @@ public abstract class AI {
 
 	/** Compare deux entiers exacts via BigInteger (sans perte au-delà de 2^53). */
 	private int bigCompare(Object x, Object y) throws LeekRunException {
-		return bigOperand(x).compareTo(bigOperand(y));
+		var a = bigOperand(x);
+		var b = bigOperand(y);
+		bigCompareOps(a.getValue(), b.getValue());
+		return a.compareTo(b);
 	}
 
 	public boolean lessequals(Object x, Object y) throws LeekRunException {

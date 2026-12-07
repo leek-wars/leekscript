@@ -31,8 +31,7 @@ public class LegacyArrayLeekValue implements Iterable<Entry<Object, Object>>, Ge
 	private final static int BASE_RAM = 6;
 	public final static int ELEMENT_RAM = 12;
 
-	private final static int START_CAPACITY = 8;
-	private final static int MAX_CAPACITY = 32000;
+	private final static int START_CAPACITY = 8; // puissance de 2, comme toute capacité de la table
 
 	public final static int ASC = 0;
 	public final static int DESC = 1;
@@ -493,7 +492,7 @@ public class LegacyArrayLeekValue implements Iterable<Entry<Object, Object>>, Ge
 			sb.append(ai.string(val.getValue()));
 			ai.checkStringLength(sb.length());
 		}
-		return sb.toString();
+		return ai.builtString(sb);
 	}
 
 	public String export(AI ai, Set<Object> visited) throws LeekRunException {
@@ -606,21 +605,19 @@ public class LegacyArrayLeekValue implements Iterable<Entry<Object, Object>>, Ge
 	}
 
 	private void initTable(AI ai, int capacity) throws LeekRunException {
-		int realCapacity = Math.max(START_CAPACITY, capacity);
-		// System.out.println("ops initTable");
-		ai.opsNoCheck(realCapacity / 5);
-		this.capacity = realCapacity;
-		mTable = new Element[realCapacity];
+		int wanted = Math.max(START_CAPACITY, capacity);
+		ai.opsNoCheck(wanted / 5);
+		// Puissance de 2 : getIndex masque les bits de poids faible
+		this.capacity = Integer.highestOneBit(wanted - 1) << 1;
+		mTable = new Element[this.capacity];
 	}
 
 	private void growCapacity(AI ai) throws LeekRunException {
 
-		if (capacity == MAX_CAPACITY) return;
-
 		// On garde les Elements et leurs Boxes existants, on rebuild
 		// uniquement la hash table — la chaîne mHead/mEnd reste valide.
 		// Avant : set() recréait Element + Box par entrée (2 allocs × N).
-		this.capacity = Math.min(Math.max(START_CAPACITY, capacity * 2), MAX_CAPACITY);
+		this.capacity = Math.max(START_CAPACITY, capacity * 2);
 		mTable = new Element[this.capacity];
 		Element e = mHead;
 		while (e != null) {
@@ -1645,7 +1642,9 @@ public class LegacyArrayLeekValue implements Iterable<Entry<Object, Object>>, Ge
 	}
 
 	private int getIndex(int hash) {
-		return hash & (capacity - 1);
+		// Bits de poids fort mêlés aux bits de poids faible : des clés entières multiples d'une
+		// puissance de 2 ne tombent pas toutes dans le même seau
+		return (hash ^ (hash >>> 16)) & (capacity - 1);
 	}
 
 	public boolean some(AI ai, FunctionLeekValue function) throws LeekRunException {
@@ -1715,7 +1714,7 @@ public class LegacyArrayLeekValue implements Iterable<Entry<Object, Object>>, Ge
 			e = e.next;
 		}
 		sb.append("]");
-		return sb.toString();
+		return ai.builtString(sb);
 	}
 
 	public boolean isAssociative() {

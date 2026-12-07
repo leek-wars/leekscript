@@ -270,6 +270,18 @@ public class TestString extends TestCommon {
 	}
 
 	@Test
+	public void testString_contentCost() throws Exception {
+		section("Comparaison, trim et number facturés à la longueur");
+		var big = "var s = 'x' for (var i = 0; i < 20; i++) s += s var t = s + '' ";
+		code_v4(big + "var r = 0 for (var k = 0; k < 2000; k++) { if (s == t) r++ } return r").max_ops(10_000_000).error(Error.TOO_MUCH_OPERATIONS);
+		code_v4(big + "var r = 0 for (var k = 0; k < 2000; k++) { if (s === t) r++ } return r").max_ops(10_000_000).error(Error.TOO_MUCH_OPERATIONS);
+		code_v4(big + "for (var k = 0; k < 2000; k++) trim(s)").max_ops(10_000_000).error(Error.TOO_MUCH_OPERATIONS);
+		code_v4(big + "for (var k = 0; k < 2000; k++) number(s)").max_ops(10_000_000).error(Error.TOO_MUCH_OPERATIONS);
+		code_v4(big + "return s == t").equals("true");
+		code_v4("return 'abc' == 'abc'").ops(1);
+	}
+
+	@Test
 	public void testString_indexOf() throws Exception {
 		section("String.indexOf()");
 		code_v1_4("return indexOf('bonjour','o')").equals("1");

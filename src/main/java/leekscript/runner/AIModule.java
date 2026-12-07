@@ -131,6 +131,10 @@ public abstract class AIModule {
 		return ai.bigAnd(a0, a1);
 	}
 
+	public final void bigCompareOps(java.math.BigInteger a0, java.math.BigInteger a1) throws leekscript.runner.LeekRunException {
+		ai.bigCompareOps(a0, a1);
+	}
+
 	public final leekscript.runner.values.BigIntegerValue bigIntdiv(java.lang.Object a0, java.lang.Object a1) throws leekscript.runner.LeekRunException {
 		return ai.bigIntdiv(a0, a1);
 	}
@@ -181,6 +185,10 @@ public abstract class AIModule {
 
 	public final java.lang.Object bor_eq(java.lang.Object a0, java.lang.Object a1) throws leekscript.runner.LeekRunException {
 		return ai.bor_eq(a0, a1);
+	}
+
+	public final java.lang.String builtString(java.lang.StringBuilder a0) throws leekscript.runner.LeekRunException {
+		return ai.builtString(a0);
 	}
 
 	public final long bxor(java.lang.Object a0, java.lang.Object a1) throws leekscript.runner.LeekRunException {
@@ -1145,6 +1153,10 @@ public abstract class AIModule {
 
 	public final java.lang.String string(java.lang.Object a0, java.util.Set<java.lang.Object> a1) throws leekscript.runner.LeekRunException {
 		return ai.string(a0, a1);
+	}
+
+	public final boolean stringEquals(java.lang.String a0, java.lang.String a1) throws leekscript.runner.LeekRunException {
+		return ai.stringEquals(a0, a1);
 	}
 
 	public final java.lang.String stringSlice(java.lang.String a0, java.lang.Object a1, java.lang.Object a2, long a3) throws leekscript.runner.LeekRunException {

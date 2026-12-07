@@ -173,7 +173,7 @@ public class SetLeekValue extends LinkedHashSet<Object> implements LeekValue {
 			ai.checkStringLength(sb.length());
 		}
 
-		return sb.append(">").toString();
+		return ai.builtString(sb.append(">"));
 	}
 
 	public boolean setPut(AI ai, Object value) throws LeekRunException {

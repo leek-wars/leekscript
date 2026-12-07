@@ -423,7 +423,7 @@ public class ArrayLeekValue extends ArrayList<Object> implements GenericArrayLee
 			sb.append(ai.string(val));
 			ai.checkStringLength(sb.length());
 		}
-		return sb.toString();
+		return ai.builtString(sb);
 	}
 
 	public String string(AI ai, Set<Object> visited) throws LeekRunException {
@@ -1111,7 +1111,7 @@ public class ArrayLeekValue extends ArrayList<Object> implements GenericArrayLee
 			ai.checkStringLength(sb.length());
 		}
 		sb.append("]");
-		return sb.toString();
+		return ai.builtString(sb);
 	}
 
 	public boolean eq(ArrayLeekValue array) throws LeekRunException {

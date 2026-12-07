@@ -27,6 +27,13 @@ public class TestSet extends TestCommon {
 	 * Littéral set avec intervalle d'entiers `<a..b>` (#2335).
 	 */
 	@Test
+	public void testSetStringCost() throws Exception {
+		section("string(Set) facturé à la longueur");
+		code_v4("var st = <> for (var i = 0; i < 100000; i++) setPut(st, 'abcdefghij' + i) for (var k = 0; k < 2000; k++) string(st)").max_ops(20_000_000).error(Error.TOO_MUCH_OPERATIONS);
+		code_v4("var s = 'x' for (var i = 0; i < 20; i++) s += s var a = [s, s, s] for (var k = 0; k < 2000; k++) join(a, '')").max_ops(10_000_000).error(Error.TOO_MUCH_OPERATIONS);
+	}
+
+	@Test
 	public void testSet_range() throws Exception {
 		section("Set range literal");
 		code("return <1..5>").equals("<1, 2, 3, 4, 5>");

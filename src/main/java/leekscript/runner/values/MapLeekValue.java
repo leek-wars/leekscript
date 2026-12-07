@@ -585,7 +585,7 @@ public class MapLeekValue extends LinkedHashMap<Object, Object> implements Itera
 			ai.checkStringLength(sb.length());
 		}
 		sb.append("]");
-		return sb.toString();
+		return ai.builtString(sb);
 	}
 
 	@Override
