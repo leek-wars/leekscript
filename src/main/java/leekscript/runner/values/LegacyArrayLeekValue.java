@@ -32,6 +32,7 @@ public class LegacyArrayLeekValue implements Iterable<Entry<Object, Object>>, Ge
 	public final static int ELEMENT_RAM = 12;
 
 	private final static int START_CAPACITY = 8; // puissance de 2, comme toute capacité de la table
+	private final static int MAX_FREE_CHAIN = 8;
 
 	public final static int ASC = 0;
 	public final static int DESC = 1;
@@ -1577,10 +1578,13 @@ public class LegacyArrayLeekValue implements Iterable<Entry<Object, Object>>, Ge
 		if (f == null)
 			mTable[index] = e;
 		else {
+			int steps = 0;
 			while (f.hashNext != null) {
 				f = f.hashNext;
+				steps++;
 			}
 			f.hashNext = e;
+			chargeChain(steps);
 		}
 	}
 
@@ -1632,13 +1636,25 @@ public class LegacyArrayLeekValue implements Iterable<Entry<Object, Object>>, Ge
 
 		Element f = mTable[index];
 
+		int steps = 0;
 		while (f != null) {
 			if (f.hash == hash && f.key.equals(key)) {
+				chargeChain(steps);
 				return f;
 			}
 			f = f.hashNext;
+			steps++;
 		}
+		chargeChain(steps);
 		return null;
+	}
+
+	/**
+	 * Une chaîne de seau ne dépasse pas quelques maillons quand les clés se répartissent : au-delà
+	 * (clés choisies pour tomber dans le même seau), chaque maillon parcouru coûte une opération.
+	 */
+	private void chargeChain(int steps) {
+		if (steps > MAX_FREE_CHAIN) ai.opsNoCheck(steps - MAX_FREE_CHAIN);
 	}
 
 	private int getIndex(int hash) {

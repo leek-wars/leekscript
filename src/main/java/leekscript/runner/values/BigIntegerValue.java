@@ -26,7 +26,6 @@ public class BigIntegerValue extends Number implements LeekValue {
 	private final BigInteger value;
 	// hashCode de BigInteger n'est pas mis en cache et parcourt tous les mots
 	private int hash;
-	private boolean hashed;
 	private final AI ai;
 
 	// nombre de chiffres conservés au début et à la fin lors de la conversion en
@@ -341,21 +340,14 @@ public class BigIntegerValue extends Number implements LeekValue {
 
 	@Override
 	public boolean equals(Object obj) {
-		if (this == obj) return true;
-		if (!(obj instanceof BigIntegerValue other)) return false;
-		// Appelé par les tables (clés de map, éléments d'ensemble) : facturé sans lever ici
-		int n = Math.min(value.bitLength(), other.value.bitLength()) / AI.BIG_BITS_PER_OPERATION;
-		if (n > 0 && ai != null) ai.opsNoCheck(n);
-		return value.equals(other.value);
+		return obj instanceof BigIntegerValue && value.equals(((BigIntegerValue) obj).value);
 	}
 
 	@Override
 	public int hashCode() {
-		if (!hashed) {
-			hash = value.hashCode();
-			hashed = true;
-		}
-		return hash;
+		int h = hash;
+		if (h == 0) hash = h = value.hashCode();
+		return h;
 	}
 
 	/**

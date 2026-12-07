@@ -14,6 +14,8 @@ public class TestArray extends TestCommon {
 	public void testLegacyArraySparseKeys() throws Exception {
 		section("Tableau v1-3 : clés entières espacées");
 		code_v1_3("var a = [] for (var i = 1; i <= 60000; i++) a[i * 65536] = i var s = 0 for (var k = 0; k < 60000; k++) s += a[60000 * 65536] return s").max_ops(50_000_000).equals("3600000000");
+		// Clés de même hash (tout le seau) : le parcours de la chaîne se facture
+		code_v1_3("var a = [] for (var i = 1; i <= 20000; i++) a[i * 4294967297] = i return count(a)").max_ops(20_000_000).error(Error.TOO_MUCH_OPERATIONS);
 		code_v1_3("var a = [] for (var i = 5; i >= 1; i--) a[i * 65536] = i return a").equals("[327680 : 5, 262144 : 4, 196608 : 3, 131072 : 2, 65536 : 1]");
 	}
 
