@@ -26,6 +26,7 @@ public class BigIntegerValue extends Number implements LeekValue {
 	private final BigInteger value;
 	// hashCode de BigInteger n'est pas mis en cache et parcourt tous les mots
 	private int hash;
+	private boolean hashed;
 	private final AI ai;
 
 	// nombre de chiffres conservés au début et à la fin lors de la conversion en
@@ -345,9 +346,11 @@ public class BigIntegerValue extends Number implements LeekValue {
 
 	@Override
 	public int hashCode() {
-		int h = hash;
-		if (h == 0) hash = h = value.hashCode();
-		return h;
+		if (!hashed) {
+			hash = value.hashCode();
+			hashed = true;
+		}
+		return hash;
 	}
 
 	/**

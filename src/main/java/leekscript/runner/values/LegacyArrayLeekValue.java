@@ -661,7 +661,7 @@ public class LegacyArrayLeekValue implements Iterable<Entry<Object, Object>>, Ge
 
 	/** Valeur à une clé déjà normalisée (Long ou String), sans coût (cf AI.put_coalesce_needed). */
 	public Object getWithoutOperations(Object key) {
-		Element e = findElement(key);
+		Element e = findElement(null, key);
 		return e == null ? null : e.value.get();
 	}
 
@@ -1574,18 +1574,9 @@ public class LegacyArrayLeekValue implements Iterable<Entry<Object, Object>>, Ge
 		}
 		// Ajouter dans la hashmap
 		int index = getIndex(e.hash);
-		Element f = mTable[index];
-		if (f == null)
-			mTable[index] = e;
-		else {
-			int steps = 0;
-			while (f.hashNext != null) {
-				f = f.hashNext;
-				steps++;
-			}
-			f.hashNext = e;
-			chargeChain(steps);
-		}
+		// En tête de chaîne : rien à parcourir (les clés sont uniques, l'ordre du seau ne compte pas)
+		e.hashNext = mTable[index];
+		mTable[index] = e;
 	}
 
 	private void removeFromHashmap(AI ai, Element e) throws LeekRunException {
@@ -1601,9 +1592,12 @@ public class LegacyArrayLeekValue implements Iterable<Entry<Object, Object>>, Ge
 			mTable[index] = e.hashNext;
 			e.hashNext = null;
 		} else {
+			int steps = 0;
 			while (f.hashNext != e && f.hashNext != null) {
 				f = f.hashNext;
+				steps++;
 			}
+			chargeChain(ai, steps);
 			if (f.hashNext == null) {
 				return;
 			}
@@ -1623,10 +1617,11 @@ public class LegacyArrayLeekValue implements Iterable<Entry<Object, Object>>, Ge
 		int operations = LegacyArrayLeekValue.ARRAY_CELL_ACCESS_OPERATIONS;
 		ai.opsNoCheck(operations);
 
-		return findElement(key);
+		return findElement(ai, key);
 	}
 
-	private Element findElement(Object key) {
+	/** `ai` null : sans facturer le parcours (lecture préalable d'un accès qui le facture). */
+	private Element findElement(AI ai, Object key) {
 		if (mTable == null) {
 			return null; // empty array
 		}
@@ -1639,13 +1634,13 @@ public class LegacyArrayLeekValue implements Iterable<Entry<Object, Object>>, Ge
 		int steps = 0;
 		while (f != null) {
 			if (f.hash == hash && f.key.equals(key)) {
-				chargeChain(steps);
+				chargeChain(ai, steps);
 				return f;
 			}
 			f = f.hashNext;
 			steps++;
 		}
-		chargeChain(steps);
+		chargeChain(ai, steps);
 		return null;
 	}
 
@@ -1653,8 +1648,8 @@ public class LegacyArrayLeekValue implements Iterable<Entry<Object, Object>>, Ge
 	 * Une chaîne de seau ne dépasse pas quelques maillons quand les clés se répartissent : au-delà
 	 * (clés choisies pour tomber dans le même seau), chaque maillon parcouru coûte une opération.
 	 */
-	private void chargeChain(int steps) {
-		if (steps > MAX_FREE_CHAIN) ai.opsNoCheck(steps - MAX_FREE_CHAIN);
+	private static void chargeChain(AI ai, int steps) {
+		if (ai != null && steps > MAX_FREE_CHAIN) ai.opsNoCheck(steps - MAX_FREE_CHAIN);
 	}
 
 	private int getIndex(int hash) {
