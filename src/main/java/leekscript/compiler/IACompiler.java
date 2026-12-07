@@ -357,7 +357,7 @@ public class IACompiler {
 		} catch (LeekCompilerException e) {
 			// Erreur ordinaire : l'analyse est allée aussi loin qu'elle irait sur ces jetons. Coupée
 			// (temps écoulé, trop d'erreurs), elle se retentera.
-			analyzed = e.getError() != Error.AI_TIMEOUT && e.getError() != Error.TOO_MUCH_ERRORS;
+			analyzed = !e.isInterruption();
 			if (e.getError() == Error.TOO_MUCH_ERRORS) {
 				result.tooMuchErrors = e;
 			}
@@ -368,9 +368,8 @@ public class IACompiler {
 			addError(e.getLocation(), e.getError(), e.getParameters());
 			result.success = false;
 		} finally {
-			// Coupée (y compris par une exception inattendue), l'analyse a pu réécrire une partie des
-			// expressions : ces jetons ne passent plus pour analysés, le prochain survol la refera
-			if (main != null) main.setReadTokensAnalyzed(analyzed);
+			// Coupée, y compris par une exception inattendue : ses jetons lus restent non analysés
+			if (main != null) main.finishAnalysis(analyzed);
 		}
 		result.informations = informations;
 		return result;
@@ -408,7 +407,6 @@ public class IACompiler {
 		this.analyzeStart = System.currentTimeMillis(); // For timeout
 		JavaWriter writer = new JavaWriter(true, ai.getJavaClass(), options.enableOperations());
 		writer.options = options;
-		MainLeekBlock main = null;
 		try {
 			ai.clearErrors();
 			PragmaParser.apply(ai);
@@ -416,7 +414,7 @@ public class IACompiler {
 			// On lance la compilation du code de l'IA
 			// Si on est là c'est qu'on a une liste de words correcte, on peut commencer à lire
 			WordCompiler compiler = new WordCompiler(ai, ai.getVersion(), options);
-			main = new MainLeekBlock(this, compiler, ai);
+			MainLeekBlock main = new MainLeekBlock(this, compiler, ai);
 			main.setWordCompiler(compiler);
 			mainBlock = main;
 
@@ -448,10 +446,6 @@ public class IACompiler {
 			ai.getErrors().add(new AnalyzeError(e.getLocation(), AnalyzeErrorLevel.ERROR, e.getError()));
 			addError(e.getLocation(), e.getError(), e.getParameters());
 			throw e;
-		} finally {
-			// Les jetons lus portent maintenant l'AST de cette compilation, sans les noms importés liés
-			// que lit le survol : plus ceux d'une analyse de l'éditeur
-			if (main != null) main.setReadTokensAnalyzed(false);
 		}
 		return writer.getCode();
 	}
@@ -469,13 +463,8 @@ public class IACompiler {
 			WordCompiler compiler = new WordCompiler(ai, ai.getVersion(), ai.getOptions());
 			MainLeekBlock main = new MainLeekBlock(this, compiler, ai);
 			main.setWordCompiler(compiler);
-			try {
-				compiler.readCode();
-				return main.getCode();
-			} finally {
-				// Le parse seul pose ses expressions sur les jetons, sans analyse
-				main.setReadTokensAnalyzed(false);
-			}
+			compiler.readCode();
+			return main.getCode();
 		}
 	}
 

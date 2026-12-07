@@ -305,19 +305,28 @@ public class MainLeekBlock extends AbstractLeekBlock {
 	// rattrapée pour que le programme continue, mais ses jetons ne sont pas analysés jusqu'au bout.
 	private boolean mInterrupted = false;
 
+	/**
+	 * Le programme lit `tokens` : il va y poser ses propres expressions, ce ne sont plus celles d'une
+	 * analyse de l'éditeur (cf LexicalParserTokenStream.isAnalyzed) tant que finishAnalysis ne les marque pas.
+	 */
 	public void recordTokens(AIFile file, LexicalParserTokenStream tokens) {
+		tokens.setAnalyzed(false);
 		var read = mReadTokens.computeIfAbsent(file, f -> new ArrayList<>(1));
 		if (!read.contains(tokens)) read.add(tokens);
 	}
 
 	/**
-	 * Pose l'état « analysé » des jetons que le programme a lus (cf LexicalParserTokenStream.isAnalyzed).
-	 * Vrai : seulement pour un fichier lu d'un seul flux, sur une analyse que rien n'a coupée.
+	 * Fin d'une analyse de l'éditeur : `completed`, elle est allée au bout, et les jetons d'un fichier
+	 * lu d'un seul flux sont marqués analysés, sauf si un fichier du programme a été coupé. Les flux
+	 * lus ne sont plus retenus ensuite.
 	 */
-	public void setReadTokensAnalyzed(boolean analyzed) {
-		for (var read : mReadTokens.values()) {
-			for (var tokens : read) tokens.setAnalyzed(analyzed && read.size() == 1 && !mInterrupted);
+	public void finishAnalysis(boolean completed) {
+		if (completed && !mInterrupted) {
+			for (var read : mReadTokens.values()) {
+				if (read.size() == 1) read.get(0).setAnalyzed(true);
+			}
 		}
+		mReadTokens.clear();
 	}
 
 	/** Délie de l'AST de ce programme les jetons qu'il a lus (cf LexicalParserTokenStream.clearAnalysis). */
@@ -602,7 +611,7 @@ public class MainLeekBlock extends AbstractLeekBlock {
 	// (ex: doublon de fonction → on ne voyait que l'UNKNOWN_FUNCTION trompeur en
 	// aval, jamais le FUNCTION_NAME_UNAVAILABLE qui pointe la vraie cause).
 	private void recordIncludeError(AIFile ai, LeekCompilerException e) {
-		if (e.getError() == Error.AI_TIMEOUT || e.getError() == Error.TOO_MUCH_ERRORS) mInterrupted = true;
+		if (e.isInterruption()) mInterrupted = true;
 		ai.getErrors().add(new AnalyzeError(e.getLocation(), AnalyzeErrorLevel.ERROR,
 				e.getError(), e.getParameters()));
 	}

@@ -46,4 +46,9 @@ public class LeekCompilerException extends Exception {
 	public Error getError() {
 		return mError;
 	}
+
+	/** La compilation a été coupée en route (temps écoulé, trop d'erreurs), pas arrêtée par une erreur du code. */
+	public boolean isInterruption() {
+		return mError == Error.AI_TIMEOUT || mError == Error.TOO_MUCH_ERRORS;
+	}
 }

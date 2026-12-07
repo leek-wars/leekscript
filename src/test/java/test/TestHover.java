@@ -12,10 +12,10 @@ import leekscript.compiler.exceptions.LeekCompilerException;
 /**
  * Survol (hover) de l'éditeur.
  *
- * Le survol ne tourne pas que sur des IA saines : une IA dont l'analyse a échoué
- * (erreur, ou AI_TIMEOUT sur une grosse IA) compte comme analysée
- * (`AIFile.hasBeenAnalyzed()`) et reste en cache côté démon avec ses tokens posés
- * mais aucune expression typée. Le survol doit tenir dans cet état — pas planter
+ * Le survol ne tourne pas que sur des IA saines : une IA dont l'analyse a échoué sur
+ * une erreur du code compte comme analysée (`AIFile.hasBeenAnalyzed()`), avec un arbre
+ * à moitié renseigné ; une analyse coupée (AI_TIMEOUT sur une grosse IA) laisse ses
+ * tokens posés sans expression typée. Le survol doit tenir dans cet état — pas planter
  * le thread websocket du démon (#3968).
  */
 public class TestHover {
