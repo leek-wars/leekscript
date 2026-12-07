@@ -376,7 +376,7 @@ public class LeekVariable extends Expression {
 			return;
 		}
 		// Classes importées (et classes propres d'un module importé, hors bloc partagé).
-		var clazz = modules ? mainBlock.getDefinedClass(name, compiler.getModule()) : null;
+		var clazz = modules ? mainBlock.getDeclaredClass(name, compiler.getModule()) : null;
 		if (clazz != null) {
 			this.type = VariableType.CLASS;
 			this.classDeclaration = clazz;

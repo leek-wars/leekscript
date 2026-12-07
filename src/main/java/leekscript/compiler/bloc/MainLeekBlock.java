@@ -1483,6 +1483,17 @@ public class MainLeekBlock extends AbstractLeekBlock {
 		return mUserClasses.get(name);
 	}
 
+	/**
+	 * Comme getDefinedClass, pour l'analyse : seulement une classe déclarée. Le premier passage
+	 * enregistre chaque `class X` du niveau du fichier ; une déclaration qu'une erreur de syntaxe
+	 * a fait lire comme une expression (fin de commentaire `*` `/` restée seule devant `class X`) n'est
+	 * jamais lue ni déclarée, et sa valeur de classe reste null : son nom reste inconnu.
+	 */
+	public ClassDeclarationInstruction getDeclaredClass(String name, leekscript.compiler.bloc.Module module) {
+		var clazz = getDefinedClass(name, module);
+		return clazz != null && clazz.isDeclared() ? clazz : null;
+	}
+
 	public ClassDeclarationInstruction getDefinedClass(String name) {
 		return mDefinedClasses.get(name);
 	}

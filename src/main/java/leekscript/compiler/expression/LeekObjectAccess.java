@@ -164,7 +164,7 @@ public class LeekObjectAccess extends Expression {
 				this.namespaceGlobal = main.getGlobal(fieldName, nsModule);
 				this.type = this.namespaceGlobal != null ? this.namespaceGlobal.getType() : Type.ANY;
 			} else if (nsModule.isExportedClass(fieldName)) {
-				this.namespaceClass = main.getDefinedClass(fieldName, nsModule);
+				this.namespaceClass = main.getDeclaredClass(fieldName, nsModule);
 				this.type = this.namespaceClass != null ? this.namespaceClass.classValueType : Type.CLASS;
 			} else {
 				compiler.addError(new AnalyzeError(field, AnalyzeErrorLevel.ERROR, Error.SYMBOL_NOT_EXPORTED, new String[] { fieldName }));

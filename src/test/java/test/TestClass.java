@@ -631,4 +631,19 @@ public class TestClass extends TestCommon {
 		code_v4_("function ap(Function<integer => integer> f) { return f(2) } class E { static integer c(integer x) { return x * 3 } static integer go() { return ap(c) } } return E.go()").equals("6");
 		code_v4_("class E { static integer c(integer x) { return x * 3 } static Function<integer => integer> get() { return c } } return E.get()(2)").equals("6");
 	}
+
+	@Test
+	public void classKeywordOutsideADeclaration() throws Exception {
+		// `x.class` suivi d'un nom à la ligne : le premier passage y voit un `class foo`, qui ne doit
+		// pas prendre le nom d'une variable, au niveau du fichier comme dans un bloc
+		code_v4_("var foo = 1\nvar c = [1].class\nfoo = 3\nreturn foo").equals("3");
+		code_v4_("var foo = 1\nfor (var i in [1]) { var c = [1].class\nfoo = 3 }\nreturn foo").equals("3");
+		code_v4_("var foo = 1\nif (true) { var c = [1].class\nfoo = 3 }\nreturn foo").equals("3");
+		code_v5_("var c = [1].class\nstring\nreturn string(12)").equals("\"12\"");
+		// Déclaration lue comme une expression (fin de commentaire restée seule) : l'erreur de syntaxe,
+		// pas une classe sans type, qu'on l'appelle ou qu'on l'étende
+		code_strict_v5_(" */ class A { static f(x) { return x } } return A.f(1)").error(Error.OPERATOR_UNEXPECTED);
+		code_strict_v5_("*/ class P {}\nclass B extends P { m() { return 1 } }\nreturn new B().m()").error(Error.OPERATOR_UNEXPECTED);
+		code_v4_("*/ class P {}\nclass B extends P { m() { return 1 } }\nreturn new B().m()").error(Error.OPERATOR_UNEXPECTED);
+	}
 }

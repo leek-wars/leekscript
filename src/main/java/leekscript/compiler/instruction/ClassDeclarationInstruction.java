@@ -498,7 +498,7 @@ public class ClassDeclarationInstruction extends LeekInstruction implements leek
 			var parentVar = compiler.getCurrentBlock().getVariable(this.parentToken.getWord(), true);
 			// Classe d'un module (importée ou privée) : absente des variables du bloc principal
 			var parentDeclaration = parentVar == null && leekscript.common.LanguageFeature.MODULES.enabledIn(compiler.getVersion())
-				? compiler.getMainBlock().getDefinedClass(parentToken.getWord(), compiler.getModule()) : null;
+				? compiler.getMainBlock().getDeclaredClass(parentToken.getWord(), compiler.getModule()) : null;
 			if (parentVar == null && parentDeclaration == null) {
 				compiler.addError(new AnalyzeError(parentToken, AnalyzeErrorLevel.ERROR, Error.UNKNOWN_VARIABLE_OR_FUNCTION, new String[] {
 					parentToken.getWord()
@@ -2049,5 +2049,10 @@ public class ClassDeclarationInstruction extends LeekInstruction implements leek
 
 	public Type getClassValueType() {
 		return classValueType;
+	}
+
+	/** Déclarée au pré-analyse (cf MainLeekBlock.getDeclaredClass) : sa valeur de classe est posée. */
+	public boolean isDeclared() {
+		return classValueType != null;
 	}
 }

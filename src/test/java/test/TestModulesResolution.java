@@ -392,6 +392,22 @@ public class TestModulesResolution {
 	}
 
 	@Test
+	public void classSwallowedBySyntaxErrorInModule() throws Exception {
+		// `*/` resté seul (commentaire refermé trop tôt) : la déclaration de la classe est lue comme
+		// une expression, la classe n'est jamais déclarée. Son nom importé ne doit pas laisser un type
+		// null à l'analyse (NullPointerException), seulement l'erreur de syntaxe du module.
+		write("sw.leek", "*/ export class P { static f(x) { return x } }");
+		var method = writeMain("// @strict\nimport { P } from \"sw\"\nclass B { m() { P.f(1) } }\nreturn 1");
+		assertTrue(compileAndCollectErrors(method).contains(Error.OPERATOR_UNEXPECTED));
+		var nested = writeMain("// @strict\nimport { P } from \"sw\"\nfunction g(x) { return x }\nclass B { m() { var h = function() { var y = g(new P()) } } }\nreturn 1");
+		assertTrue(compileAndCollectErrors(nested).contains(Error.OPERATOR_UNEXPECTED));
+		// Étendue par une classe d'un autre module : parent inconnu, pas de classe à moitié résolue
+		var extended = writeMain("// @strict\nimport { P } from \"sw\"\nclass B extends P { m() { return 1 } }\nreturn new B().m()");
+		var errors = compileAndCollectErrors(extended);
+		assertTrue(errors.contains(Error.OPERATOR_UNEXPECTED), errors.toString());
+	}
+
+	@Test
 	public void moduleWithCurrentVersionPragmaIsAccepted() throws Exception {
 		write("ow.leek", "// @version:5\nexport function g() { return 2 }");
 		assertEquals("2", run(writeMain("import { g } from \"ow\"\nreturn g()")));
