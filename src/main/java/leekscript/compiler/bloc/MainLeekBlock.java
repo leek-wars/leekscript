@@ -264,6 +264,10 @@ public class MainLeekBlock extends AbstractLeekBlock {
 			throw new LeekCompilerException(compiler.getTokenStream().get(), Error.UNKNOWN_ERROR);
 		}
 		if (firstPass) ai.clearErrors(); // includeAI/importModule (secondPass) ne clear pas
+		// Seules les erreurs de cette passe remontent au parent : celles de la première passe y
+		// sont déjà, et le parent les recopie lui-même plus haut. Recopier toute la liste à chaque
+		// passe multipliait une erreur de première passe par la profondeur de son fichier.
+		int errorsBefore = ai.getErrors().size();
 		dedup.put(key, ai);
 		var previousAI = mCompiler.getCurrentAI();
 		mCompiler.setCurrentAI(ai);
@@ -275,7 +279,8 @@ public class MainLeekBlock extends AbstractLeekBlock {
 		} catch (LeekCompilerException e) {
 			recordIncludeError(ai, e);
 		}
-		compiler.getAI().getErrors().addAll(ai.getErrors());
+		var errors = ai.getErrors();
+		compiler.getAI().getErrors().addAll(errors.subList(errorsBefore, errors.size()));
 		mCompiler.setCurrentAI(previousAI);
 		return ai;
 	}

@@ -1170,6 +1170,37 @@ public class TestIncludeCache {
 		assertFalse(collectErrors(result.merged).contains(Error.UNUSED_FUNCTION), "t() utilisée par Main2 : pas d'avertissement");
 	}
 
+	// =========================================================================
+	// Erreurs d'un fichier inclus : une seule fois sur l'entrée, quelle que soit la profondeur
+	// =========================================================================
+
+	@Test
+	public void includedFileErrors_reportedOnce_atAnyDepth() throws Exception {
+		// Erreurs de première passe (caractère invalide, globale en double) et d'analyse au fond
+		// d'une chaîne d'include : chacune une seule fois sur l'entrée. Elles étaient recopiées
+		// à chaque passe et à chaque niveau, profondeur + 1 fois (TOO_MUCH_ERRORS sur une
+		// grosse IA).
+		String bottom = "global g = 1\nglobal g = 2\nvar s = 1 \u00a7 2\nfunction f() { return unknownVar }\n";
+		for (int depth = 1; depth <= 5; depth++) {
+			String prefix = "chain" + depth + "_" + uniqueId + "_";
+			for (int i = 1; i < depth; i++) write(prefix + i + ".leek", "include(\"" + prefix + (i + 1) + "\")\n");
+			write(prefix + depth + ".leek", bottom);
+			write(prefix + "entry.leek", "include(\"" + prefix + "1\")\nreturn 1");
+			var entry = fs.getRoot(0).resolve(prefix + "entry");
+			new IACompiler().analyze(entry);
+			var errors = new java.util.TreeMap<String, Integer>();
+			for (var e : entry.getErrors()) {
+				errors.merge(e.location.getFile().getPath().substring(prefix.length()) + ":" + e.location.getStartLine() + ":" + e.location.getStartColumn() + ":" + e.error, 1, Integer::sum);
+			}
+			String file = String.valueOf(depth);
+			assertEquals(Map.of(
+				file + ":2:7:" + Error.VARIABLE_NAME_UNAVAILABLE, 1,
+				file + ":3:10:" + Error.INVALID_CHAR, 1,
+				file + ":4:22:" + Error.UNKNOWN_VARIABLE_OR_FUNCTION, 1
+			), errors, "profondeur " + depth);
+		}
+	}
+
 	private List<Error> collectErrors(IACompiler.AnalyzeResult result) {
 		var errors = new ArrayList<Error>();
 		if (result == null || result.informations == null) return errors;

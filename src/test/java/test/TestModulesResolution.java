@@ -708,6 +708,31 @@ public class TestModulesResolution {
 		assertTrue(hover == null || hover.defined == null);
 	}
 
+	// Erreurs d'un module importé au fond d'une chaîne : une seule fois sur l'entrée, quelle que
+	// soit la profondeur (elles étaient recopiées à chaque passe et à chaque niveau).
+	@Test
+	public void importedModuleErrors_reportedOnce_atAnyDepth() throws Exception {
+		for (int depth = 1; depth <= 5; depth++) {
+			String prefix = "chain" + depth + "_" + uniqueId + "_";
+			for (int i = 1; i < depth; i++) {
+				write(prefix + i + ".leek", "// @version:5\nimport { g" + (i + 1) + " } from \"" + prefix + (i + 1) + "\"\nexport function g" + i + "() { return g" + (i + 1) + "() }");
+			}
+			write(prefix + depth + ".leek", "// @version:5\nexport function g" + depth + "() { return unknownVar }\nvar s = 1 \u00a7 2\n");
+			write(prefix + "entry.leek", "// @version:5\nimport { g1 } from \"" + prefix + "1\"\nreturn g1()");
+			var entry = fs.getRoot(0).resolve(prefix + "entry");
+			new leekscript.compiler.IACompiler().analyze(entry);
+			var errors = new java.util.TreeMap<String, Integer>();
+			for (var e : entry.getErrors()) {
+				errors.merge(e.location.getFile().getPath().substring(prefix.length()) + ":" + e.location.getStartLine() + ":" + e.location.getStartColumn() + ":" + e.error, 1, Integer::sum);
+			}
+			String file = String.valueOf(depth);
+			assertEquals(java.util.Map.of(
+				file + ":2:" + (29 + file.length()) + ":" + Error.UNKNOWN_VARIABLE_OR_FUNCTION, 1,
+				file + ":3:10:" + Error.INVALID_CHAR, 1
+			), errors, "profondeur " + depth);
+		}
+	}
+
 	// =========================================================================
 	// Helpers
 	// =========================================================================
