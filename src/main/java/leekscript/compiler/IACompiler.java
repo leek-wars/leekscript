@@ -308,6 +308,7 @@ public class IACompiler {
 	private AnalyzeResult analyzeUnderLock(AIFile ai) {
 		AnalyzeResult result = new AnalyzeResult();
 		this.analyzeStart = System.currentTimeMillis(); // For timeout
+		MainLeekBlock main = null;
 		try {
 			ai.clearErrors();
 			// Reset version/strict avant PragmaParser pour éviter qu'un pragma précédent
@@ -319,7 +320,7 @@ public class IACompiler {
 			// L'éditeur lit un module de test comme ses tests le compilent : l'analyse ne fait pas d'IA
 			// de combat, elle se fait en mode test (dépendances de test visibles du dossier `test/`)
 			WordCompiler compiler = new WordCompiler(ai, ai.getVersion(), ai.getOptions().forTests());
-			MainLeekBlock main = new MainLeekBlock(this, compiler, ai);
+			main = new MainLeekBlock(this, compiler, ai);
 			main.setWordCompiler(compiler);
 
 			long parseTime = System.nanoTime();
@@ -361,6 +362,8 @@ public class IACompiler {
 			ai.getErrors().add(new AnalyzeError(e.getLocation(), AnalyzeErrorLevel.ERROR, e.getError()));
 			addError(e.getLocation(), e.getError(), e.getParameters());
 			result.success = false;
+		} finally {
+			markAnalyzed(ai, main);
 		}
 		result.informations = informations;
 		return result;
@@ -439,6 +442,19 @@ public class IACompiler {
 			throw e;
 		}
 		return writer.getCode();
+	}
+
+	/**
+	 * Le programme `ai` vient d'être analysé pour l'éditeur, avec succès ou non : ses fichiers lus
+	 * jusque-là portent les expressions de cette analyse (cf AIFile.hasBeenAnalyzed). Une analyse
+	 * en échec compte aussi : la refaire sur les mêmes jetons ne poserait rien de plus. La
+	 * compilation d'un combat ne marque rien : elle ne lie pas les noms importés que lit le survol.
+	 */
+	private static void markAnalyzed(AIFile ai, MainLeekBlock main) {
+		ai.markAnalyzed();
+		if (main != null) {
+			for (var file : main.getIncludedAIs()) file.markAnalyzed();
+		}
 	}
 
 	// Le programme de la dernière compilation, pour le backend bytecode qui le lit après le Java

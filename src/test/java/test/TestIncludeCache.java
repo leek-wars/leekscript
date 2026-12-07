@@ -3,6 +3,7 @@ package test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.FileNotFoundException;
@@ -1130,6 +1131,68 @@ public class TestIncludeCache {
 		assertTrue(result.perEntrypoint.containsKey(file));
 		assertFalse(collectErrors(result.merged).contains(Error.UNUSED_FUNCTION),
 			"helper() est utilisé par l'IA qui l'inclut : " + result.merged.informations);
+	}
+
+	// =========================================================================
+	// Survol et références de l'éditeur : jetons lexés par le graphe ≠ analysés
+	// =========================================================================
+
+	@Test
+	public void lexedByTheIncludeGraph_isNotAnalyzed() throws Exception {
+		// Le graphe des includes lexe et garde les jetons des fichiers qu'aucune compilation n'a
+		// encore lus. Ces jetons ne portent aucune expression : le survol d'un appel à une fonction
+		// d'un fichier inclus n'y trouve pas sa définition, il faut d'abord analyser le fichier.
+		String lib = "Lib_" + uniqueId;
+		write(lib + ".leek", "function maFonction() {\n\treturn 1;\n}\n");
+		String main = writeMain("include(\"" + lib + "\");\nmaFonction();\n");
+		var file = fs.getRoot(0).resolve(main);
+		var libFile = fs.getRoot(0).resolve(lib);
+
+		fs.getIncluders(libFile);
+		assertTrue(file.hasBeenParsed(), "le graphe a posé les jetons de Main");
+		assertFalse(file.hasBeenAnalyzed());
+		assertNull(file.hover(2, 2).defined, "jetons seulement lexés : aucune définition");
+		assertTrue(file.references(2, 2, java.util.Set.of(file, libFile)).isEmpty(), "ni aucune référence");
+
+		new IACompiler().analyze(file);
+		assertTrue(file.hasBeenAnalyzed());
+		assertTrue(libFile.hasBeenAnalyzed(), "l'include est lu par la même analyse");
+		var defined = file.hover(2, 2).defined;
+		assertNotNull(defined);
+		assertEquals(lib, defined.getFile().getPath());
+		assertEquals(1, defined.getStartLine());
+		// Les usages, depuis l'appel comme depuis la déclaration (qui n'en fait pas partie)
+		var files = java.util.Set.of(file, libFile);
+		for (var location : List.of(file.references(2, 2, files), libFile.references(1, 12, files))) {
+			assertEquals(List.of(main + ":2"), location.stream().map(l -> l.getFile().getPath() + ":" + l.getStartLine()).toList());
+		}
+	}
+
+	@Test
+	public void analyzedState_followsTheTokens() throws Exception {
+		String main = writeMain("var x = 1;\nreturn x;\n");
+		var file = fs.getRoot(0).resolve(main);
+		new IACompiler().analyze(file);
+		assertTrue(file.hasBeenAnalyzed());
+
+		// Une compilation de combat qui délie l'AST des jetons
+		file.clearAnalysis();
+		assertTrue(file.hasBeenParsed());
+		assertFalse(file.hasBeenAnalyzed());
+
+		new IACompiler().analyze(file);
+		assertTrue(file.hasBeenAnalyzed());
+		// Jetons retirés (cache de l'éditeur) ou code changé : plus rien d'analysé
+		file.setTokenStream(null);
+		assertFalse(file.hasBeenAnalyzed());
+		new IACompiler().analyze(file);
+		file.setCode("return 2;");
+		assertFalse(file.hasBeenAnalyzed());
+
+		// Une analyse en échec compte : la refaire sur les mêmes jetons ne poserait rien de plus
+		file.setCode("return (;");
+		assertFalse(new IACompiler().analyze(file).success);
+		assertTrue(file.hasBeenAnalyzed());
 	}
 
 	@Test
