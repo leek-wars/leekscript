@@ -86,6 +86,16 @@ public class TestModulesResolution {
 		assertEquals("120", run(main));
 	}
 
+	// Une globale exportée sous le nom d'une constante passe devant elle chez qui l'importe ;
+	// un module qui ne la déclare pas voit la constante.
+	@Test
+	public void exportedGlobalNamedLikeConstant() throws Exception {
+		write("colors.leek", "export global COLOR_BLACK = 66051\nexport function black() { return COLOR_BLACK }");
+		write("plain.leek", "export function black2() { return COLOR_BLACK }");
+		String main = writeMain("import { COLOR_BLACK, black } from \"colors\"\nimport { black2 } from \"plain\"\nreturn [COLOR_BLACK, black(), black2()]");
+		assertEquals("[66051, 66051, 0]", run(main));
+	}
+
 	// =========================================================================
 	// Visibilité privée par défaut
 	// =========================================================================

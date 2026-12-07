@@ -357,6 +357,25 @@ public class TestGeneral extends TestCommon {
 	}
 
 	@Test
+	public void testColorConstants() throws Exception {
+		section("Color constants");
+		code("return [COLOR_RED, COLOR_GREEN, COLOR_BLUE]").equals("[16711680, 65280, 255]");
+		code_v5_("return [COLOR_BLACK, COLOR_WHITE, COLOR_GRAY, COLOR_YELLOW, COLOR_CYAN]").equals("[0, 16777215, 8421504, 16776960, 65535]");
+		code_v5_("return [COLOR_MAGENTA, COLOR_ORANGE, COLOR_PURPLE, COLOR_PINK, COLOR_BROWN]").equals("[16711935, 16753920, 8388736, 16761035, 10824234]");
+		// Avant la v5, ces noms restent libres : une IA qui ne les déclare pas n'a pas de valeur
+		code_v1_4("return COLOR_YELLOW").error(Error.UNKNOWN_VARIABLE_OR_FUNCTION);
+		code_v1_4("COLOR_BLACK = 1 return COLOR_BLACK").error(Error.UNKNOWN_VARIABLE_OR_FUNCTION);
+		code_v5_("COLOR_BLACK = 1 return COLOR_BLACK").error(Error.CANT_ASSIGN_VALUE);
+		// Le nom déclaré par l'IA passe devant la constante, dans toutes les versions
+		code("global COLOR_BLACK = 66051 return COLOR_BLACK").equals("66051");
+		code("global COLOR_BLACK = 66051 return COLOR_BLACK").noWarning();
+		code("var COLOR_BLACK = 66051 return COLOR_BLACK").equals("66051");
+		code("function f() { return COLOR_BLACK } global COLOR_BLACK = 66051 return f()").equals("66051");
+		code("global COLOR_WHITE = 1 COLOR_WHITE = 2 return COLOR_WHITE").equals("2");
+		code_v5_("function f() { return COLOR_BLACK } return f()").equals("0");
+	}
+
+	@Test
 	public void testAssignments_with_PlusEquals() throws Exception {
 		section("Assignments with +=");
 		code_v1("var a = 10 a += 0.5 return a").equals("10,5");

@@ -24,6 +24,18 @@ public enum LeekConstants implements ILeekConstant {
 	COLOR_RED(0xFF0000, Type.INT),
 	COLOR_GREEN(0x00FF00, Type.INT),
 	COLOR_BLUE(0x0000FF, Type.INT),
+	// v5 seulement : en v1-4, ces noms restent libres (des IA déclarent déjà leur propre
+	// `global COLOR_BLACK`) et une IA qui ne les déclare pas garde une variable inconnue.
+	COLOR_BLACK(0x000000, Type.INT, 5),
+	COLOR_WHITE(0xFFFFFF, Type.INT, 5),
+	COLOR_GRAY(0x808080, Type.INT, 5),
+	COLOR_YELLOW(0xFFFF00, Type.INT, 5),
+	COLOR_CYAN(0x00FFFF, Type.INT, 5),
+	COLOR_MAGENTA(0xFF00FF, Type.INT, 5),
+	COLOR_ORANGE(0xFFA500, Type.INT, 5),
+	COLOR_PURPLE(0x800080, Type.INT, 5),
+	COLOR_PINK(0xFFC0CB, Type.INT, 5),
+	COLOR_BROWN(0xA52A2A, Type.INT, 5),
 
 	TYPE_NULL(0, Type.INT),
 	TYPE_NUMBER(1, Type.INT),
@@ -51,12 +63,23 @@ public enum LeekConstants implements ILeekConstant {
 	 */
 	public static final LeekConstants[] MATH_NAMESPACE = { PI, E, Infinity };
 
-	private double value;
-	private Type type;
+	private final double value;
+	private final Type type;
+	/** Première version de LeekScript où le nom désigne cette constante. */
+	private final int minVersion;
 
 	LeekConstants(double value, Type type) {
+		this(value, type, 1);
+	}
+
+	LeekConstants(double value, Type type, int minVersion) {
 		this.value = value;
 		this.type = type;
+		this.minVersion = minVersion;
+	}
+
+	public int getMinVersion() {
+		return minVersion;
 	}
 
 	@Override
@@ -85,9 +108,17 @@ public enum LeekConstants implements ILeekConstant {
 		}
 	}
 
+	/** Toutes versions confondues : pour le codegen d'une variable déjà résolue en SYSTEM_CONSTANT. */
 	public static ILeekConstant get(String name) {
 		var c = byName.get(name);
 		if (c != null) return c;
+		return extraConstants.get(name);
+	}
+
+	/** La constante que désigne le nom dans cette version de LeekScript, null s'il n'en désigne aucune. */
+	public static ILeekConstant get(String name, int version) {
+		var c = byName.get(name);
+		if (c != null) return version >= c.minVersion ? c : null;
 		return extraConstants.get(name);
 	}
 }

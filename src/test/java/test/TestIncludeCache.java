@@ -130,6 +130,14 @@ public class TestIncludeCache {
 	}
 
 	@Test
+	public void colorConstantDeclaredInInclude() throws Exception {
+		// Avant la v5, COLOR_BLACK n'est pas une constante : la globale d'un include garde sa valeur
+		write("colors.leek", "global COLOR_BLACK = 66051;\nfunction black() { return COLOR_BLACK; }");
+		String main = writeMain("include('colors');\nreturn [COLOR_BLACK, black()];");
+		assertEquals("[66051, 66051]", run(main));
+	}
+
+	@Test
 	public void getSourceLineInIncludedFile() throws Exception {
 		write("sub.leek", "\n\nfunction f() {\n\treturn getSourceLine();\n}\nfunction g() { return getSourceLine; }");
 		// Prise comme valeur : la ligne de l'instruction qui l'appelle

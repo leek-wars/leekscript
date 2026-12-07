@@ -395,7 +395,7 @@ public class LeekVariable extends Expression {
 			}
 		}
 		// LS constants
-		var constant = LeekConstants.get(name);
+		var constant = LeekConstants.get(name, compiler.getVersion());
 		if (constant != null) {
 			this.type = VariableType.SYSTEM_CONSTANT;
 			this.variableType = constant.getType();
