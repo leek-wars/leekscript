@@ -113,8 +113,7 @@ public enum LeekConstants implements ILeekConstant {
 
 	/** La constante que désigne le nom dans cette version de LeekScript, null s'il n'en désigne aucune. */
 	public static ILeekConstant get(String name, int version) {
-		var c = byName.get(name);
-		if (c != null) return version >= c.minVersion ? c : null;
-		return extraConstants.get(name);
+		var c = get(name);
+		return c instanceof LeekConstants lc && version < lc.minVersion ? null : c;
 	}
 }
