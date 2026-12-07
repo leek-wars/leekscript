@@ -27,8 +27,7 @@ public class ValueClass {
 			return (Number) value;
 		if (value instanceof String) {
 			var s = (String) value;
-			int n = s.length() / AI.STRING_CHARS_PER_OPERATION;
-			if (n > 0) ai.ops(n);
+			ai.stringOps(s.length());
 			try {
 				if (s.contains(".")) {
 					if (NumberSyntax.isReal(s)) return Double.parseDouble(s);

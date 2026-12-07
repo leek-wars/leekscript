@@ -689,12 +689,18 @@ public abstract class AI {
 		usage.slot = -1;
 	}
 
+	/**
+	 * Travail sur `length` caractères (comparés, copiés, parcourus) : 1 op par tranche de
+	 * STRING_CHARS_PER_OPERATION, rien en dessous (et pas d'ops(0), qui lèverait à la limite).
+	 */
+	public final void stringOps(int length) throws LeekRunException {
+		int n = length / STRING_CHARS_PER_OPERATION;
+		if (n > 0) ops(n);
+	}
+
 	/** Égalité de chaînes facturée au contenu réellement comparé (même longueur, objets distincts). */
 	public final boolean stringEquals(String a, String b) throws LeekRunException {
-		if (a != b && a.length() == b.length()) {
-			int n = a.length() / STRING_CHARS_PER_OPERATION;
-			if (n > 0) ops(n);
-		}
+		if (a != b && a.length() == b.length()) stringOps(a.length());
 		return a.equals(b);
 	}
 
@@ -706,8 +712,7 @@ public abstract class AI {
 
 	/** Chaîne fabriquée par un join, un string ou un export : facturée à sa longueur. */
 	public final String builtString(StringBuilder sb) throws LeekRunException {
-		int n = sb.length() / STRING_CHARS_PER_OPERATION;
-		if (n > 0) ops(n);
+		stringOps(sb.length());
 		return sb.toString();
 	}
 

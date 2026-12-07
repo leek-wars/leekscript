@@ -1159,6 +1159,10 @@ public abstract class AIModule {
 		return ai.stringEquals(a0, a1);
 	}
 
+	public final void stringOps(int a0) throws leekscript.runner.LeekRunException {
+		ai.stringOps(a0);
+	}
+
 	public final java.lang.String stringSlice(java.lang.String a0, java.lang.Object a1, java.lang.Object a2, long a3) throws leekscript.runner.LeekRunException {
 		return ai.stringSlice(a0, a1, a2, a3);
 	}

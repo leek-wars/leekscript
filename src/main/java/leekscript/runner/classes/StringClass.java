@@ -140,8 +140,7 @@ public class StringClass {
 	}
 
 	public static String trim(AI ai, String string) throws LeekRunException {
-		int n = string.length() / AI.STRING_CHARS_PER_OPERATION;
-		if (n > 0) ai.ops(n);
+		ai.stringOps(string.length());
 		return string.trim();
 	}
 }
