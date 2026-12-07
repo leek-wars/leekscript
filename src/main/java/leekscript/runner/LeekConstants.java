@@ -78,10 +78,6 @@ public enum LeekConstants implements ILeekConstant {
 		this.minVersion = minVersion;
 	}
 
-	public int getMinVersion() {
-		return minVersion;
-	}
-
 	@Override
 	public double getValue() {
 		return value;
