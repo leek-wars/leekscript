@@ -39,9 +39,6 @@ public class AIFile {
 	public TreeMap<Integer, LineMapping> mLinesMapping = new TreeMap<>();
 	private File filesLines;
 	private final AtomicReference<LexicalParserTokenStream> tokens = new AtomicReference<>();
-	// Les jetons sur lesquels une analyse est passée (cf hasBeenAnalyzed) : comparés par identité à
-	// `tokens`, remis à null dès que les jetons changent pour ne pas retenir un ancien AST.
-	private final AtomicReference<LexicalParserTokenStream> analyzedTokens = new AtomicReference<>();
 	private Set<AIFile> includedAIs = null;
 	private List<ClassDeclarationInstruction> userClasses = null;
 	private int lineCount = -1;
@@ -73,7 +70,6 @@ public class AIFile {
 	public void setCode(String code) {
 		this.code = code;
 		this.tokens.set(null);
-		this.analyzedTokens.set(null);
 		this.lineCount = -1;
 	}
 	public int getLineCount() {
@@ -222,7 +218,6 @@ public class AIFile {
 
 	public void setTokenStream(LexicalParserTokenStream tokens) {
 		this.tokens.set(tokens);
-		this.analyzedTokens.set(null);
 	}
 
 	/**
@@ -241,25 +236,13 @@ public class AIFile {
 	}
 
 	/**
-	 * Une analyse est passée sur les jetons actuels du fichier, réussie ou non : ses jetons portent
-	 * leurs expressions, que lisent le survol et les références. Des jetons seulement lexés (graphe
-	 * des includes, lecture d'un en-tête) n'en portent aucune.
+	 * Les jetons actuels du fichier portent les expressions d'une analyse de l'éditeur, que lisent
+	 * le survol et les références (cf LexicalParserTokenStream.isAnalyzed). L'état suit les jetons :
+	 * des jetons remplacés ou retirés ne sont plus analysés.
 	 */
 	public boolean hasBeenAnalyzed() {
 		var current = tokens.get();
-		return current != null && analyzedTokens.get() == current;
-	}
-
-	/** Fin d'une analyse qui a lu ce fichier (cf hasBeenAnalyzed). */
-	public void markAnalyzed() {
-		analyzedTokens.set(tokens.get());
-	}
-
-	/** Délie les jetons de l'AST de la dernière analyse (cf LexicalParserTokenStream.clearAnalysis). */
-	public void clearAnalysis() {
-		analyzedTokens.set(null);
-		var current = tokens.get();
-		if (current != null) current.clearAnalysis();
+		return current != null && current.isAnalyzed();
 	}
 
 	public Hover hover(int line, int column) {

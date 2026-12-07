@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public class LexicalParserTokenStream {
 	private ArrayList<Token> tokens;
@@ -15,16 +16,20 @@ public class LexicalParserTokenStream {
 	private final int[] matchingBracket;
 	// Bit i : cf isArrowFunctionAhead, avec le curseur en i. Pré-calculé avec les jetons.
 	private final BitSet arrowAhead;
+	// Les expressions des jetons viennent d'une analyse de l'éditeur (cf isAnalyzed). Partagé avec
+	// les curseurs (reader) : ce sont les mêmes jetons.
+	private final AtomicBoolean analyzed;
 
 	public LexicalParserTokenStream(ArrayList<Token> tokens, Token EOFToken, int[] matchingBracket) {
-		this(tokens, EOFToken, matchingBracket, computeArrowAhead(tokens, matchingBracket));
+		this(tokens, EOFToken, matchingBracket, computeArrowAhead(tokens, matchingBracket), new AtomicBoolean());
 	}
 
-	private LexicalParserTokenStream(ArrayList<Token> tokens, Token EOFToken, int[] matchingBracket, BitSet arrowAhead) {
+	private LexicalParserTokenStream(ArrayList<Token> tokens, Token EOFToken, int[] matchingBracket, BitSet arrowAhead, AtomicBoolean analyzed) {
 		this.tokens = tokens;
 		this.EOFToken = EOFToken;
 		this.matchingBracket = matchingBracket;
 		this.arrowAhead = arrowAhead;
+		this.analyzed = analyzed;
 	}
 
 	/**
@@ -65,7 +70,7 @@ public class LexicalParserTokenStream {
 
 	/** Les mêmes jetons, avec un curseur à soi : le flux d'un fichier sert à toutes les compilations qui le lisent. */
 	public LexicalParserTokenStream reader() {
-		return new LexicalParserTokenStream(tokens, EOFToken, matchingBracket, arrowAhead);
+		return new LexicalParserTokenStream(tokens, EOFToken, matchingBracket, arrowAhead, analyzed);
 	}
 
 	public int getCursor() {
@@ -129,8 +134,22 @@ public class LexicalParserTokenStream {
 
 	/** Délie les jetons de l'AST de la dernière analyse, qu'ils retiennent sinon tout entier. */
 	public void clearAnalysis() {
+		analyzed.set(false);
 		for (var token : tokens) token.clearAnalysis();
 		EOFToken.clearAnalysis();
+	}
+
+	/**
+	 * Les expressions des jetons sont celles d'une analyse de l'éditeur allée au bout (IACompiler.analyze),
+	 * que lisent le survol et les références. Faux pour des jetons seulement lexés (graphe des
+	 * includes, lecture d'un en-tête) ou réanalysés depuis par une compilation de combat.
+	 */
+	public boolean isAnalyzed() {
+		return analyzed.get();
+	}
+
+	public void setAnalyzed(boolean analyzed) {
+		this.analyzed.set(analyzed);
 	}
 
 	public List<Token> getTokens() {

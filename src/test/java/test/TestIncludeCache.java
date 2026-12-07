@@ -1175,8 +1175,8 @@ public class TestIncludeCache {
 		new IACompiler().analyze(file);
 		assertTrue(file.hasBeenAnalyzed());
 
-		// Une compilation de combat qui délie l'AST des jetons
-		file.clearAnalysis();
+		// Compilation qui délie l'AST des jetons
+		file.getTokenStream().clearAnalysis();
 		assertTrue(file.hasBeenParsed());
 		assertFalse(file.hasBeenAnalyzed());
 
@@ -1189,10 +1189,39 @@ public class TestIncludeCache {
 		file.setCode("return 2;");
 		assertFalse(file.hasBeenAnalyzed());
 
-		// Une analyse en échec compte : la refaire sur les mêmes jetons ne poserait rien de plus
+		// Une analyse en échec ordinaire compte : la refaire sur les mêmes jetons ne poserait rien de plus
 		file.setCode("return (;");
 		assertFalse(new IACompiler().analyze(file).success);
 		assertTrue(file.hasBeenAnalyzed());
+	}
+
+	@Test
+	public void aCombatCompilation_replacesTheEditorAnalysis() throws Exception {
+		// Une compilation de combat réanalyse les mêmes jetons sans lier ce que lit le survol
+		String lib = "Lib_" + uniqueId;
+		write(lib + ".leek", "function f() { return 1; }\n");
+		String main = writeMain("include(\"" + lib + "\");\nreturn f();\n");
+		var file = fs.getRoot(0).resolve(main);
+		var libFile = fs.getRoot(0).resolve(lib);
+		new IACompiler().analyze(file);
+		assertTrue(file.hasBeenAnalyzed());
+		assertTrue(libFile.hasBeenAnalyzed());
+
+		assertEquals("1", run(main));
+		assertTrue(file.hasBeenParsed());
+		assertFalse(file.hasBeenAnalyzed());
+		assertFalse(libFile.hasBeenAnalyzed());
+	}
+
+	@Test
+	public void anInterruptedAnalysis_isNotAnalyzed() throws Exception {
+		// Trop d'erreurs : l'analyse s'arrête en route, elle se retentera
+		String main = writeMain("inconnue\n".repeat(10_010));
+		var file = fs.getRoot(0).resolve(main);
+		var result = new IACompiler().analyze(file);
+		assertNotNull(result.tooMuchErrors);
+		assertTrue(file.hasBeenParsed());
+		assertFalse(file.hasBeenAnalyzed());
 	}
 
 	@Test

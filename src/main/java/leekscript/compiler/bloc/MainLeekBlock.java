@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -24,6 +25,7 @@ import leekscript.compiler.AnalyzeError.AnalyzeErrorLevel;
 import leekscript.compiler.IACompiler;
 import leekscript.compiler.Token;
 import leekscript.compiler.JavaWriter;
+import leekscript.compiler.LexicalParserTokenStream;
 import leekscript.compiler.Location;
 import leekscript.compiler.Options;
 import leekscript.compiler.WordCompiler;
@@ -295,6 +297,25 @@ public class MainLeekBlock extends AbstractLeekBlock {
 	// Les noms écrits dans les `import { … }` du programme, avec le module qui les importe
 	private record ImportName(Module importer, Token name) {}
 	private final List<ImportName> mImportNames = new ArrayList<>();
+
+	// Les jetons lus pour chaque fichier du programme ; null si deux passes en ont lu deux différents
+	// (fichier modifié entre-temps) : l'analyse n'est alors celle d'aucun des deux.
+	private final Map<AIFile, LexicalParserTokenStream> mReadTokens = new IdentityHashMap<>();
+
+	public void recordTokens(AIFile file, LexicalParserTokenStream tokens) {
+		if (mReadTokens.containsKey(file) && mReadTokens.get(file) != tokens) {
+			mReadTokens.put(file, null);
+		} else {
+			mReadTokens.put(file, tokens);
+		}
+	}
+
+	/** Pose l'état « analysé » des jetons que le programme a lus (cf LexicalParserTokenStream.isAnalyzed). */
+	public void setReadTokensAnalyzed(boolean analyzed) {
+		for (var tokens : mReadTokens.values()) {
+			if (tokens != null) tokens.setAnalyzed(analyzed);
+		}
+	}
 
 	public void addImportName(Module importer, Token name) {
 		mImportNames.add(new ImportName(importer, name));

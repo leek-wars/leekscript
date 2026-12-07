@@ -102,6 +102,7 @@ public class WordCompiler {
 			mAI.setTokenStream(parser.parse(error -> mAI.getErrors().add(error)));
 		}
 		mTokens = mAI.getTokenStream();
+		if (mMain != null) mMain.recordTokens(mAI, mTokens);
 	}
 
 	// Compteur incrémenté à chaque check. On ne consulte l'horloge que tous les 1024

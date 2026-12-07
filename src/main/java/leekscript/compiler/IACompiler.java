@@ -309,6 +309,7 @@ public class IACompiler {
 		AnalyzeResult result = new AnalyzeResult();
 		this.analyzeStart = System.currentTimeMillis(); // For timeout
 		MainLeekBlock main = null;
+		boolean analyzed = false;
 		try {
 			ai.clearErrors();
 			// Reset version/strict avant PragmaParser pour éviter qu'un pragma précédent
@@ -352,7 +353,11 @@ public class IACompiler {
 				if (error.level == AnalyzeErrorLevel.ERROR) hasError = true;
 			}
 			result.success = !hasError;
+			analyzed = true;
 		} catch (LeekCompilerException e) {
+			// Erreur ordinaire : l'analyse est allée aussi loin qu'elle irait sur ces jetons. Coupée
+			// (temps écoulé, trop d'erreurs), elle se retentera.
+			analyzed = e.getError() != Error.AI_TIMEOUT && e.getError() != Error.TOO_MUCH_ERRORS;
 			if (e.getError() == Error.TOO_MUCH_ERRORS) {
 				result.tooMuchErrors = e;
 			}
@@ -362,9 +367,8 @@ public class IACompiler {
 			ai.getErrors().add(new AnalyzeError(e.getLocation(), AnalyzeErrorLevel.ERROR, e.getError()));
 			addError(e.getLocation(), e.getError(), e.getParameters());
 			result.success = false;
-		} finally {
-			markAnalyzed(ai, main);
 		}
+		if (analyzed && main != null) main.setReadTokensAnalyzed(true);
 		result.informations = informations;
 		return result;
 	}
@@ -401,6 +405,7 @@ public class IACompiler {
 		this.analyzeStart = System.currentTimeMillis(); // For timeout
 		JavaWriter writer = new JavaWriter(true, ai.getJavaClass(), options.enableOperations());
 		writer.options = options;
+		MainLeekBlock main = null;
 		try {
 			ai.clearErrors();
 			PragmaParser.apply(ai);
@@ -408,7 +413,7 @@ public class IACompiler {
 			// On lance la compilation du code de l'IA
 			// Si on est là c'est qu'on a une liste de words correcte, on peut commencer à lire
 			WordCompiler compiler = new WordCompiler(ai, ai.getVersion(), options);
-			MainLeekBlock main = new MainLeekBlock(this, compiler, ai);
+			main = new MainLeekBlock(this, compiler, ai);
 			main.setWordCompiler(compiler);
 			mainBlock = main;
 
@@ -440,21 +445,12 @@ public class IACompiler {
 			ai.getErrors().add(new AnalyzeError(e.getLocation(), AnalyzeErrorLevel.ERROR, e.getError()));
 			addError(e.getLocation(), e.getError(), e.getParameters());
 			throw e;
+		} finally {
+			// Les jetons lus portent maintenant l'AST de cette compilation, sans les noms importés liés
+			// que lit le survol : plus ceux d'une analyse de l'éditeur
+			if (main != null) main.setReadTokensAnalyzed(false);
 		}
 		return writer.getCode();
-	}
-
-	/**
-	 * Le programme `ai` vient d'être analysé pour l'éditeur, avec succès ou non : ses fichiers lus
-	 * jusque-là portent les expressions de cette analyse (cf AIFile.hasBeenAnalyzed). Une analyse
-	 * en échec compte aussi : la refaire sur les mêmes jetons ne poserait rien de plus. La
-	 * compilation d'un combat ne marque rien : elle ne lie pas les noms importés que lit le survol.
-	 */
-	private static void markAnalyzed(AIFile ai, MainLeekBlock main) {
-		ai.markAnalyzed();
-		if (main != null) {
-			for (var file : main.getIncludedAIs()) file.markAnalyzed();
-		}
 	}
 
 	// Le programme de la dernière compilation, pour le backend bytecode qui le lit après le Java

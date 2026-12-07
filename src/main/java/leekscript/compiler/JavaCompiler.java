@@ -83,7 +83,10 @@ public class JavaCompiler {
 		var files = new ArrayList<AIFile>(List.of(file));
 		var main = compiler.getMainBlock();
 		if (main != null) files.addAll(main.getIncludedAIs());
-		for (var f : files) f.clearAnalysis();
+		for (var f : files) {
+			var tokens = f.getTokenStream();
+			if (tokens != null) tokens.clearAnalysis();
+		}
 	}
 
 	/** Fichier du cache disque de la classe de `file`. */
