@@ -2633,7 +2633,7 @@ public class BytecodeWriter {
 		if (type == Type.INT && value.getType().isIntOrReal()) {
 			return new JExpr.Call(new JExpr.Cast(Number.class, expr(mainblock, value)), "longValue", List.of());
 		}
-		if (convertsAsIs(value.getType(), type) && !(typed && value.hasObjectJavaResult())) {
+		if (convertsAsIs(value.getType(), type) && !(typed && (value.hasObjectJavaResult() || leekscript.compiler.JavaWriter.readsMethodAsObject(mainblock, value, type)))) {
 			return expr(mainblock, value);
 		}
 		var converter = containerConverter(type);

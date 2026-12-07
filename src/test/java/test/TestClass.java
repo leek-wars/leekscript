@@ -620,4 +620,15 @@ public class TestClass extends TestCommon {
 		code_v4_("class D { public Array<integer> keys() { return [7] } } class L extends D { public Array<integer> keys() { return [8] } } var d = [new L()][0] return d.keys()").equals("[8]");
 		code_v4_("class D { a = 1 } var d = [new D()][0] return d.keys()").equals("[\"a\"]");
 	}
+
+	@Test
+	public void staticMethodReferenceToTypedFunctionParameter() throws Exception {
+		// Méthode statique nommée nue (`c`) dans sa classe : lue par getField, donc en Object.
+		// Passée à un paramètre `Function<…>` typé, elle doit être castée, sinon COMPILE_JAVA.
+		code_v4_("class U { U r(Function<integer => integer> f) { return this } } class E { static U B = new U() static integer c(integer x) { return x * 3 } static R = [1, B.r(c)] } return E.R").equals("[1, U {}]");
+		code_v4_("class U { integer r(Function<integer => integer> f) { return f(2) } } class E { static U B = new U() static integer c(integer x) { return x * 3 } static R = B.r(c) } return E.R").equals("6");
+		code_v4_("class E { static integer c(integer x) { return x * 3 } static integer ap(Function<integer => integer> f) { return f(2) } static integer go() { return ap(c) } } return E.go()").equals("6");
+		code_v4_("function ap(Function<integer => integer> f) { return f(2) } class E { static integer c(integer x) { return x * 3 } static integer go() { return ap(c) } } return E.go()").equals("6");
+		code_v4_("class E { static integer c(integer x) { return x * 3 } static Function<integer => integer> get() { return c } } return E.get()(2)").equals("6");
+	}
 }

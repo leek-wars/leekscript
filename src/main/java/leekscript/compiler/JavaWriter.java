@@ -29,6 +29,8 @@ import leekscript.compiler.bloc.Module;
 import leekscript.compiler.expression.Expression;
 import leekscript.compiler.expression.LeekAnonymousFunction;
 import leekscript.compiler.expression.LeekFileContent;
+import leekscript.compiler.expression.LeekVariable;
+import leekscript.compiler.expression.LeekVariable.VariableType;
 import leekscript.runner.AI;
 import leekscript.runner.CallableVersion;
 import leekscript.runner.LeekFunctions;
@@ -631,6 +633,19 @@ public class JavaWriter {
 		return type != Type.BIG_INT && type.accepts(valueType) == CastType.EQUALS;
 	}
 
+	/**
+	 * Méthode lue comme valeur par son nom nu dans sa classe (`m`, `sm`) : écrite
+	 * `u_X.getField("m")`, un Object, quoique typée par sa signature. Vers une destination
+	 * Java typée (paramètre `Function<…>`), elle doit être castée, sinon javac la refuse.
+	 * Les autres usages (appel système, comparaison, globale) la gardent telle quelle.
+	 */
+	public static boolean readsMethodAsObject(MainLeekBlock mainblock, Expression value, Type type) {
+		return value.trim() instanceof LeekVariable v
+			&& (v.getVariableType() == VariableType.METHOD || v.getVariableType() == VariableType.STATIC_METHOD)
+			&& mainblock.getWordCompiler().getCurrentClassVariable() != null
+			&& !type.getJavaPrimitiveName(mainblock.getVersion()).equals("Object");
+	}
+
 	private void compileConvert(MainLeekBlock mainblock, int index, Expression value, Type type, boolean parenthesis, boolean typed) {
 
 		// System.out.println("convert " + value.getType() + " to " + type);
@@ -673,7 +688,7 @@ public class JavaWriter {
 		}
 		// Types identiques : la valeur s'écrit telle quelle, sauf un résultat Java en Object vers
 		// une destination typée, converti plus bas comme une valeur any (#5300).
-		if (convertsAsIs(value.getType(), type) && !(typed && value.hasObjectJavaResult())) {
+		if (convertsAsIs(value.getType(), type) && !(typed && (value.hasObjectJavaResult() || readsMethodAsObject(mainblock, value, type)))) {
 			value.writeJavaCode(mainblock, this, parenthesis);
 			return;
 		}
