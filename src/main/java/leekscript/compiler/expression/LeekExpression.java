@@ -1500,14 +1500,13 @@ public class LeekExpression extends Expression {
 	/**
 	 * Prévient les cases que lit l'opérande gauche d'un `??` ou d'un `?:` (cf
 	 * LeekArrayAccess.setNullTested) : la case elle-même, les branches d'un ternaire, le membre
-	 * droit d'un `??` ou `?:` enchaîné, le tableau d'un accès optionnel `a[i]?[j]`.
+	 * droit d'un `??` ou `?:` enchaîné (son membre gauche est prévenu par sa propre analyse).
 	 */
 	private static void markNullTested(Expression expression) {
 		if (expression == null) return;
 		expression = expression.trim();
 		if (expression instanceof LeekArrayAccess cell) {
 			cell.setNullTested();
-			if (cell.isOptional()) markNullTested(cell.getTabular());
 		} else if (expression instanceof LeekTernaire ternary) {
 			markNullTested(ternary.mExpression1);
 			markNullTested(ternary.mExpression2);

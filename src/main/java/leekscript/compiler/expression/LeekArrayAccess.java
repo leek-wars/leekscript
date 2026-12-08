@@ -59,7 +59,7 @@ public class LeekArrayAccess extends Expression {
 	}
 
 	/**
-	 * Case lue par `??` ou `?:` : hors bornes, une case vaut null même quand son type l'exclut (une
+	 * Case lue par `??`, `?:` ou `?[` : hors bornes, une case vaut null même quand son type l'exclut (une
 	 * case de tableau en strict). Sans ce null dans son type, l'opérateur se compilerait comme inutile.
 	 */
 	public void setNullTested() {
@@ -183,6 +183,8 @@ public class LeekArrayAccess extends Expression {
 
 		strict = compiler.getMainBlock().isStrict();
 		warningType = null;
+		// `a[i]?[j]` : `?[` teste lui-même la case qu'il indexe
+		if (optional && mTabular.trim() instanceof LeekArrayAccess container) container.setNullTested();
 		mTabular.analyze(compiler);
 		operations = mTabular.getOperations();
 
@@ -257,7 +259,7 @@ public class LeekArrayAccess extends Expression {
 		// résultat est explicitement typé `element | null`. Utile surtout en mode
 		// strict, où `a[b]` est sinon typé non-null. Résultat nullable ⇒ pas une lvalue.
 		// Une case lue par `??` ou `?:` aussi (cf setNullTested), sauf une case de map présente.
-		if (optional || nullTested && !presentEntry && this.type != Type.VOID && !this.type.canBeNull()) {
+		if (optional || nullTested && !presentEntry && !this.type.canBeNull()) {
 			this.type = Type.compound(this.type, Type.NULL);
 		}
 	}
