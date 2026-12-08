@@ -1501,10 +1501,10 @@ public class LeekExpression extends Expression {
 	 * `a -= x`, `a *= x`, `a /= x`, `a **= x` rendent toujours un nombre : sur une variable qui ne
 	 * peut pas en tenir (un tableau, une chaîne…), l'affectation est incompatible.
 	 */
-	private boolean numberIntoNonNumber(WordCompiler compiler, Type targetType) {
-		return LanguageFeature.ARITHMETIC_ASSIGN_TYPE.enabledIn(compiler.getVersion())
+	private boolean numberIntoNonNumber(Type targetType) {
+		return LanguageFeature.ARITHMETIC_ASSIGN_TYPE.enabledIn(version)
 			&& (mOperator == Operators.MINUSASSIGN || mOperator == Operators.MULTIPLIEASSIGN || mOperator == Operators.DIVIDEASSIGN || mOperator == Operators.POWERASSIGN)
-			&& targetType.accepts(Type.INT) == CastType.INCOMPATIBLE && targetType.accepts(Type.REAL) == CastType.INCOMPATIBLE;
+			&& targetType.accepts(Type.INT_OR_REAL) == CastType.INCOMPATIBLE;
 	}
 
 	/**
@@ -1537,12 +1537,8 @@ public class LeekExpression extends Expression {
 		if (assignTarget() instanceof LeekArrayAccess target) {
 			target.setLeftValue(true);
 		}
-		// `a[i] ?? x`, `a[i] ?: x` : une case peut manquer (indice hors bornes) même quand le
-		// strict type les cases d'un tableau non-null, l'opérateur la lit donc comme `a?[i]`
-		if (mOperator == Operators.COALESCE || mOperator == Operators.ELVIS) {
-			var left = mExpression1;
-			while (left instanceof LeekParenthesis parenthesis) left = parenthesis.getExpression();
-			if (left instanceof LeekArrayAccess cell) cell.setOptional(true);
+		if ((mOperator == Operators.COALESCE || mOperator == Operators.ELVIS) && mExpression1.trim() instanceof LeekArrayAccess cell) {
+			cell.setNullTested();
 		}
 
 		if (mExpression1 != null) mExpression1.analyze(compiler);
@@ -1694,11 +1690,11 @@ public class LeekExpression extends Expression {
 			if (mOperator == Operators.DIVIDEASSIGN) expressionType = targetType.div(mExpression2.getType());
 			if (mOperator == Operators.POWERASSIGN) expressionType = targetType.pow(mExpression2.getType());
 			if (mOperator == Operators.COALESCE_ASSIGN) expressionType = Type.compound(mExpression1.getType(), mExpression2.getType());
+			if (numberIntoNonNumber(targetType)) expressionType = Type.INT_OR_REAL;
 
 			var cast = targetType.accepts(expressionType);
 			if (mOperator == Operators.ASSIGN) cast = NarrowingInfo.warningCast(targetType, mExpression2, cast);
 			cast = compiler.getMainBlock().strictContainerCast(cast, targetType, expressionType);
-			if (numberIntoNonNumber(compiler, targetType)) cast = CastType.INCOMPATIBLE;
 			if (cast == CastType.INCOMPATIBLE) {
 				var level = compiler.getMainBlock().isStrict() ? AnalyzeErrorLevel.ERROR : AnalyzeErrorLevel.WARNING;
 				compiler.addError(new AnalyzeError(getLocation(), level, Error.ASSIGNMENT_INCOMPATIBLE_TYPE, new String[] {

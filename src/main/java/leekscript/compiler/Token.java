@@ -31,6 +31,16 @@ public class Token {
 		this.endColumn = column - 1;
 	}
 
+	public Token(TokenType type, String word, AIFile file, int startLine, int startColumn, int endLine, int endColumn) {
+		this.type = type;
+		this.word = word;
+		this.file = file;
+		this.startLine = startLine;
+		this.startColumn = startColumn;
+		this.endLine = endLine;
+		this.endColumn = endColumn;
+	}
+
 	public Token(TokenType type, String word, Location location) {
 		this.type = type;
 		this.word = word;

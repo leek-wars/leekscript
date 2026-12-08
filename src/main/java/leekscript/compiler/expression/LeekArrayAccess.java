@@ -42,6 +42,7 @@ public class LeekArrayAccess extends Expression {
 	// partent déjà de ANY.
 	private Type type = Type.ANY;
 	private boolean optional = false; // accès indexé optionnel `a?[b]`
+	private boolean nullTested = false; // lu par `??` ou `?:`, cf setNullTested
 	private Type warningType = null; // cf getWarningType
 	private boolean strict; // cf setReturnsObject
 
@@ -55,6 +56,14 @@ public class LeekArrayAccess extends Expression {
 
 	public boolean isOptional() {
 		return optional;
+	}
+
+	/**
+	 * Case lue par `??` ou `?:` : hors bornes, une case de tableau ou de chaîne vaut null même
+	 * quand son type l'exclut. Sans ce null dans son type, l'opérateur se compilerait comme inutile.
+	 */
+	public void setNullTested() {
+		this.nullTested = true;
 	}
 
 	public void setTabular(Expression tabular) {
@@ -245,7 +254,7 @@ public class LeekArrayAccess extends Expression {
 		// renvoie déjà null pour un conteneur null ou un index hors bornes), mais le
 		// résultat est explicitement typé `element | null`. Utile surtout en mode
 		// strict, où `a[b]` est sinon typé non-null. Résultat nullable ⇒ pas une lvalue.
-		if (optional) {
+		if (optional || nullTested && (mTabular.getType() instanceof ArrayType || mTabular.getType() == Type.STRING)) {
 			this.type = Type.compound(this.type, Type.NULL);
 		}
 	}

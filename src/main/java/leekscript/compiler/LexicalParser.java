@@ -600,13 +600,9 @@ public class LexicalParser {
 		}
 		if (i < len) stream.c = content.charAt(i);
 		if (closed) {
-			// Une chaîne sur plusieurs lignes commence sur sa première ligne : addToken la
-			// placerait sur la dernière, avec une colonne de début négative
-			if (lineInc > 0) {
-				addTokenAt(content.substring(start, i), TokenType.VAR_STRING, startLine, startColumn, stream.getLineCounter(), stream.getCharCounter() - 1);
-			} else {
-				addToken(content.substring(start, i), TokenType.VAR_STRING);
-			}
+			// Position de début notée avant le scan : addToken placerait une chaîne sur plusieurs
+			// lignes sur sa dernière ligne, avec une colonne de début négative
+			addTokenAt(content.substring(start, i), TokenType.VAR_STRING, startLine, startColumn, stream.getLineCounter(), stream.getCharCounter() - 1);
 			return true;
 		} else {
 			error.report(new AnalyzeError(new Location(aiFile, stream.getLineCounter(), stream.getCharCounter()), AnalyzeErrorLevel.ERROR, Error.STRING_NOT_CLOSED));
@@ -735,7 +731,7 @@ public class LexicalParser {
 	}
 
 	private void addTokenAt(String word, TokenType type, int startLine, int startColumn, int endLine, int endColumn) {
-		tokens.add(new Token(type, word, new Location(aiFile, startLine, startColumn, endLine, endColumn)));
+		tokens.add(new Token(type, word, aiFile, startLine, startColumn, endLine, endColumn));
 	}
 
 	private static final char BYTE_ORDER_MARK = (char) 0xFEFF;
