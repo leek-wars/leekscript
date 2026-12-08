@@ -267,8 +267,9 @@ public class JavaWriter {
 
 		mCode.append("protected String[] getErrorFiles() { return new String[] {");
 		for (var f : mFilesList) {
-			// javaString échappe \n, \r, etc. ; l'échappement manuel ne les couvrait pas.
-			mCode.append(leekscript.compiler.expression.LeekFileContent.javaString(f.getPath().replace("\\/", "/")));
+			// Seuls les caractères que javac refuse dans un littéral sont échappés : le Java d'un chemin sans fin
+			// de ligne reste le même (les accents restent tels quels)
+			mCode.append("\"" + f.getPath().replace("\\/", "/").replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r") + "\"");
 			mCode.append(", ");
 		}
 		mCode.append("};}\n\n");

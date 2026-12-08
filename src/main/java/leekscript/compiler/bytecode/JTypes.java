@@ -192,6 +192,7 @@ public final class JTypes {
 				char n = literal.charAt(++i);
 				switch (n) {
 					case 'n' -> sb.append('\n');
+					case 'r' -> sb.append('\r');
 					case 't' -> sb.append('\t');
 					case '"' -> sb.append('"');
 					case '\\' -> sb.append('\\');

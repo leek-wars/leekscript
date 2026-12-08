@@ -481,6 +481,9 @@ public class TestString extends TestCommon {
 		code_v4("return length(\"ligne1\r\nligne2\")").equals("14");
 		// Le CR est bien présent dans la chaîne compilée (pas seulement « ça compile »).
 		code_v4("return \"a\rb\" == \"a\" + \"\r\" + \"b\"").equals("true");
+		// En label de `case` aussi (dispatch par un switch Java sur la chaîne)
+		code_v4("switch ('a\rb') { case 'a\rb': return 1 case 'x': return 2 } return 0").equals("1");
+		code_v4("switch ('x') { case 'a\rb': return 1 case 'x': return 2 } return 0").equals("2");
 	}
 
 }
