@@ -2,11 +2,17 @@ package test;
 
 
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.api.Test;
 
 import leekscript.common.Error;
 
+/**
+ * @Isolated : la RAM des maps abandonnées revient quand le GC les ramasse. Avec d'autres tests en
+ * parallèle sur le même tas, elle peut revenir trop tard et faire échouer le cas qui en dépend.
+ */
 @ExtendWith(SummaryExtension.class)
+@Isolated
 public class TestMapStress extends TestCommon {
 
 
