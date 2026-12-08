@@ -161,6 +161,38 @@ public abstract class AbstractLeekBlock extends LeekInstruction {
 		mVariables.put(variable.getName(), variable);
 	}
 
+	// @pure (cf WordCompiler.resolvePurity) : impure = effet de bord direct relevé à l'analyse, puis
+	// appel d'une fonction impure. Champs plutôt que tables de hachage : un hash d'identité calculé
+	// décalerait ceux des autres objets, donc l'ordre d'autres tables et le Java écrit.
+	private boolean mImpure = false;
+	private ArrayList<AbstractLeekBlock> mCallees = null;
+
+	/** Au début de l'analyse du corps : un bloc réanalysé ne cumule pas ses relevés. */
+	protected void resetPurity() {
+		mImpure = false;
+		mCallees = null;
+	}
+
+	public void markImpure() {
+		mImpure = true;
+	}
+
+	public boolean isImpure() {
+		return mImpure;
+	}
+
+	/** Vrai au premier appelé relevé. */
+	public boolean addCallee(AbstractLeekBlock callee) {
+		boolean first = mCallees == null;
+		if (first) mCallees = new ArrayList<>();
+		mCallees.add(callee);
+		return first;
+	}
+
+	public List<AbstractLeekBlock> getCallees() {
+		return mCallees;
+	}
+
 	// Boucle (v5) : effets de son corps, [from, to[ dans MainLeekBlock.preAnalyzedEffects. Un tour
 	// peut relire ce que le précédent a réassigné.
 	private int mLoopEffectsFrom = 0;

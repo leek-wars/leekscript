@@ -285,6 +285,7 @@ public class ClassMethodBlock extends AbstractLeekBlock implements Annotatable, 
 
 	@Override
 	public void analyze(WordCompiler compiler) throws LeekCompilerException {
+		resetPurity();
 		AbstractLeekBlock initialFunction = compiler.getCurrentFunction();
 		compiler.setCurrentFunction(this);
 		compiler.getMainBlock().invalidateFieldNarrowings(); // cf FunctionBlock.analyze

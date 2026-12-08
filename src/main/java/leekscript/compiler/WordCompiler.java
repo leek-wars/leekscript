@@ -2,7 +2,6 @@ package leekscript.compiler;
 
 import java.math.BigInteger;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -90,8 +89,7 @@ public class WordCompiler {
 	// Purity tracking for @pure verification. Side effects and call edges are
 	// recorded per function during analyze(), then resolved transitively after
 	// the whole program is analyzed (a callee may be analyzed after its caller).
-	private final Set<AbstractLeekBlock> mImpureFunctions = new HashSet<>();
-	private final Map<AbstractLeekBlock, Set<AbstractLeekBlock>> mFunctionCallees = new HashMap<>();
+	private final ArrayList<AbstractLeekBlock> mCallers = new ArrayList<>();
 	private final ArrayList<PureCall> mDeferredPureCalls = new ArrayList<>();
 	private record PureCall(FunctionBlock callee, Location location) {}
 	private int mLine;
@@ -3720,12 +3718,12 @@ public class WordCompiler {
 
 	/** Marks the function currently being analyzed as having a direct side effect. */
 	public void recordSideEffect() {
-		mImpureFunctions.add(mCurrentFunction);
+		if (mCurrentFunction != null) mCurrentFunction.markImpure();
 	}
 
 	/** Records that the function currently being analyzed calls {@code callee}. */
 	public void recordCallee(AbstractLeekBlock callee) {
-		mFunctionCallees.computeIfAbsent(mCurrentFunction, k -> new HashSet<>()).add(callee);
+		if (mCurrentFunction != null && mCurrentFunction.addCallee(callee)) mCallers.add(mCurrentFunction);
 	}
 
 	/**
@@ -3748,15 +3746,14 @@ public class WordCompiler {
 		if (mDeferredPureCalls.isEmpty()) return;
 		// Impure = direct side effect, or calls an impure function: propagated to a fixed
 		// point, which handles recursion and mutual recursion without any assumption.
-		var impure = new HashSet<>(mImpureFunctions);
 		boolean changed = true;
 		while (changed) {
 			changed = false;
-			for (var entry : mFunctionCallees.entrySet()) {
-				if (impure.contains(entry.getKey())) continue;
-				for (var callee : entry.getValue()) {
-					if (impure.contains(callee)) {
-						impure.add(entry.getKey());
+			for (var caller : mCallers) {
+				if (caller.isImpure()) continue;
+				for (var callee : caller.getCallees()) {
+					if (callee.isImpure()) {
+						caller.markImpure();
 						changed = true;
 						break;
 					}
@@ -3764,7 +3761,7 @@ public class WordCompiler {
 			}
 		}
 		for (var call : mDeferredPureCalls) {
-			if (impure.contains(call.callee())) {
+			if (call.callee().isImpure()) {
 				PurityChecker.reportNotPure(this, call.location(), call.callee().getName());
 			}
 		}

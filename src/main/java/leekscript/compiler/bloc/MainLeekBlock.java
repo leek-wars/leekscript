@@ -1579,6 +1579,7 @@ public class MainLeekBlock extends AbstractLeekBlock {
 	}
 
 	public void analyze(WordCompiler compiler) throws LeekCompilerException {
+		resetPurity();
 		// for (var global : mGlobalesDeclarations) {
 		// 	global.analyze(compiler);
 		// }
