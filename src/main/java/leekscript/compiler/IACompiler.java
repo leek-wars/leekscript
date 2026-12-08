@@ -75,7 +75,7 @@ public class IACompiler {
 	private final ArrayNode informations = Json.createArray();
 	private AIFile mCurrentAI;
 	private long analyzeStart;
-	// Échéance commune aux compilations d'une même analyse (0 : TIMEOUT_MS à partir de la sienne)
+	// Échéance commune aux compilations d'une même analyse (0 : TIMEOUT_MS à partir du verrou obtenu)
 	private long deadline;
 
 	/**
@@ -143,8 +143,9 @@ public class IACompiler {
 		var includers = fs.getIncluders(ai);
 		var perEntrypoint = new LinkedHashMap<AIFile, AnalyzeResult>();
 		var others = new LinkedHashSet<AIFile>(includers);
+		// Toutes les compilations de l'analyse finissent ensemble : TIMEOUT_MS en tout, ou l'échéance de la requête
 		var bound = requestDeadline.get();
-		long deadline = bound != null ? bound : 0;
+		long deadline = bound != null ? bound : System.currentTimeMillis() + TIMEOUT_MS;
 		// Un fichier équipé sur un poireau est compilé SEUL par le worker, quelle que soit la
 		// façon dont d'autres IA l'incluent : c'est sa propre compilation qui dit s'il est
 		// valide. Il est donc traité en racine même s'il a des includers ; ceux-ci deviennent
@@ -157,7 +158,6 @@ public class IACompiler {
 			var compiler = new IACompiler();
 			compiler.deadline = deadline;
 			var result = compiler.analyze(ai);
-			if (deadline == 0) deadline = compiler.analyzeStart + TIMEOUT_MS;
 			perEntrypoint.put(ai, result);
 			for (var sibling : fs.getIncluders(includesWithUnusedWarnings(ai, result))) {
 				// Une compilation non stricte n'émet aucun UNUSED_* et mergeResults l'écarte du dénominateur
@@ -219,20 +219,22 @@ public class IACompiler {
 
 	/**
 	 * Compile les {@code others} dans {@code perEntrypoint} : au plus {@link #MAX_OTHER_ENTRYPOINTS}, les
-	 * équipés d'abord puis les plus récents, jusqu'à l'échéance {@code deadline} (0 : TIMEOUT_MS après le
-	 * début du premier). Rend ceux qui n'ont pas été compilés ou que l'échéance a coupés.
+	 * équipés d'abord puis les plus récents, jusqu'à l'échéance {@code deadline}. Rend ceux qui n'ont pas
+	 * été compilés ou que l'échéance a coupés.
 	 */
 	private static List<AIFile> analyzeOthers(FileSystem fs, Collection<AIFile> others, Map<AIFile, AnalyzeResult> perEntrypoint, long deadline) {
-		var equipped = new HashSet<AIFile>();
-		for (var file : others) if (fs.isEquipped(file)) equipped.add(file);
 		var ordered = new ArrayList<>(others);
-		ordered.sort(Comparator.comparing((AIFile file) -> !equipped.contains(file))
-				.thenComparing(Comparator.comparingLong(AIFile::getTimestamp).reversed())
-				.thenComparing(AIFile::getPath));
+		if (ordered.size() > 1) {
+			var equipped = new HashSet<AIFile>();
+			for (var file : ordered) if (fs.isEquipped(file)) equipped.add(file);
+			ordered.sort(Comparator.comparing((AIFile file) -> !equipped.contains(file))
+					.thenComparing(Comparator.comparingLong(AIFile::getTimestamp).reversed())
+					.thenComparing(AIFile::getPath));
+		}
 		var incomplete = new ArrayList<AIFile>();
 		int compiled = 0;
 		for (var ep : ordered) {
-			if (compiled >= MAX_OTHER_ENTRYPOINTS || deadline != 0 && System.currentTimeMillis() >= deadline) {
+			if (compiled >= MAX_OTHER_ENTRYPOINTS || System.currentTimeMillis() >= deadline) {
 				incomplete.add(ep);
 				continue;
 			}
@@ -241,8 +243,7 @@ public class IACompiler {
 			compiler.deadline = deadline;
 			perEntrypoint.put(ep, compiler.analyze(ep));
 			compiled++;
-			if (deadline == 0) deadline = compiler.analyzeStart + TIMEOUT_MS;
-			else if (System.currentTimeMillis() >= deadline) incomplete.add(ep);
+			if (System.currentTimeMillis() >= deadline) incomplete.add(ep);
 		}
 		return incomplete;
 	}
