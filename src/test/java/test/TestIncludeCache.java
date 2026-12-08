@@ -953,6 +953,88 @@ public class TestIncludeCache {
 	}
 
 	@Test
+	public void includedByManyEntrypoints_onlyTheMostRecentAreCompiled() throws Exception {
+		// Une bibliothèque incluse par beaucoup d'IA : seules les plus récemment modifiées sont compilées
+		// avec elle, et l'intersection des UNUSED_* n'ayant pas tous ses includers, elle n'en rend aucun
+		// (Main1, sautée, est peut-être celle qui utilise la fonction).
+		write("shared.leek", "function helper() { return 42; }\nreturn unknown_var;\n");
+		int count = IACompiler.MAX_OTHER_ENTRYPOINTS + 2;
+		long base = System.currentTimeMillis() - 100_000;
+		for (int i = 0; i < count; i++) {
+			write("Main" + i + "_" + uniqueId + ".leek", "// @version:4\n// @strict\ninclude(\"shared\");\nreturn 0;");
+			setMtime("Main" + i + "_" + uniqueId + ".leek", base + i * 1000);
+		}
+
+		// La plus ancienne est équipée : elle combat, elle passe avant les autres
+		fs.equipped.add("Main0_" + uniqueId);
+
+		var shared = fs.getRoot(0).resolve("shared");
+		var result = IACompiler.analyzeWithIncludes(shared);
+
+		var compiled = result.perEntrypoint.keySet().stream().map(f -> f.getPath()).toList();
+		assertEquals(IACompiler.MAX_OTHER_ENTRYPOINTS, compiled.size());
+		assertEquals("Main0_" + uniqueId, compiled.get(0), "l'équipée d'abord");
+		assertEquals("Main" + (count - 1) + "_" + uniqueId, compiled.get(1), "puis la plus récente");
+		assertFalse(compiled.contains("Main1_" + uniqueId));
+		assertFalse(compiled.contains("Main2_" + uniqueId));
+		var errors = collectErrors(result.merged);
+		assertFalse(errors.contains(Error.UNUSED_FUNCTION), "dénominateur incomplet : pas d'UNUSED_*");
+		assertTrue(errors.contains(Error.UNKNOWN_VARIABLE_OR_FUNCTION), "les autres problèmes restent");
+	}
+
+	@Test
+	public void manySiblings_capped_ownUnusedWarningsKept() throws Exception {
+		// Fichier racine : ses frères sont plafonnés aussi. Les UNUSED_* des fichiers qu'un frère sauté
+		// inclut ne sont plus rendus, ceux de son propre code (qu'aucun frère ne lit) restent.
+		write("shared.leek", "function helper() { return 42; }\n");
+		int count = IACompiler.MAX_OTHER_ENTRYPOINTS + 3;
+		for (int i = 0; i < count; i++) {
+			write("Sib" + i + "_" + uniqueId + ".leek", "// @version:4\n// @strict\ninclude(\"shared\");\nreturn 0;");
+		}
+		String main = writeMain("// @version:4\n// @strict\ninclude(\"shared\");\nvar inutilisee = 1;\nreturn 0;");
+
+		var result = IACompiler.analyzeWithIncludes(fs.getRoot(0).resolve(main));
+
+		assertEquals(1 + IACompiler.MAX_OTHER_ENTRYPOINTS, result.perEntrypoint.size());
+		var unused = new ArrayList<String>();
+		for (var problem : result.merged.informations) {
+			int ordinal = problem.get(6).intValue();
+			if (ordinal == Error.UNUSED_FUNCTION.ordinal() || ordinal == Error.UNUSED_VARIABLE.ordinal()) unused.add(problem.get(1).stringValue());
+		}
+		assertEquals(List.of(main), unused, "inutilisee reste signalée, helper() (dans shared) non");
+	}
+
+	@Test
+	public void ownUnusedWarningsKeptWhenSiblingsAreCompiled() throws Exception {
+		// Le programme figure dans ses propres includedAIs : il ne doit compter qu'une fois au dénominateur
+		write("shared.leek", "function helper() { return 42; }\n");
+		write("Sib_" + uniqueId + ".leek", "// @version:4\n// @strict\ninclude(\"shared\");\nreturn helper();");
+		String main = writeMain("// @version:4\n// @strict\ninclude(\"shared\");\nvar inutilisee = 1;\nreturn 0;");
+
+		var result = IACompiler.analyzeWithIncludes(fs.getRoot(0).resolve(main));
+
+		assertEquals(2, result.perEntrypoint.size());
+		var errors = collectErrors(result.merged);
+		assertTrue(errors.contains(Error.UNUSED_VARIABLE), "inutilisee, dans le code du programme analysé");
+		assertFalse(errors.contains(Error.UNUSED_FUNCTION), "helper() est utilisée par le frère");
+	}
+
+	@Test
+	public void compilationLockIsPerOwner() throws Exception {
+		write("a.leek", "return 1;");
+		write("b.leek", "return 2;");
+		var a = fs.getRoot(0).resolve("a");
+		var b = fs.getRoot(0).resolve("b");
+		var other = new AIFile("a", "return 1;", 0, INCLUDE_VERSION, new Folder(1, fs), 1, 1, false);
+		assertTrue(IACompiler.lock(a) == IACompiler.lock(b), "un propriétaire : un verrou");
+		for (int owner = 2; owner < 600; owner++) {
+			var file = new AIFile("a", "return 1;", 0, INCLUDE_VERSION, new Folder(owner, fs), owner, owner, false);
+			assertFalse(IACompiler.lock(file) == IACompiler.lock(a), "propriétaire " + owner + " : verrou à part");
+		}
+		assertFalse(IACompiler.lock(other) == IACompiler.lock(a));
+	}
+
+	@Test
 	public void selfEntrypoint_analyzeWithIncludes_sameAsDirectAnalyze() throws Exception {
 		// Fichier sans includer : analyzeWithIncludes doit se comporter
 		// comme une analyse directe et retourner l'erreur normalement.

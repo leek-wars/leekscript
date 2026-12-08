@@ -80,6 +80,11 @@ public abstract class FileSystem {
 		return resolveAll(file.getOwner(), graph(file.getOwner()).getTransitivelyIncluded(file.getPath()));
 	}
 
+	/** Chemins des fichiers que les fichiers {@code paths} de {@code owner} incluent, directement ou non (sans eux-mêmes s'ils ne s'incluent pas). */
+	public Set<String> getTransitivelyIncluded(int owner, Collection<String> paths) {
+		return graph(owner).getTransitivelyIncluded(paths);
+	}
+
 	/**
 	 * Fichiers LeekScript qui lisent le fichier {@code path} de {@code owner} par une fonction à
 	 * argument fichier. Par chemin : le fichier lu peut avoir été supprimé ou renommé.

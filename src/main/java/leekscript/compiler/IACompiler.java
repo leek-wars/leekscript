@@ -5,16 +5,25 @@ import leekscript.compiler.bloc.MainLeekBlock;
 import leekscript.compiler.exceptions.LeekCompilerException;
 import leekscript.compiler.expression.LeekVariable;
 import leekscript.compiler.expression.LeekVariable.VariableType;
+import leekscript.compiler.resolver.FileSystem;
 import leekscript.Util;
 import leekscript.common.Error;
 import leekscript.common.Type;
 
+import java.lang.ref.Reference;
+import java.lang.ref.ReferenceQueue;
+import java.lang.ref.WeakReference;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
 import tools.jackson.databind.JsonNode;
@@ -44,6 +53,14 @@ public class IACompiler {
 
 	public static final long TIMEOUT_MS = 30 * 1000; // 30 seconds
 
+	/**
+	 * Compilations faites en plus de celle du fichier analysé (ses includers, les frères) : les IA
+	 * équipées d'abord (celles qui combattent), puis les plus récemment modifiées, toutes dans le délai
+	 * de la première. Une bibliothèque incluse par des dizaines d'IA en coûtait autant d'analyses
+	 * complètes à chaque frappe.
+	 */
+	public static final int MAX_OTHER_ENTRYPOINTS = 10;
+
 	// Accumulateurs nanos par phase, pour benchmarks. Activés ssi PHASE_TIMINGS_ENABLED.
 	public static volatile boolean PHASE_TIMINGS_ENABLED = false;
 	public static final AtomicLong LEX_NANOS = new AtomicLong();
@@ -58,6 +75,8 @@ public class IACompiler {
 	private final ArrayNode informations = Json.createArray();
 	private AIFile mCurrentAI;
 	private long analyzeStart;
+	// Échéance commune aux compilations d'une même analyse (0 : TIMEOUT_MS à partir de la sienne)
+	private long deadline;
 
 	/**
 	 * Un module importé par deux programmes du même propriétaire est un seul AIFile (le système de
@@ -65,16 +84,34 @@ public class IACompiler {
 	 * servent à chaque compilation qui le lit. Deux lectures du code d'un même propriétaire ne se
 	 * font donc pas en même temps : seule la lecture, javac compile hors du verrou. Le délai d'une
 	 * analyse (TIMEOUT_MS) part du verrou obtenu, l'attente n'y compte pas. Un fichier sans dossier
-	 * (extrait de code) n'importe rien : rien à attendre. Les propriétaires se partagent un nombre
-	 * fixe de verrous : deux qui tombent sur le même ne s'attendent que si leurs lectures se croisent.
+	 * (extrait de code) n'importe rien : rien à attendre. Un verrou par propriétaire, jamais partagé
+	 * avec un autre : la longue analyse de l'un ne fait attendre personne d'autre. Il n'est gardé
+	 * que tant qu'une compilation le tient ou l'attend (référence faible), puis retiré de la table.
 	 */
-	private static final Object[] ownerLocks = new Object[256];
-	static {
-		for (int i = 0; i < ownerLocks.length; i++) ownerLocks[i] = new Object();
+	private static final ConcurrentHashMap<Integer, OwnerLock> ownerLocks = new ConcurrentHashMap<>();
+	private static final ReferenceQueue<Object> releasedLocks = new ReferenceQueue<>();
+
+	private static final class OwnerLock extends WeakReference<Object> {
+		final int owner;
+		OwnerLock(int owner, Object lock) {
+			super(lock, releasedLocks);
+			this.owner = owner;
+		}
 	}
 
 	private static Object ownerLock(AIFile ai) {
-		return ai.getFolder() == null ? new Object() : ownerLocks[ai.getOwner() & (ownerLocks.length - 1)];
+		if (ai.getFolder() == null) return new Object();
+		for (Reference<?> released; (released = releasedLocks.poll()) != null; ) {
+			ownerLocks.remove(((OwnerLock) released).owner, released);
+		}
+		var lock = new Object[1];
+		ownerLocks.compute(ai.getOwner(), (owner, ref) -> {
+			lock[0] = ref != null ? ref.get() : null;
+			if (lock[0] != null) return ref;
+			lock[0] = new Object();
+			return new OwnerLock(owner, lock[0]);
+		});
+		return lock[0];
 	}
 
 	public IACompiler() {}
@@ -104,6 +141,8 @@ public class IACompiler {
 		var fs = LeekScript.getFileSystem();
 		var includers = fs.getIncluders(ai);
 		var perEntrypoint = new LinkedHashMap<AIFile, AnalyzeResult>();
+		var others = new LinkedHashSet<AIFile>(includers);
+		long deadline = 0;
 		// Un fichier équipé sur un poireau est compilé SEUL par le worker, quelle que soit la
 		// façon dont d'autres IA l'incluent : c'est sa propre compilation qui dit s'il est
 		// valide. Il est donc traité en racine même s'il a des includers ; ceux-ci deviennent
@@ -113,23 +152,16 @@ public class IACompiler {
 			// partagent ses includes, pour que la déduplication cross-entrypoints
 			// s'applique aux avertissements sur les fichiers inclus.
 			fs.loadDependencies(ai);
-			var result = new IACompiler().analyze(ai);
+			var compiler = new IACompiler();
+			var result = compiler.analyze(ai);
+			deadline = compiler.analyzeStart + TIMEOUT_MS;
 			perEntrypoint.put(ai, result);
-			var siblings = new LinkedHashSet<AIFile>(includers);
 			for (var sibling : fs.getIncluders(includesWithUnusedWarnings(ai, result))) {
 				// Une compilation non stricte n'émet aucun UNUSED_* et mergeResults l'écarte du dénominateur
-				if (sibling != ai && !siblings.contains(sibling) && PragmaParser.declaresStrict(sibling)) siblings.add(sibling);
-			}
-			for (var sibling : siblings) {
-				fs.loadDependencies(sibling);
-				perEntrypoint.put(sibling, new IACompiler().analyze(sibling));
-			}
-		} else {
-			for (var ep : includers) {
-				fs.loadDependencies(ep);
-				perEntrypoint.put(ep, new IACompiler().analyze(ep));
+				if (sibling != ai && !others.contains(sibling) && PragmaParser.declaresStrict(sibling)) others.add(sibling);
 			}
 		}
+		var skipped = analyzeOthers(fs, others, perEntrypoint, deadline);
 		// `ai` absent de perEntrypoint = fichier inclus : chaque includer est une lecture
 		// légitime du fichier édité, on ne filtre pas — sauf ceux qui le lisent dans une autre
 		// version que celle qu'il déclare (cf. compatibleIncluders).
@@ -150,7 +182,68 @@ public class IACompiler {
 			var ownResult = perEntrypoint.get(ai);
 			if (ownResult != null) merged.includedAIs = ownResult.includedAIs;
 		}
+		if (!skipped.isEmpty()) {
+			// Un fichier que lit une compilation sautée n'a pas tout son dénominateur : un UNUSED_* y
+			// serait peut-être faux (symbole utilisé par elle seule), il n'est pas rendu
+			var unchecked = new HashSet<String>();
+			for (var file : skipped) unchecked.add(file.getPath());
+			unchecked.addAll(fs.getTransitivelyIncluded(ai.getOwner(), unchecked));
+			merged = withoutUnusedWarnings(merged, unchecked);
+		}
 		return new MultiAnalyzeResult(merged, perEntrypoint);
+	}
+
+	/**
+	 * Compile les {@code others} (au plus {@link #MAX_OTHER_ENTRYPOINTS} : les équipés, puis les plus récents)
+	 * jusqu'à l'échéance {@code deadline} (0 : celle de la première), et rend ceux qui ne l'ont pas été.
+	 * Une compilation coupée par l'échéance n'a pas tout lu : elle est sautée elle aussi.
+	 */
+	private static List<AIFile> analyzeOthers(FileSystem fs, Collection<AIFile> others, Map<AIFile, AnalyzeResult> perEntrypoint, long deadline) {
+		var ordered = new ArrayList<>(others);
+		if (ordered.size() > MAX_OTHER_ENTRYPOINTS) {
+			var equipped = new HashSet<AIFile>();
+			for (var file : ordered) if (fs.isEquipped(file)) equipped.add(file);
+			ordered.sort(Comparator.comparing((AIFile file) -> !equipped.contains(file))
+					.thenComparing(Comparator.comparingLong(AIFile::getTimestamp).reversed())
+					.thenComparing(AIFile::getPath));
+		}
+		var skipped = new ArrayList<AIFile>();
+		int compiled = 0;
+		for (var ep : ordered) {
+			if (compiled >= MAX_OTHER_ENTRYPOINTS || deadline != 0 && System.currentTimeMillis() >= deadline) {
+				skipped.add(ep);
+				continue;
+			}
+			fs.loadDependencies(ep);
+			var compiler = new IACompiler();
+			compiler.deadline = deadline;
+			var result = compiler.analyze(ep);
+			if (deadline == 0) {
+				deadline = compiler.analyzeStart + TIMEOUT_MS;
+			} else if (System.currentTimeMillis() >= deadline) {
+				skipped.add(ep);
+				continue;
+			}
+			perEntrypoint.put(ep, result);
+			compiled++;
+		}
+		return skipped;
+	}
+
+	/** {@code result} sans ses UNUSED_* sur les fichiers {@code paths} (une copie s'il en avait). */
+	static AnalyzeResult withoutUnusedWarnings(AnalyzeResult result, Set<String> paths) {
+		if (result.informations == null) return result;
+		var informations = Json.createArray();
+		for (JsonNode problem : result.informations) {
+			if (!isUnusedWarning(problem.get(6).intValue()) || !paths.contains(problem.get(1).stringValue())) informations.add(problem);
+		}
+		if (informations.size() == result.informations.size()) return result;
+		var filtered = new AnalyzeResult();
+		filtered.informations = informations;
+		filtered.includedAIs = result.includedAIs;
+		filtered.success = result.success;
+		filtered.tooMuchErrors = result.tooMuchErrors;
+		return filtered;
 	}
 
 	/**
@@ -239,13 +332,15 @@ public class IACompiler {
 		var fileRelevance = new HashMap<String, Integer>();
 		for (var entry : results.entrySet()) {
 			if (!entry.getKey().isStrict()) continue;
-			fileRelevance.merge(entry.getKey().getPath(), 1, Integer::sum);
+			// Une fois par compilation : ses includedAIs contiennent le programme lui-même (cf MainLeekBlock),
+			// qui sans cela comptait double et perdait ses propres UNUSED_* dès qu'un frère était compilé
+			var files = new HashSet<String>();
+			files.add(entry.getKey().getPath());
 			var result = entry.getValue();
 			if (result != null && result.includedAIs != null) {
-				for (var inc : result.includedAIs) {
-					fileRelevance.merge(inc.getPath(), 1, Integer::sum);
-				}
+				for (var inc : result.includedAIs) files.add(inc.getPath());
 			}
+			for (var file : files) fileRelevance.merge(file, 1, Integer::sum);
 		}
 
 		var unusedFirst = new LinkedHashMap<String, JsonNode>();
@@ -307,7 +402,9 @@ public class IACompiler {
 
 	private AnalyzeResult analyzeUnderLock(AIFile ai) {
 		AnalyzeResult result = new AnalyzeResult();
-		this.analyzeStart = System.currentTimeMillis(); // For timeout
+		// For timeout (WordCompiler : interrompue à analyzeStart + TIMEOUT_MS), au plus tard à l'échéance commune
+		this.analyzeStart = System.currentTimeMillis();
+		if (deadline != 0) this.analyzeStart = Math.min(this.analyzeStart, deadline - TIMEOUT_MS);
 		MainLeekBlock main = null;
 		boolean analyzed = false, cut = false;
 		try {

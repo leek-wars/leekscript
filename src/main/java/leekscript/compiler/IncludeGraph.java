@@ -132,10 +132,14 @@ public class IncludeGraph {
 	 * Main's effectiveTimestamp only walks {A} and misses C entirely.
 	 */
 	public synchronized Set<String> getTransitivelyIncluded(String path) {
+		return getTransitivelyIncluded(List.of(path));
+	}
+
+	/** Réunion des {@link #getTransitivelyIncluded(String)} de chaque chemin, en un seul rafraîchissement. */
+	public synchronized Set<String> getTransitivelyIncluded(Collection<String> paths) {
 		refresh();
 		var result = new HashSet<String>();
-		var queue = new java.util.ArrayDeque<String>();
-		queue.add(path);
+		var queue = new java.util.ArrayDeque<String>(paths);
 		while (!queue.isEmpty()) {
 			var current = queue.poll();
 			result.addAll(fileDeps.getOrDefault(current, Set.of()));
