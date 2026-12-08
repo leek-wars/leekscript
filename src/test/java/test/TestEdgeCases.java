@@ -59,14 +59,18 @@ public class TestEdgeCases extends TestCommon {
 		code_strict_v4_("Array<Array<integer>> a = [[1]]; return a[0][3] ?? 9").equals("9");
 		code_strict_v4_("Array<integer> a = [1, 2]; integer x = a[5] ?? 0; return x").equals("0");
 		code_v4_("Array<integer> a = [1, 2]; return a[5] ?? 0").equals("0");
+		code_strict_v4_("Array<integer> a = [1, 2]; return (a[5]) ?? 0").equals("0");
+		code_strict_v4_("Array<integer> a = [1, 2]; return a[5] ?: 7").equals("7");
+		code_strict_v4_("Array<integer> a = [0, 2]; return a[0] ?: 7").equals("7");
 	}
 
 	@Test
 	public void testStrictArithmeticAssignOnNonNumber() throws Exception {
 		section("Strict: a -= / *= / /= / **= on a variable that cannot hold a number");
-		code_strict_v5_("var a = [1]; a *= 2; return a").error(Error.DANGEROUS_CONVERSION_VARIABLE);
-		code_strict_v5_("var s = 'ab'; s -= 1; return s").error(Error.DANGEROUS_CONVERSION_VARIABLE);
-		code_strict_v5_("Array<integer> a = [1]; a /= 2; return a").error(Error.DANGEROUS_CONVERSION_VARIABLE);
+		code_strict_v5_("var a = [1]; a *= 2; return a").error(Error.ASSIGNMENT_INCOMPATIBLE_TYPE);
+		code_strict_v5_("var s = 'ab'; s -= 1; return s").error(Error.ASSIGNMENT_INCOMPATIBLE_TYPE);
+		code_strict_v5_("Array<integer> a = [1]; a /= 2; return a").error(Error.ASSIGNMENT_INCOMPATIBLE_TYPE);
+		code_v5_("string s = 'a'; s *= 2; return s").warning(Error.ASSIGNMENT_INCOMPATIBLE_TYPE);
 		code_strict_v5_("var x = 5; x *= 2; return x").equals("10");
 		code_strict_v5_("any a = [1]; a *= 2; return a").equals("2");
 		code_strict_v5_("var a = [1]; a += [2]; return a").equals("[1, 2]");

@@ -99,8 +99,8 @@ public enum LanguageFeature {
 	/** En mode strict, un conteneur aux éléments incompatibles ({@code Set<string> s = <1>}) est une erreur, comme {@code string s = 1}. */
 	STRICT_CONTAINER_ELEMENTS(5),
 
-	/** En mode strict, {@code a -= x}, {@code a *= x}, {@code a /= x} ou {@code a **= x} sur une variable qui ne peut pas tenir de nombre (tableau, chaîne…) est une erreur, au lieu d'échouer à l'exécution. */
-	STRICT_ARITHMETIC_ASSIGN(5);
+	/** {@code a -= x}, {@code a *= x}, {@code a /= x} ou {@code a **= x} sur une variable qui ne peut pas tenir de nombre (tableau, chaîne…) est une affectation incompatible : erreur en strict au lieu d'échouer à l'exécution, avertissement sinon. */
+	ARITHMETIC_ASSIGN_TYPE(5);
 
 	public final int since;
 

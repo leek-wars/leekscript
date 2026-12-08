@@ -1499,10 +1499,10 @@ public class LeekExpression extends Expression {
 
 	/**
 	 * `a -= x`, `a *= x`, `a /= x`, `a **= x` rendent toujours un nombre : sur une variable qui ne
-	 * peut pas en tenir (un tableau, une chaîne…), l'affectation échouerait à l'exécution.
+	 * peut pas en tenir (un tableau, une chaîne…), l'affectation est incompatible.
 	 */
 	private boolean numberIntoNonNumber(WordCompiler compiler, Type targetType) {
-		return LanguageFeature.STRICT_ARITHMETIC_ASSIGN.enabledIn(compiler.getVersion())
+		return LanguageFeature.ARITHMETIC_ASSIGN_TYPE.enabledIn(compiler.getVersion())
 			&& (mOperator == Operators.MINUSASSIGN || mOperator == Operators.MULTIPLIEASSIGN || mOperator == Operators.DIVIDEASSIGN || mOperator == Operators.POWERASSIGN)
 			&& targetType.accepts(Type.INT) == CastType.INCOMPATIBLE && targetType.accepts(Type.REAL) == CastType.INCOMPATIBLE;
 	}
@@ -1537,10 +1537,12 @@ public class LeekExpression extends Expression {
 		if (assignTarget() instanceof LeekArrayAccess target) {
 			target.setLeftValue(true);
 		}
-		// `a[i] ?? x` : une case peut manquer (indice hors bornes) même quand le strict type
-		// les cases d'un tableau non-null, `??` la lit donc comme `a?[i]`
-		if (mOperator == Operators.COALESCE && mExpression1 instanceof LeekArrayAccess cell) {
-			cell.setOptional(true);
+		// `a[i] ?? x`, `a[i] ?: x` : une case peut manquer (indice hors bornes) même quand le
+		// strict type les cases d'un tableau non-null, l'opérateur la lit donc comme `a?[i]`
+		if (mOperator == Operators.COALESCE || mOperator == Operators.ELVIS) {
+			var left = mExpression1;
+			while (left instanceof LeekParenthesis parenthesis) left = parenthesis.getExpression();
+			if (left instanceof LeekArrayAccess cell) cell.setOptional(true);
 		}
 
 		if (mExpression1 != null) mExpression1.analyze(compiler);
@@ -1696,6 +1698,7 @@ public class LeekExpression extends Expression {
 			var cast = targetType.accepts(expressionType);
 			if (mOperator == Operators.ASSIGN) cast = NarrowingInfo.warningCast(targetType, mExpression2, cast);
 			cast = compiler.getMainBlock().strictContainerCast(cast, targetType, expressionType);
+			if (numberIntoNonNumber(compiler, targetType)) cast = CastType.INCOMPATIBLE;
 			if (cast == CastType.INCOMPATIBLE) {
 				var level = compiler.getMainBlock().isStrict() ? AnalyzeErrorLevel.ERROR : AnalyzeErrorLevel.WARNING;
 				compiler.addError(new AnalyzeError(getLocation(), level, Error.ASSIGNMENT_INCOMPATIBLE_TYPE, new String[] {
@@ -1705,8 +1708,7 @@ public class LeekExpression extends Expression {
 					targetType.toString(),
 				}));
 			} else if (compiler.getMainBlock().isStrict() && cast.ordinal() >= CastType.SAFE_DOWNCAST.ordinal()) {
-				var level = numberIntoNonNumber(compiler, targetType) ? AnalyzeErrorLevel.ERROR : AnalyzeErrorLevel.WARNING;
-				compiler.addError(new AnalyzeError(getLocation(), level, Error.DANGEROUS_CONVERSION_VARIABLE, new String[] {
+				compiler.addError(new AnalyzeError(getLocation(), AnalyzeErrorLevel.WARNING, Error.DANGEROUS_CONVERSION_VARIABLE, new String[] {
 					mExpression2.toString(),
 					expressionType.toString(),
 					mExpression1.toString(),
