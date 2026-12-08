@@ -1,16 +1,33 @@
 package leekscript.compiler.resolver;
 
 import java.io.FileNotFoundException;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
 import leekscript.compiler.AIFile;
 import leekscript.compiler.Folder;
 import leekscript.compiler.LeekScript;
 
+/**
+ * Les fichiers d'un dossier du disque (CLI, combats locaux). Tout ce qui se lit reste sous la
+ * racine, liens symboliques résolus : un lien qui sort de la racine est introuvable. Le chemin
+ * d'un fichier (AIFile#getPath) est relatif à la racine, séparé par des `/`, comme sur le serveur.
+ */
 public class NativeFileSystem extends FileSystem {
+
+	/** Au-delà, le listage de la racine (graphe des includes, fichiers des IA JS/Python) s'arrête. */
+	static final int MAX_LISTED_FILES = 5000;
+	static final int MAX_LISTED_DEPTH = 16;
 
 	private final Folder root;
 
@@ -39,7 +56,6 @@ public class NativeFileSystem extends FileSystem {
 
 	@Override
 	public AIFile getFileById(int id, int farmer) {
-		// System.out.println("NativeFileSystem.getFileById() " + id + " " + farmer);
 		return null;
 	}
 
@@ -48,18 +64,39 @@ public class NativeFileSystem extends FileSystem {
 		return root;
 	}
 
+	/** La racine d'un dossier : l'ancêtre qui est son propre parent. */
+	private static Folder topOf(Folder folder) {
+		var current = folder;
+		for (int i = 0; i < 10_000 && current.getParent() != null && current.getParent() != current; i++) {
+			current = current.getParent();
+		}
+		return current;
+	}
+
+	private static Path absolute(Folder folder) {
+		return Paths.get(folder.getName()).toAbsolutePath().normalize();
+	}
+
 	/**
-	 * Resolve `name` under `folderRoot` and reject any path that escapes the
-	 * root (e.g. `name = "../../etc/passwd"`). Used in CLI dev mode; production
-	 * uses a DB-backed FileSystem so this never runs in a worker.
+	 * `name` résolu depuis le dossier `folder`, s'il reste sous la racine de `folder`, liens
+	 * symboliques compris ; sinon (ou s'il n'existe pas) null.
 	 */
-	private static Path resolveSafe(Path folderRoot, String name) {
-		Path absoluteRoot = folderRoot.toAbsolutePath().normalize();
-		Path resolved = absoluteRoot.resolve(name).normalize();
-		if (!resolved.startsWith(absoluteRoot)) {
+	private static Path resolveSafe(Folder folder, String name) {
+		try {
+			Path rootPath = absolute(topOf(folder));
+			Path resolved = absolute(folder).resolve(name).normalize();
+			if (!resolved.startsWith(rootPath)) return null;
+			if (!resolved.toRealPath().startsWith(rootPath.toRealPath())) return null;
+			return resolved;
+		} catch (Exception e) {
 			return null;
 		}
-		return resolved;
+	}
+
+	/** Chemin de `path` depuis la racine de `folder`, avec des `/`. */
+	private static String relativePath(Folder folder, Path path) {
+		var relative = absolute(topOf(folder)).relativize(path).toString();
+		return path.getFileSystem().getSeparator().equals("/") ? relative : relative.replace(path.getFileSystem().getSeparator(), "/");
 	}
 
 	/** Le dernier élément d'un chemin, le chemin lui-même s'il n'en a pas (racine). */
@@ -70,35 +107,21 @@ public class NativeFileSystem extends FileSystem {
 
 	@Override
 	public Folder findFolder(String name, Folder folder) {
-		try {
-			Path folderRoot = Paths.get(folder.getName());
-			Path resolvedPath = resolveSafe(folderRoot, name);
-			if (resolvedPath == null) return null;
-
-			return new Folder(0, folder.getOwner(), resolvedPath.toString(), baseName(resolvedPath), folder, this.root, this, System.currentTimeMillis());
-
-		} catch (Exception e) {
-			return null;
-		}
+		Path resolvedPath = resolveSafe(folder, name);
+		if (resolvedPath == null || !Files.isDirectory(resolvedPath)) return null;
+		return new Folder(0, folder.getOwner(), resolvedPath.toString(), baseName(resolvedPath), folder, topOf(folder), this, System.currentTimeMillis());
 	}
 
 	@Override
 	public AIFile findFile(String name, Folder folder) throws FileNotFoundException {
+		Path resolvedPath = resolveSafe(folder, name);
+		if (resolvedPath == null || !Files.isRegularFile(resolvedPath)) throw new FileNotFoundException(name);
 		try {
-			Path folderRoot = Paths.get(folder.getName());
-			Path resolvedPath = resolveSafe(folderRoot, name);
-			if (resolvedPath == null) throw new FileNotFoundException();
-
 			String code = Files.readString(resolvedPath, StandardCharsets.UTF_8);
-
-			long timestamp = resolvedPath.toFile().lastModified();
-
-			return new AIFile(name, code, timestamp, LeekScript.LATEST_VERSION, folder, folder.getOwner(), resolvedPath.toString().hashCode() & 0xfffffff, false);
-
-		} catch (FileNotFoundException e) {
-			throw e;
+			long timestamp = Files.getLastModifiedTime(resolvedPath).toMillis();
+			return new AIFile(relativePath(folder, resolvedPath), code, timestamp, LeekScript.LATEST_VERSION, folder, folder.getOwner(), resolvedPath.toString().hashCode() & 0xfffffff, false);
 		} catch (Exception e) {
-			throw new FileNotFoundException();
+			throw new FileNotFoundException(name);
 		}
 	}
 
@@ -109,17 +132,14 @@ public class NativeFileSystem extends FileSystem {
 
 	@Override
 	public long getAITimestamp(AIFile ai) {
-		// Renvoyer le mtime réel pour que le cache de Folder.resolve fonctionne :
-		// la vérif `currentTimestamp > 0 && currentTimestamp == ai.getTimestamp()`
-		// échoue tant qu'on renvoie 0, et chaque include relance findFile() en créant
-		// un nouvel AIFile — la dédup `mIncluded.contains(ai)` (par référence) casse
-		// alors et chaque classe est parsée une fois par chemin d'include.
+		// Le mtime réel, pour que le cache de Folder.resolve serve : avec 0, chaque include relance
+		// findFile() et crée un nouvel AIFile, et chaque classe est analysée une fois par chemin d'include
+		if (ai.getFolder() == null) return 0;
+		Path resolved = resolveSafe(topOf(ai.getFolder()), ai.getPath());
+		if (resolved == null) return 0;
 		try {
-			Path folderRoot = Paths.get(ai.getFolder().getName());
-			Path resolved = resolveSafe(folderRoot, ai.getName());
-			if (resolved == null) return 0;
-			return resolved.toFile().lastModified();
-		} catch (Exception e) {
+			return Files.getLastModifiedTime(resolved).toMillis();
+		} catch (IOException e) {
 			return 0;
 		}
 	}
@@ -132,4 +152,51 @@ public class NativeFileSystem extends FileSystem {
 		return 0;
 	}
 
+	/**
+	 * Les fichiers sous la racine, chemin → mtime, sans suivre les liens symboliques ni entrer dans
+	 * `.git` ou `node_modules` (les autres fichiers « point » s'incluent comme les autres). Borné : lancé depuis un dossier immense, le
+	 * listage s'arrête plutôt que de tout parcourir à chaque requête du graphe des includes.
+	 */
+	@Override
+	public Map<String, Long> listAllTimestamps(int owner) {
+		var folder = getRoot(owner);
+		var result = new LinkedHashMap<String, Long>();
+		if (folder == null) return result;
+		Path rootPath = absolute(folder);
+		try {
+			Files.walkFileTree(rootPath, java.util.EnumSet.noneOf(java.nio.file.FileVisitOption.class), MAX_LISTED_DEPTH, new SimpleFileVisitor<>() {
+				@Override
+				public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
+					if (dir.equals(rootPath)) return FileVisitResult.CONTINUE;
+					var name = baseName(dir);
+					return name.equals(".git") || name.equals("node_modules") ? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE;
+				}
+				@Override
+				public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
+					if (!attrs.isRegularFile()) return FileVisitResult.CONTINUE;
+					result.put(relativePath(folder, file.normalize()), attrs.lastModifiedTime().toMillis());
+					return result.size() >= MAX_LISTED_FILES ? FileVisitResult.TERMINATE : FileVisitResult.CONTINUE;
+				}
+				@Override
+				public FileVisitResult visitFileFailed(Path file, IOException e) {
+					return FileVisitResult.CONTINUE;
+				}
+			});
+		} catch (IOException e) {
+			// Racine illisible : rien à lister
+		}
+		return result;
+	}
+
+	@Override
+	public Iterable<AIFile> listAllFiles(int owner) {
+		var folder = getRoot(owner);
+		List<AIFile> files = new ArrayList<>();
+		if (folder == null) return files;
+		for (var path : listAllTimestamps(owner).keySet()) {
+			var file = resolveOrNull(folder, path);
+			if (file != null) files.add(file);
+		}
+		return files;
+	}
 }

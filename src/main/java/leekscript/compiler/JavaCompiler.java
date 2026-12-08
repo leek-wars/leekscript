@@ -1,13 +1,10 @@
 package leekscript.compiler;
 
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.StringWriter;
 import java.lang.ref.ReferenceQueue;
 import java.lang.ref.SoftReference;
-import java.net.URL;
-import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
@@ -49,8 +46,11 @@ public class JavaCompiler {
 		}
 	}
 
+	/** Dossier du cache disque par défaut, relatif au dossier courant (cf setCacheDirectory). */
 	public final static String IA_PATH = "ai";
-	private static javax.tools.JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
+	private static volatile File cacheDirectory = new File(IA_PATH);
+	/** Null sur un JRE sans javac : seul le backend bytecode compile alors. */
+	private static final javax.tools.JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
 	private static final Semaphore compileSemaphore = new Semaphore(4);
 	private static String classpath;
 	private static List<String> arguments = new ArrayList<>();
@@ -91,7 +91,61 @@ public class JavaCompiler {
 
 	/** Fichier du cache disque de la classe de `file`. */
 	private static File cacheFile(AIFile file, String extension) {
-		return Paths.get(IA_PATH, file.getJavaClass() + extension).toFile();
+		return new File(cacheDirectory, file.getJavaClass() + extension);
+	}
+
+	/**
+	 * Où se range le cache disque des classes compilées (IA_PATH par défaut). Les classes s'y
+	 * rechargent sans recompilation : seul l'utilisateur qui lance les IA doit pouvoir y écrire.
+	 */
+	public static void setCacheDirectory(File directory) {
+		cacheDirectory = directory;
+	}
+
+	public static File getCacheDirectory() {
+		return cacheDirectory;
+	}
+
+	/**
+	 * Le dossier de cache de l'utilisateur pour l'application `name` : `$XDG_CACHE_HOME/name`, sinon
+	 * `%LOCALAPPDATA%\name` (Windows), `~/Library/Caches/name` (macOS) ou `~/.cache/name`. Créé au
+	 * besoin, lisible par l'utilisateur seul quand le système de fichiers a des droits POSIX.
+	 */
+	public static File userCacheDirectory(String name) throws IOException {
+		String base = System.getenv("XDG_CACHE_HOME");
+		if (base == null || base.isEmpty() || !Paths.get(base).isAbsolute()) {
+			var os = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);
+			var home = System.getProperty("user.home");
+			var localAppData = System.getenv("LOCALAPPDATA");
+			if (os.startsWith("windows") && localAppData != null && !localAppData.isEmpty()) base = localAppData;
+			else if (os.startsWith("mac")) base = Paths.get(home, "Library", "Caches").toString();
+			else base = Paths.get(home, ".cache").toString();
+		}
+		var directory = Paths.get(base, name);
+		if (!Files.isDirectory(directory)) {
+			Files.createDirectories(directory);
+			try {
+				Files.setPosixFilePermissions(directory, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+			} catch (UnsupportedOperationException e) {
+				// Pas de droits POSIX (Windows) : le profil de l'utilisateur est déjà à lui seul
+			}
+		}
+		return directory.toFile();
+	}
+
+	/** Écrit `bytes` dans `target` d'un coup : qui le lit voit l'ancien contenu ou le nouveau, jamais un mélange. */
+	private static void writeAtomically(File target, byte[] bytes) throws IOException {
+		var temporary = Files.createTempFile(target.toPath().toAbsolutePath().getParent(), ".tmp-", null);
+		try {
+			Files.write(temporary, bytes);
+			try {
+				Files.move(temporary, target.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+			} catch (java.nio.file.AtomicMoveNotSupportedException e) {
+				Files.move(temporary, target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+			}
+		} finally {
+			Files.deleteIfExists(temporary);
+		}
 	}
 
 	public static int getCacheSize() {
@@ -108,7 +162,7 @@ public class JavaCompiler {
 				try {
 					// Bloque jusqu'à ce qu'une référence soit collectée
 					var ref = (AIClassSoftReference) refQueue.remove();
-					System.out.println("[SoftRef GC] Class " + ref.className + " was garbage collected");
+					System.err.println("[SoftRef GC] Class " + ref.className + " was garbage collected");
 					// Nettoie l'entrée orpheline du cache
 					aiCache.remove(ref.className);
 				} catch (InterruptedException e) {
@@ -120,17 +174,6 @@ public class JavaCompiler {
 		monitor.start();
 	}
 
-	/**
-	 * Hash stable de (entrypoint mtime, transitively-included [path, mtime]). Toute
-	 * modification — mtime forward, mtime backward, fichier ajouté, fichier supprimé,
-	 * include renommé — produit une valeur différente, donc le cache se valide par
-	 * égalité plutôt que par max-comparaison. Un max() perd l'info quand un include
-	 * disparaît ou recule en mtime alors que l'entrypoint domine déjà le max.
-	 *
-	 * Always asks the FileSystem for the include set rather than reusing
-	 * AIFile.includedAIs : that field can be stale (set to {} when an include was
-	 * unresolvable, then never refreshed) which silently wedges cache invalidation.
-	 */
 	/** Signature du cache disque et taille du bytecode, notée sur la 2e ligne. */
 	private record CachedSignature(long signature, long bytecodeSize) {}
 
@@ -147,18 +190,73 @@ public class JavaCompiler {
 
 	private static void writeSignatureFile(File f, long sig, long bytecodeSize) {
 		try {
-			java.nio.file.Files.writeString(f.toPath(), sig + "\n" + bytecodeSize);
+			writeAtomically(f, (sig + "\n" + bytecodeSize).getBytes(StandardCharsets.UTF_8));
 		} catch (Exception e) {
 			// best effort : disk cache won't validate next run, but RAM cache still works
 		}
 	}
 
+	/** Taille du bytecode notée dans le cache disque de la classe `javaClass`, -1 si absente. */
+	public static long cachedBytecodeSize(String javaClass) {
+		var signature = readSignatureFile(new File(cacheDirectory, javaClass + ".sig"));
+		return signature != null ? signature.bytecodeSize() : -1;
+	}
+
+	/**
+	 * Empreinte du classpath (chemin, taille et date de chaque entrée) : un autre jar de leekscript
+	 * ou du générateur produit d'autres classes pour le même source.
+	 */
+	private static final long CLASSPATH_FINGERPRINT = classpathFingerprint();
+
+	private static long classpathFingerprint() {
+		long hash = Runtime.version().toString().hashCode();
+		for (var entry : System.getProperty("java.class.path", "").split(java.util.regex.Pattern.quote(File.pathSeparator))) {
+			var f = new File(entry);
+			hash = hash * 31 + entry.hashCode();
+			hash = hash * 31 + f.length();
+			hash = hash * 31 + f.lastModified();
+		}
+		return hash;
+	}
+
+	/** Le SHA-256 (64 premiers bits) du dernier source haché par classe, tant que ce source est en mémoire. */
+	private record SourceHash(java.lang.ref.WeakReference<String> code, long hash) {}
+	private static final ConcurrentHashMap<String, SourceHash> sourceHashes = new ConcurrentHashMap<>();
+
+	/** Les 64 premiers bits du SHA-256 du source du fichier ; recalculé seulement quand son texte change. */
+	private static long sourceHash(AIFile file) {
+		var code = file.getCode();
+		if (code == null) return 0;
+		var known = sourceHashes.get(file.getJavaClass());
+		if (known != null && known.code().get() == code) return known.hash();
+		try {
+			var digest = java.security.MessageDigest.getInstance("SHA-256").digest(code.getBytes(StandardCharsets.UTF_8));
+			long hash = java.nio.ByteBuffer.wrap(digest).getLong();
+			sourceHashes.put(file.getJavaClass(), new SourceHash(new java.lang.ref.WeakReference<>(code), hash));
+			return hash;
+		} catch (java.security.NoSuchAlgorithmException e) {
+			throw new IllegalStateException(e);
+		}
+	}
+
+	/**
+	 * Signature d'un programme compilé : son source (SHA-256) et son mtime, le chemin et le mtime de
+	 * chacun de ses includes (transitifs), les options de compilation et le classpath. Le cache se
+	 * valide par égalité : un mtime qui recule, un include ajouté, supprimé ou renommé, une autre
+	 * option ou un autre jar donnent une autre valeur.
+	 *
+	 * Les includes se demandent toujours au FileSystem : AIFile.includedAIs peut être périmé (vide
+	 * quand un include ne se résolvait pas, jamais rafraîchi ensuite).
+	 */
 	// Les tests d'un module (`options.tests()`) n'ont pas les classes de son IA de combat (les
 	// dépendances de test en plus) : chacun sa signature, l'un ne se charge jamais pour l'autre
 	private static long signature(AIFile file, Options options) {
 		var fs = LeekScript.getFileSystem();
 		long sig = file.getTimestamp();
 		if (options.tests()) sig = sig * 31 + 1;
+		sig = sig * 31 + sourceHash(file);
+		sig = sig * 31 + java.util.Objects.hash(options.version(), options.strict(), options.enableOperations(), options.useExtra(), file.getRootClass());
+		sig = sig * 31 + CLASSPATH_FINGERPRINT;
 		var includes = fs != null ? fs.loadIncludedAIs(file) : null;
 		if (includes == null || fs == null) return sig;
 		// Polynomial hash, position-dependent : un git pull qui pousse main.mtime ==
@@ -173,7 +271,51 @@ public class JavaCompiler {
 		return sig;
 	}
 
-	/** Sous-dossier d'IA_PATH où se rangent les groupes compilés des programmes à packages. */
+	/** Début d'une archive des classes d'un programme (cf writeClasses). */
+	private static final int CLASSES_MAGIC = 0x4c57_4331;
+
+	/**
+	 * Les classes d'un programme sans package (l'IA et ses classes internes) en un seul fichier,
+	 * écrit d'un coup, sa signature en tête. Rechargées toutes ensemble : une recompilation qui le
+	 * remplace ne change rien à une IA déjà chargée, et deux noms qui ne diffèrent que par la casse
+	 * (`class a`, `class A`) ne se confondent pas sur un disque insensible à la casse.
+	 */
+	private static void writeClasses(File target, long signature, Map<String, byte[]> classes) throws IOException {
+		var bytes = new java.io.ByteArrayOutputStream();
+		try (var out = new java.io.DataOutputStream(bytes)) {
+			out.writeInt(CLASSES_MAGIC);
+			out.writeLong(signature);
+			out.writeInt(classes.size());
+			for (var entry : new java.util.TreeMap<>(classes).entrySet()) {
+				out.writeUTF(entry.getKey());
+				out.writeInt(entry.getValue().length);
+				out.write(entry.getValue());
+			}
+		}
+		writeAtomically(target, bytes.toByteArray());
+	}
+
+	/** Les classes de l'archive `file` si elle a la signature `signature`, sinon null. */
+	private static Map<String, byte[]> readClasses(File file, long signature) {
+		try (var in = new java.io.DataInputStream(new java.io.BufferedInputStream(Files.newInputStream(file.toPath())))) {
+			if (in.readInt() != CLASSES_MAGIC || in.readLong() != signature) return null;
+			int count = in.readInt();
+			var classes = new java.util.HashMap<String, byte[]>();
+			for (int i = 0; i < count; i++) {
+				var name = in.readUTF();
+				int length = in.readInt();
+				if (length < 0 || length > file.length()) return null;
+				var bytes = new byte[length];
+				in.readFully(bytes);
+				classes.put(name, bytes);
+			}
+			return classes;
+		} catch (IOException | RuntimeException e) {
+			return null;
+		}
+	}
+
+	/** Sous-dossier du cache disque où se rangent les groupes compilés des programmes à packages. */
 	public static final String PACKAGES_PATH = "p";
 
 	/**
@@ -195,14 +337,14 @@ public class JavaCompiler {
 
 	/**
 	 * Note où sont les classes du programme sur le disque : dans les dossiers `packages` (programme
-	 * à packages), sinon à plat dans IA_PATH. Un programme qui change de sorte ne doit pas retrouver
+	 * à packages), sinon dans son archive (cf writeClasses). Un programme qui change de sorte ne doit pas retrouver
 	 * ses classes de l'autre sorte, périmées. `packages` null : un de ses groupes n'est pas en cache.
 	 */
-	private static void writeManifest(File manifest, File flatClass, boolean hasPackages, List<File> packages) throws LeekScriptException {
+	private static void writeManifest(File manifest, File flatClasses, boolean hasPackages, List<File> packages) throws LeekScriptException {
 		try {
-			if (hasPackages) flatClass.delete();
+			if (hasPackages) Files.deleteIfExists(flatClasses.toPath());
 			if (hasPackages && packages != null) {
-				java.nio.file.Files.writeString(manifest.toPath(), packages.stream().map(File::getPath).collect(java.util.stream.Collectors.joining("\n")));
+				writeAtomically(manifest, packages.stream().map(File::getPath).collect(java.util.stream.Collectors.joining("\n")).getBytes(StandardCharsets.UTF_8));
 			} else {
 				manifest.delete();
 			}
@@ -241,7 +383,7 @@ public class JavaCompiler {
 	/** Le cache des packages du programme compilé par javac, ses groupes posés (cf bytecodePackageCache). */
 	private static PackageCache packageCache(AIFile file, Options options) {
 		var code = file.getCompiledCode();
-		var cache = new PackageCache(new File(IA_PATH, PACKAGES_PATH), options.useCache());
+		var cache = new PackageCache(new File(cacheDirectory, PACKAGES_PATH), options.useCache());
 		cache.add(PackageCache.PROGRAM_GROUP, file.getJavaClass(), code.getJavaCode());
 		for (var module : code.getModules()) cache.add(module.group(), module.className(), module.javaCode());
 		return cache;
@@ -259,7 +401,7 @@ public class JavaCompiler {
 		for (var entry : bytecode.classes().entrySet()) {
 			byRoot.computeIfAbsent(PackageCache.topLevel(entry.getKey()), k -> new java.util.TreeMap<>()).put(entry.getKey(), entry.getValue());
 		}
-		var cache = new PackageCache(new File(IA_PATH, PACKAGES_PATH), options.useCache(), "bytecode");
+		var cache = new PackageCache(new File(cacheDirectory, PACKAGES_PATH), options.useCache(), "bytecode");
 		for (var root : bytecode.roots().entrySet()) {
 			cache.add(root.getValue(), root.getKey(), PackageCache.fingerprint(byRoot.getOrDefault(root.getKey(), new java.util.TreeMap<>())));
 		}
@@ -292,6 +434,9 @@ public class JavaCompiler {
 	 * LeekScript de la première classe fautive, qu'elle soit celle de l'IA ou celle d'un module.
 	 */
 	private static Map<String, byte[]> javac(AIFile file, List<PackageCache.Unit> units, List<File> classpath) throws LeekScriptException {
+		if (compiler == null) {
+			throw new LeekScriptException(Error.COMPILE_JAVA, "No Java compiler (javac) in this runtime: run with a JDK, not a JRE");
+		}
 		SimpleFileManager fileManager;
 		var output = new StringWriter();
 		boolean result;
@@ -361,7 +506,7 @@ public class JavaCompiler {
 		var ref = aiCache.get(file.getJavaClass());
 		var entry = ref != null ? ref.get() : null;
 		if (ref != null && entry == null) {
-			System.out.println("[SoftRef] Class " + file.getJavaClass() + " was garbage collected, reloading");
+			System.err.println("[SoftRef] Class " + file.getJavaClass() + " was garbage collected, reloading");
 		}
 		if (entry == null || file.getTimestamp() <= 0 || entry.signature != signature(file, options)) {
 			return null;
@@ -369,6 +514,7 @@ public class JavaCompiler {
 		try {
 			var ai = (AI) entry.clazz.getDeclaredConstructor().newInstance();
 			ai.setId(file.getId());
+			ai.setFile(file);
 			ai.setLinesFile(lines);
 			ai.chargeCodeRAM(entry.bytecodeSize);
 			return ai;
@@ -417,8 +563,7 @@ public class JavaCompiler {
 
 	public static AI compile(AIFile file, Options options) throws LeekScriptException, LeekCompilerException {
 
-		var root = new File(IA_PATH);
-		if (!root.exists()) root.mkdir();
+		if (options.useCache() && !cacheDirectory.exists()) cacheDirectory.mkdirs();
 
 		AI cached = loadFromRamCache(file, cacheFile(file, ".lines"), options);
 		if (cached != null) return cached;
@@ -438,7 +583,7 @@ public class JavaCompiler {
 	}
 
 	private static AI compileUnderLock(AIFile file, Options options) throws LeekScriptException, LeekCompilerException {
-		File compiled = cacheFile(file, ".class");
+		File compiled = cacheFile(file, ".classes");
 		File lines = cacheFile(file, ".lines");
 		// Sidecar storing the signature of the source set captured at compile time.
 		// Disk cache validity = byte-equal sig file (signature is a non-monotonic
@@ -452,17 +597,15 @@ public class JavaCompiler {
 		long sig = signature(file, options);
 		boolean diskCache = options.useCache() && file.getTimestamp() > 0;
 		// Programme v5 à packages (il a un manifeste) : ses classes sont dans les dossiers de ses
-		// groupes, jamais à plat dans IA_PATH
+		// groupes, jamais dans une archive
 		boolean packaged = options.useCache() && manifest.exists();
-		var onDisk = diskCache && (packaged || compiled.exists() && compiled.length() != 0) ? readSignatureFile(sigFile) : null;
-		var packagedClasses = packaged && onDisk != null && onDisk.signature() == sig ? readPackagedClasses(manifest) : null;
-		if (onDisk != null && onDisk.signature() == sig && (!packaged || packagedClasses != null)) {
+		var onDisk = diskCache && (packaged || compiled.exists()) ? readSignatureFile(sigFile) : null;
+		var diskClasses = onDisk == null || onDisk.signature() != sig ? null
+			: packaged ? readPackagedClasses(manifest) : readClasses(compiled, sig);
+		if (diskClasses != null) {
 			try {
-				// ClassLoader éphémère par AI pour permettre le GC des classes ;
-				// ne pas le close, ça invaliderait la classe chargée.
-				@SuppressWarnings("resource")
-				var classLoader = packaged ? inMemoryLoader(packagedClasses)
-					: new URLClassLoader(new URL[] { new File(IA_PATH).toURI().toURL() }, JavaCompiler.class.getClassLoader());
+				// ClassLoader éphémère par AI pour permettre le GC des classes
+				var classLoader = inMemoryLoader(diskClasses);
 				var clazz = classLoader.loadClass(file.getJavaClass());
 				var entry = new AIClassEntry(clazz, sig, onDisk.bytecodeSize());
 				aiCache.put(file.getJavaClass(), new AIClassSoftReference(file.getJavaClass(), entry, refQueue));
@@ -489,7 +632,7 @@ public class JavaCompiler {
 			if (analysisFailure != null) throw analysisFailure;
 		}
 		try {
-			var ai = compileFresh(file, options);
+			var ai = compileFresh(file, options, sig);
 			if (failureCache) CompileFailureCache.remove(file.getJavaClass(), failureFile);
 			return ai;
 		} catch (LeekScriptException e) {
@@ -505,8 +648,8 @@ public class JavaCompiler {
 	}
 
 	/** Analyse, écriture et chargement des classes d'un programme absent des caches ; sous le verrou de sa compilation. */
-	private static AI compileFresh(AIFile file, Options options) throws LeekScriptException, LeekCompilerException {
-		File compiled = cacheFile(file, ".class");
+	private static AI compileFresh(AIFile file, Options options, long sig) throws LeekScriptException, LeekCompilerException {
+		File compiled = cacheFile(file, ".classes");
 		File java = cacheFile(file, ".java");
 		File lines = cacheFile(file, ".lines");
 		File sigFile = cacheFile(file, ".sig");
@@ -561,17 +704,15 @@ public class JavaCompiler {
 			// (le Java seulement s'il a été écrit ; un ancien fichier d'une compilation javac ne doit pas rester)
 			try {
 				if (javaWritten) {
-					FileOutputStream javaOutput = new FileOutputStream(java);
-					javaOutput.write(file.getCompiledCode().getJavaCode().getBytes(StandardCharsets.UTF_8));
-					javaOutput.close();
+					writeAtomically(java, file.getCompiledCode().getJavaCode().getBytes(StandardCharsets.UTF_8));
 					for (var module : file.getCompiledCode().getModules()) {
 						// (le Java d'un module de package s'écrit avec ses classes, dans le cache des packages)
 						if (!module.group().equals(PackageCache.PROGRAM_GROUP)) continue;
-						try (var moduleOutput = new FileOutputStream(Paths.get(IA_PATH, module.className() + ".java").toFile())) { moduleOutput.write(module.javaCode().getBytes(StandardCharsets.UTF_8)); }
+						writeAtomically(new File(cacheDirectory, module.className() + ".java"), module.javaCode().getBytes(StandardCharsets.UTF_8));
 					}
 				} else {
 					// (celui de l'IA et ceux de ses modules hors package, qu'une compilation javac a pu laisser)
-					for (var className : bytecode.roots().keySet()) Files.deleteIfExists(Paths.get(IA_PATH, className + ".java"));
+					for (var className : bytecode.roots().keySet()) Files.deleteIfExists(new File(cacheDirectory, className + ".java").toPath());
 				}
 			} catch (IOException e) {
 				throw new LeekScriptException(Error.CANNOT_WRITE_AI, e.getMessage());
@@ -580,9 +721,7 @@ public class JavaCompiler {
 			// Les lignes du Java ; celles du backend sont dans ses classes (cf SourceLines)
 			try {
 				if (bytecode == null) {
-					FileOutputStream javaOutput = new FileOutputStream(lines);
-					javaOutput.write(file.getCompiledCode().getLines().getBytes(StandardCharsets.UTF_8));
-					javaOutput.close();
+					writeAtomically(lines, file.getCompiledCode().getLines().getBytes(StandardCharsets.UTF_8));
 				} else {
 					Files.deleteIfExists(lines.toPath());
 				}
@@ -627,20 +766,17 @@ public class JavaCompiler {
 
 		long bytecodeSize = 0;
 		for (var compiledClass : classes.entrySet()) {
-
-			var bytes = compiledClass.getValue();
-			bytecodeSize += bytes.length;
-			// (les classes d'un programme à packages sont déjà dans les dossiers de ses groupes)
-			if (options.useCache() && !hasPackages) {
-				try {
-					var classFile = new FileOutputStream(Paths.get(IA_PATH, compiledClass.getKey() + ".class").toFile());
-					classFile.write(bytes);
-					classFile.close();
-				} catch (IOException e) {
-					throw new LeekScriptException(Error.CANNOT_WRITE_AI, e.getMessage());
-				}
+			bytecodeSize += compiledClass.getValue().length;
+		}
+		// (les classes d'un programme à packages sont déjà dans les dossiers de ses groupes)
+		if (options.useCache() && !hasPackages) {
+			try {
+				writeClasses(compiled, sig, classes);
+			} catch (IOException e) {
+				throw new LeekScriptException(Error.CANNOT_WRITE_AI, e.getMessage());
 			}
-
+		}
+		for (var compiledClass : classes.entrySet()) {
 			if (compiledClass.getKey().equals(file.getJavaClass())) continue;
 			try {
 				classLoader.loadClass(compiledClass.getKey());
@@ -663,10 +799,10 @@ public class JavaCompiler {
 			ai.setLinesFile(lines);
 			ai.chargeCodeRAM(bytecodeSize);
 
+			// (la signature d'avant l'analyse : un source modifié pendant la compilation se recompilera)
 			if (options.useCache()) {
-				long currentSig = signature(file, options);
-				writeSignatureFile(sigFile, currentSig, bytecodeSize);
-				aiCache.put(file.getJavaClass(), new AIClassSoftReference(file.getJavaClass(), new AIClassEntry(clazz, currentSig, bytecodeSize), refQueue));
+				writeSignatureFile(sigFile, sig, bytecodeSize);
+				aiCache.put(file.getJavaClass(), new AIClassSoftReference(file.getJavaClass(), new AIClassEntry(clazz, sig, bytecodeSize), refQueue));
 			}
 			return ai;
 		} catch (Exception e) {
