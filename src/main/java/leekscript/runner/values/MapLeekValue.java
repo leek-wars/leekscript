@@ -139,7 +139,58 @@ public class MapLeekValue extends LinkedHashMap<Object, Object> implements Itera
 
 	public Object get(Object index) {
 		ai.opsNoCheck(MapLeekValue.READ_OPERATIONS);
+		ai.keyOps(index);
 		return super.get(index);
+	}
+
+	// Toute recherche de clé paie la longueur de la clé (AI.keyOps) : les accès de LeekScript
+	// comme ceux des natives (fusion, intersection, clone, fréquences) passent par ces méthodes.
+
+	@Override
+	public Object getOrDefault(Object key, Object defaultValue) {
+		ai.keyOps(key);
+		return super.getOrDefault(key, defaultValue);
+	}
+
+	@Override
+	public boolean containsKey(Object key) {
+		ai.keyOps(key);
+		return super.containsKey(key);
+	}
+
+	@Override
+	public Object put(Object key, Object value) {
+		ai.keyOps(key);
+		return super.put(key, value);
+	}
+
+	@Override
+	public void putAll(java.util.Map<? extends Object, ? extends Object> map) {
+		for (var entry : map.entrySet()) put(entry.getKey(), entry.getValue());
+	}
+
+	@Override
+	public Object putIfAbsent(Object key, Object value) {
+		ai.keyOps(key);
+		return super.putIfAbsent(key, value);
+	}
+
+	@Override
+	public Object remove(Object key) {
+		ai.keyOps(key);
+		return super.remove(key);
+	}
+
+	@Override
+	public Object replace(Object key, Object value) {
+		ai.keyOps(key);
+		return super.replace(key, value);
+	}
+
+	@Override
+	public Object merge(Object key, Object value, java.util.function.BiFunction<? super Object, ? super Object, ? extends Object> remapping) {
+		ai.keyOps(key);
+		return super.merge(key, value, remapping);
 	}
 
 	public Object mapGet(AI ai, Object key) {
@@ -441,8 +492,7 @@ public class MapLeekValue extends LinkedHashMap<Object, Object> implements Itera
 		ai.ops(1 + 2 * size());
 		var sizeBefore = size();
 		entrySet().removeIf(entry -> {
-			var v = entry.getValue();
-			return v == null ? value == null : v.equals(value);
+			return ai.valueEquals(entry.getValue(), value);
 		});
 		ai.decreaseRAM(ram, 2 * (sizeBefore - size()));
 		return null;
@@ -533,7 +583,10 @@ public class MapLeekValue extends LinkedHashMap<Object, Object> implements Itera
 
 	public boolean mapContains(AI ai, Object value) throws LeekRunException {
 		ai.ops(1 + 2 * size());
-		return containsValue(value);
+		for (var v : values()) {
+			if (ai.valueEquals(value, v)) return true;
+		}
+		return false;
 	}
 
 	public boolean mapContainsKey(AI ai, Object key) {

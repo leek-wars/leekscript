@@ -45,6 +45,7 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
 import java.util.TreeMap;
@@ -90,6 +91,8 @@ public abstract class AI {
 	protected long mOperations = 0;
 	public final static int MAX_OPERATIONS = 20_000_000;
 	public long maxOperations = MAX_OPERATIONS;
+	// Console : ligne passée d'une session, dont les opérations sont prises sur le plafond de la ligne courante
+	Session operationsPool;
 
 	// Pas volatile : lu et écrit par le seul fil de l'IA (pollFreedRAM y rend les RamUsage ramassés) ;
 	// une écriture volatile à chaque allocation coûtait une barrière mémoire.
@@ -139,6 +142,24 @@ public abstract class AI {
 		return cache;
 	});
 	private static final ClassValue<java.lang.reflect.Field[]> fieldCache = classValue(Class::getFields);
+	// Champs déclarés d'une classe utilisateur, des ancêtres vers la classe (affichage de string(o))
+	private static final ClassValue<List<Field>> declaredFieldsCache = classValue(clazz -> {
+		var classes = new ArrayList<Class<?>>();
+		for (Class<?> current = clazz; current != null && current != NativeObjectLeekValue.class; current = current.getSuperclass()) {
+			classes.add(0, current);
+		}
+		var fields = new ArrayList<Field>();
+		for (var c : classes) {
+			for (var f : c.getDeclaredFields()) {
+				if (!f.isSynthetic()) fields.add(f);
+			}
+		}
+		return List.copyOf(fields);
+	});
+	// Niveau d'accès (@Private, @Protected) des méthodes d'une classe utilisateur, lu une fois par méthode
+	private static final ClassValue<Map<Method, AccessLevel>> methodAccessCache = classValue(clazz -> new java.util.concurrent.ConcurrentHashMap<>());
+	// Classes d'aide de la bibliothèque standard (StringClass…) par nom de classe LeekScript
+	private static final Map<String, Optional<Class<?>>> standardHelperCache = new java.util.concurrent.ConcurrentHashMap<>();
 	private static final ClassValue<Map<String, Object>> singleFieldCache = classValue(clazz -> new java.util.concurrent.ConcurrentHashMap<>());
 	private static final Object FIELD_NOT_FOUND = new Object();
 
@@ -244,33 +265,22 @@ public abstract class AI {
 		public String getStringBase(Set<Object> visited, boolean export) throws LeekRunException {
 			visited.add(this);
 
-			try {
-				var string_method = getClass().getMethod("u_string");
-				var result = string_method.invoke(this);
-				if (!(result instanceof String)) {
-					AI.this.addSystemLog(AILog.ERROR, Error.STRING_METHOD_MUST_RETURN_STRING, new String[] { userClassName(getClass()) });
-				} else {
-					return AI.this.string(result, visited);
-				}
-			} catch (NoSuchMethodException | SecurityException | IllegalAccessException | IllegalArgumentException | InvocationTargetException e) {
-				// addSystemLog(AILog.SERROR, e);
-				// Méthode pas trouvée, pas grave
-			}
-
-			var classes = new ArrayList<Class<?>>();
-			Class<?> current = getClass();
-			while (current != null && current != NativeObjectLeekValue.class) {
-				classes.add(0, current);
-				current = current.getSuperclass();
-			}
-
-			var fields = new ArrayList<Field>();
-			for (var clazz : classes) {
-				for (var f : clazz.getDeclaredFields()) {
-					if (f.isSynthetic()) continue;
-					fields.add(f);
+			var string_method = findMethod(getClass(), "u_string", 0);
+			if (string_method != null) {
+				try {
+					var result = string_method.invoke(this);
+					if (!(result instanceof String)) {
+						AI.this.addSystemLog(AILog.ERROR, Error.STRING_METHOD_MUST_RETURN_STRING, new String[] { userClassName(getClass()) });
+					} else {
+						return AI.this.string(result, visited);
+					}
+				} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException e) {
+					// Une erreur du string() de l'utilisateur retombe sur l'affichage des champs
+					rethrowJvmError(e);
 				}
 			}
+
+			var fields = declaredFieldsCache.get(getClass());
 
 			AI.this.ops(1 + fields.size() * 2);
 
@@ -499,7 +509,7 @@ public abstract class AI {
 	public void ops(int nb) throws LeekRunException {
 		// System.out.println("ops " + nb);
 		mOperations += nb;
-		if (mOperations >= maxOperations) {
+		if (mOperations >= maxOperations && (operationsPool == null || !operationsPool.grantOperations(this))) {
 			throw tooMuchOperations();
 		}
 	}
@@ -700,6 +710,31 @@ public abstract class AI {
 	/** Égalité de chaînes facturée au contenu réellement comparé (même longueur, objets distincts). */
 	public final boolean stringEquals(String a, String b) throws LeekRunException {
 		if (a != b && a.length() == b.length()) stringOps(a.length());
+		return a.equals(b);
+	}
+
+	/**
+	 * Recherche d'une clé dans une table de hachage (map, ensemble) : le hash puis l'égalité avec
+	 * la clé trouvée parcourent toute la clé. Seules les longues chaînes et les grands big_integer
+	 * coûtent. Sans contrôle de la limite : appelé depuis les méthodes de Map/Set de Java.
+	 */
+	public final void keyOps(Object key) {
+		if (key instanceof String s) {
+			opsNoCheck(s.length() / STRING_CHARS_PER_OPERATION);
+		} else if (key instanceof BigIntegerValue b) {
+			opsNoCheck((int) (b.bitLength() / BIG_BITS_PER_OPERATION));
+		}
+	}
+
+	/** `a.equals(b)` de Java (search, removeAll, contains) facturé comme `==` : longues chaînes et grands big_integer. */
+	public final boolean valueEquals(Object a, Object b) {
+		if (a == b) return true;
+		if (a == null || b == null) return false;
+		if (a instanceof String sa && b instanceof String sb) {
+			if (sa.length() == sb.length()) opsNoCheck(sa.length() / STRING_CHARS_PER_OPERATION);
+		} else if (a instanceof BigIntegerValue x && b instanceof BigIntegerValue y) {
+			opsNoCheck((int) (Math.min(x.bitLength(), y.bitLength()) / BIG_BITS_PER_OPERATION));
+		}
 		return a.equals(b);
 	}
 
@@ -975,6 +1010,8 @@ public abstract class AI {
 		return this;
 	}
 
+	private boolean unknownErrorPrinted = false;
+
 	public LeekError throwableToError(Throwable throwable) {
 
 		throwable = unwrapThrowable(throwable);
@@ -1027,9 +1064,12 @@ public abstract class AI {
 				}
 			}
 		} else {
-			// Erreur inconnue
-			System.out.println("[AI] Unknown error");
-			throwable.printStackTrace(System.out);
+			// Erreur inconnue : la pile une seule fois par IA, l'erreur pouvant se répéter à chaque appel
+			if (!unknownErrorPrinted) {
+				unknownErrorPrinted = true;
+				System.out.println("[AI] Unknown error");
+				if (throwable != null) throwable.printStackTrace(System.out);
+			}
 			error.parameters = throwable == null ? null : new Object[] { throwable.toString() };
 		}
 		return error;
@@ -4108,6 +4148,38 @@ public abstract class AI {
 		return cached == FIELD_NOT_FOUND ? null : (CachedField) cached;
 	}
 
+	/**
+	 * Erreur de la JVM (pile, mémoire) levée par une méthode appelée par réflexion : elle remonte
+	 * comme d'un appel direct. Avalée, l'IA repartirait d'un point qui dépend de la pile et du JIT.
+	 */
+	public static void rethrowJvmError(Throwable e) {
+		if (e.getCause() instanceof java.lang.Error error) throw error;
+	}
+
+	/** Erreur levée par une méthode appelée par réflexion : celles du runtime et de la JVM remontent. */
+	public static void rethrowInvocation(Throwable e) throws LeekRunException {
+		if (e.getCause() instanceof LeekRunException lre) throw lre;
+		rethrowJvmError(e);
+	}
+
+	/**
+	 * Contrôle @Private/@Protected d'une méthode de classe utilisateur appelée par son nom (point,
+	 * crochets, callMethod) : false, erreur loguée, si l'appelant n'y a pas droit.
+	 */
+	boolean canCallMethod(Class<?> valueClass, Method m, String name, ClassLeekValue fromClass) throws LeekRunException {
+		var level = methodAccessCache.get(valueClass).computeIfAbsent(m, method ->
+			method.isAnnotationPresent(Private.class) ? AccessLevel.PRIVATE : method.isAnnotationPresent(Protected.class) ? AccessLevel.PROTECTED : AccessLevel.PUBLIC);
+		if (level == AccessLevel.PRIVATE && (fromClass == null || valueClass != fromClass.clazz)) {
+			addSystemLog(AILog.ERROR, Error.PRIVATE_METHOD, new Object[] { userClassName(valueClass), name });
+			return false;
+		}
+		if (level == AccessLevel.PROTECTED && (fromClass == null || !valueClass.isAssignableFrom(fromClass.clazz))) {
+			addSystemLog(AILog.ERROR, Error.PROTECTED_METHOD, new Object[] { userClassName(valueClass), name });
+			return false;
+		}
+		return true;
+	}
+
 	public Object callMethod(Object value, String method, ClassLeekValue fromClass, Object... args) throws LeekRunException {
 		if (value instanceof ObjectLeekValue) {
 			return ((ObjectLeekValue) value).callMethod(method, fromClass, args);
@@ -4115,23 +4187,10 @@ public abstract class AI {
 		Class<?> valueClass = value.getClass();
 		try {
 			Method m = findMethod(valueClass, "u_" + method, args.length);
-			if (m == null) return null;
-			if (m.isAnnotationPresent(Private.class)) {
-				if (fromClass == null || valueClass != fromClass.clazz) {
-					addSystemLog(AILog.ERROR, Error.PRIVATE_METHOD, new Object[] { userClassName(valueClass), method });
-					return null;
-				}
-			} else if (m.isAnnotationPresent(Protected.class)) {
-				if (fromClass == null || !valueClass.isAssignableFrom(fromClass.clazz)) {
-					addSystemLog(AILog.ERROR, Error.PROTECTED_METHOD, new Object[] { userClassName(valueClass), method });
-					return null;
-				}
-			}
+			if (m == null || !canCallMethod(valueClass, m, method, fromClass)) return null;
 			return m.invoke(value, args);
 		} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException | SecurityException e) {
-			if (e.getCause() instanceof LeekRunException lre) {
-				throw lre;
-			}
+			rethrowInvocation(e);
 		}
 		return null;
 	}
@@ -4161,23 +4220,12 @@ public abstract class AI {
 						addSystemLog(AILog.ERROR, e1);
 					}
 				} else {
-					if (m.isAnnotationPresent(Private.class)) {
-						if (fromClass == null || valueClass != fromClass.clazz) {
-							addSystemLog(AILog.ERROR, Error.PRIVATE_METHOD, new Object[] { userClassName(valueClass), field });
-							return null;
-						}
-					} else if (m.isAnnotationPresent(Protected.class)) {
-						if (fromClass == null || !valueClass.isAssignableFrom(fromClass.clazz)) {
-							addSystemLog(AILog.ERROR, Error.PROTECTED_METHOD, new Object[] { userClassName(valueClass), field });
-							return null;
-						}
-					}
+					if (!canCallMethod(valueClass, m, field, fromClass)) return null;
 					return m.invoke(value, args);
 				}
 			} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException | SecurityException e) {
-				if (e.getCause() instanceof LeekRunException lre) {
-					throw lre;
-				} else if (e instanceof InvocationTargetException) {
+				rethrowInvocation(e);
+				if (e instanceof InvocationTargetException) {
 					// La méthode existe et a bien été appelée : l'erreur vient de son corps.
 					// On la logge puis on s'arrête là, sans tomber dans le fallback
 					// UNKNOWN_FIELD qui ajoutait une erreur parasite « champ inconnu »
@@ -4224,7 +4272,13 @@ public abstract class AI {
 				// getJavaName() : le nom leekscript (ex. `map`) peut différer de la méthode Java (`arrayMap`).
 				if (builtin.isStatic()) {
 					// Méthode statique d'un helper : StringClass.length(ai, value, args...).
-					Class<?> helper = Class.forName("leekscript.runner.classes." + stdClass + "Class");
+					Class<?> helper = standardHelperCache.computeIfAbsent(stdClass, name -> {
+						try {
+							return Optional.of(Class.forName("leekscript.runner.classes." + name + "Class"));
+						} catch (ClassNotFoundException e) {
+							return Optional.empty();
+						}
+					}).orElseThrow(ClassNotFoundException::new);
 					Object[] full = new Object[args.length + 2];
 					full[0] = this;
 					full[1] = value;
@@ -4242,7 +4296,7 @@ public abstract class AI {
 			} catch (ClassNotFoundException e) {
 				// pas de helper -> on tombe sur l'erreur UNKNOWN_FIELD
 			} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException e) {
-				if (e.getCause() instanceof LeekRunException lre) throw lre;
+				rethrowInvocation(e);
 				addSystemLog(AILog.ERROR, e);
 				return null;
 			}

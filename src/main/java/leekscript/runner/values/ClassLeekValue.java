@@ -591,10 +591,8 @@ public class ClassLeekValue extends FunctionLeekValue<Object> {
 			var owner = this.owner != null ? this.owner : ai;
 			object = this.clazz.getConstructor(owner.getClass()).newInstance(owner);
 		} catch (InstantiationException | IllegalAccessException | IllegalArgumentException | InvocationTargetException | NoSuchMethodException | SecurityException e1) {
-			if (e1.getCause() instanceof LeekRunException) {
-				// Erreur normale (trop d'opés ou RAM)
-				throw (LeekRunException) e1.getCause();
-			}
+			// Erreur normale (trop d'opés ou RAM) ou de la JVM
+			AI.rethrowInvocation(e1);
 			// Erreur dans le constructeur de la classe utilisateur : on la route vers le log du
 			// combat (cause réelle déballée, visible par le joueur) plutôt que de la cracher sur
 			// stdout via le stub ErrorManager, qui spammait les logs du worker.
@@ -617,9 +615,8 @@ public class ClassLeekValue extends FunctionLeekValue<Object> {
 					return object;
 				}
 			} catch (IllegalAccessException | IllegalArgumentException | SecurityException | InvocationTargetException e) {
-				if (e.getCause() instanceof LeekRunException lre) {
-					throw lre;
-				} else if (e instanceof IllegalArgumentException || e instanceof NoSuchMethodException) {
+				AI.rethrowInvocation(e);
+				if (e instanceof IllegalArgumentException || e instanceof NoSuchMethodException) {
 					ai.addSystemLog(AILog.ERROR, Error.UNKNOWN_CONSTRUCTOR, new String[] { name, String.valueOf(arguments.length) });
 				} else {
 					ai.addSystemLog(AILog.ERROR, e);

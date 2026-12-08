@@ -1633,7 +1633,7 @@ public class LegacyArrayLeekValue implements Iterable<Entry<Object, Object>>, Ge
 
 		int steps = 0;
 		while (f != null) {
-			if (f.hash == hash && f.key.equals(key)) {
+			if (f.hash == hash && (ai == null ? f.key.equals(key) : ai.valueEquals(f.key, key))) {
 				chargeChain(ai, steps);
 				return f;
 			}

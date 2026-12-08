@@ -22,6 +22,10 @@ public class Session {
 	// la ligne courante. Références faibles : une ligne dont plus rien n'est appelable s'en va.
 	private final ArrayList<WeakReference<AI>> previous = new ArrayList<>();
 	private AI current;
+	private long currentMaxOperations;
+	// Opérations accordées d'un coup à une ligne passée : ce qu'elle en consomme n'est retiré du
+	// plafond de la ligne courante qu'à la tranche suivante, d'où une tranche courte
+	private static final long OPERATIONS_SLICE = 10_000;
 
 	public void rebindAll(AI ai) {
 		var visited = LeekOperations.newVisitedSet();
@@ -32,11 +36,32 @@ public class Session {
 			previous.add(new WeakReference<>(current));
 		}
 		current = ai;
+		currentMaxOperations = ai.maxOperations;
 		previous.removeIf(ref -> ref.get() == null);
 		for (var ref : previous) {
 			var line = ref.get();
-			if (line != null) line.resetCounter();
+			if (line != null) {
+				line.resetCounter();
+				// Plus de plafond propre : chaque tranche est prise sur celui de la ligne courante
+				line.maxOperations = 0;
+				line.operationsPool = this;
+			}
 		}
+	}
+
+	/**
+	 * Une ligne passée a épuisé sa tranche d'opérations : la ligne courante et les lignes passées
+	 * se partagent un seul plafond, celui de la ligne courante. Ce que les lignes passées ont déjà
+	 * consommé est retiré du plafond de la ligne courante, et la ligne passée reçoit une nouvelle
+	 * tranche s'il en reste. Faux si le plafond est atteint.
+	 */
+	boolean grantOperations(AI line) {
+		if (current == null) return false;
+		current.maxOperations = currentMaxOperations - previousOperations();
+		long remaining = current.maxOperations - current.operations();
+		if (remaining <= 0) return false;
+		line.maxOperations = line.operations() + Math.min(remaining, OPERATIONS_SLICE);
+		return true;
 	}
 
 	/**

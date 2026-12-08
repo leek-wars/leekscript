@@ -197,12 +197,9 @@ public class LeekValueManager {
 				return null;
 			}
 			try {
-				m.setAccessible(true);
 				return m.invoke(array, arguments);
 			} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException | SecurityException e) {
-				if (e.getCause() instanceof LeekRunException lre) {
-					throw lre;
-				}
+				AI.rethrowInvocation(e);
 			}
 			return null;
 		} else if (array instanceof ClassLeekValue) {

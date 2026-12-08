@@ -86,7 +86,7 @@ public class LeekOperations {
 				object = o.getClass().getConstructor(owner.getClass(), o.getClass(), int.class).newInstance(owner, o, level);
 			} catch (InvocationTargetException e1) {
 				// Cause normale (limite d'opérations / RAM) : on la propage comme erreur joueur.
-				if (e1.getCause() instanceof LeekRunException lre) throw lre;
+				AI.rethrowInvocation(e1);
 				// Sinon : erreur dans le constructeur de copie de l'objet. On la route vers le log
 				// du combat (cause réelle déballée, visible par le joueur) plutôt que de la cracher
 				// sur stdout via le stub ErrorManager, qui spammait les logs du worker.

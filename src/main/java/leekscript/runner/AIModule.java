@@ -607,6 +607,10 @@ public abstract class AIModule {
 		return ai.iterator(a0);
 	}
 
+	public final void keyOps(java.lang.Object a0) {
+		ai.keyOps(a0);
+	}
+
 	public final boolean less(java.lang.Object a0, java.lang.Object a1) throws leekscript.runner.LeekRunException {
 		return ai.less(a0, a1);
 	}
@@ -1043,6 +1047,14 @@ public abstract class AIModule {
 		ai.resetCounter();
 	}
 
+	public static void rethrowInvocation(java.lang.Throwable a0) throws leekscript.runner.LeekRunException {
+		AI.rethrowInvocation(a0);
+	}
+
+	public static void rethrowJvmError(java.lang.Throwable a0) {
+		AI.rethrowJvmError(a0);
+	}
+
 	public final java.lang.Object runIA() throws leekscript.runner.LeekRunException {
 		return ai.runIA();
 	}
@@ -1229,6 +1241,10 @@ public abstract class AIModule {
 
 	public final java.lang.Object ushrAny(java.lang.Object a0, java.lang.Object a1) throws leekscript.runner.LeekRunException {
 		return ai.ushrAny(a0, a1);
+	}
+
+	public final boolean valueEquals(java.lang.Object a0, java.lang.Object a1) {
+		return ai.valueEquals(a0, a1);
 	}
 
 	public static boolean verifyParameters(int[] a0, java.lang.Object... a1) {

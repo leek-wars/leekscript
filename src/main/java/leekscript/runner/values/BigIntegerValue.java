@@ -21,12 +21,14 @@ import leekscript.runner.LeekRunException;
  *
  * @see BigInteger
  */
-public class BigIntegerValue extends Number implements LeekValue {
+public class BigIntegerValue extends Number implements LeekValue, Comparable<BigIntegerValue> {
 
 	private final BigInteger value;
 	// hashCode de BigInteger n'est pas mis en cache et parcourt tous les mots
 	private int hash;
 	private boolean hashed;
+	// chaîne tronquée d'un très grand nombre, calculée au premier string()
+	private String cropped;
 	private final AI ai;
 
 	// nombre de chiffres conservés au début et à la fin lors de la conversion en
@@ -284,6 +286,9 @@ public class BigIntegerValue extends Number implements LeekValue {
 		return value.getLowestSetBit();
 	}
 
+	// Comparable : dans une map ou un ensemble, des clés de même hash sont rangées en arbre trié
+	// (recherche en log n, ordre déterministe) au lieu d'être toutes parcourues avec equals
+	@Override
 	public int compareTo(BigIntegerValue y) {
 		return value.compareTo(y.value);
 	}
@@ -317,16 +322,21 @@ public class BigIntegerValue extends Number implements LeekValue {
 		ai.opsNoCheck(10);
 		if (value.bitLength() <= BIT_LIMIT) {
 			return value.toString();
-		} else {
-			ai.opsNoCheck(100);
+		}
+		long bits = value.bitLength();
+		ai.opsNoCheck(100 + (int) (bits / 128));
+		if (cropped == null) {
+			// Premiers chiffres : division par une puissance de 10 de la taille du nombre,
+			// en ~bits^1.5. Le nombre est immuable : calculée une fois, la chaîne est gardée.
+			ai.opsNoCheck((int) Math.max(0, bits * (long) Math.sqrt(bits) / 4096 - bits / 128));
 			// n'affiche que les premiers et derniers chiffres pour éviter une
 			// conversion en chaîne énorme et lente
-			int digitLength = (int) Math.floor(value.bitLength() * BASE_FACTOR);
+			int digitLength = (int) Math.floor(bits * BASE_FACTOR);
 			String firstDigits = value.divide(BigInteger.TEN.pow(digitLength - STRING_CROP_LIMIT)).toString()
 					.substring(0, STRING_CROP_LIMIT - Math.min(0, value.signum()));
-			ai.opsNoCheck((int) (value.bitLength() / 128));
-			return firstDigits + "..." + String.format("%0" + STRING_CROP_LIMIT + "d", value.abs().mod(STRING_CROP_VALUE));
+			cropped = firstDigits + "..." + String.format("%0" + STRING_CROP_LIMIT + "d", value.abs().mod(STRING_CROP_VALUE));
 		}
+		return cropped;
 	}
 
 	public String toString(int radix) throws LeekRunException {

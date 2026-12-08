@@ -166,6 +166,15 @@ public class TestClass extends TestCommon {
 	}
 
 	@Test
+	public void reflectiveCallJvmErrors() throws Exception {
+		section("Erreur de la JVM dans une méthode appelée par son nom");
+		// Le dépassement de pile remonte comme d'un appel direct, au lieu d'être avalé à une profondeur qui dépend du JIT
+		code_v4_("class A { m() { return this['m']() } } return new A()['m']()").error(Error.UNKNOWN_ERROR);
+		code_v4_("class A { m() { return this.m() } } any a = new A() return a.m()").error(Error.UNKNOWN_ERROR);
+		code_v4_("class A { m() { return this.m() } string() { return this.m() } } return string(new A())").error(Error.UNKNOWN_ERROR);
+	}
+
+	@Test
 	public void testMethod_call_via_array_access_typed_param() throws Exception {
 		section("Issue #3719 - Array-access method call with typed parameter");
 		// Untyped parameter — works

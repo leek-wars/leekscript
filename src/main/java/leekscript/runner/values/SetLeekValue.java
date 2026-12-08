@@ -68,6 +68,26 @@ public class SetLeekValue extends LinkedHashSet<Object> implements LeekValue {
 	public final int id;
 	private RamUsage ram;
 
+	// Toute recherche d'élément paie la longueur de l'élément (AI.keyOps), natives comprises
+
+	@Override
+	public boolean add(Object value) {
+		ai.keyOps(value);
+		return super.add(value);
+	}
+
+	@Override
+	public boolean remove(Object value) {
+		ai.keyOps(value);
+		return super.remove(value);
+	}
+
+	@Override
+	public boolean contains(Object value) {
+		ai.keyOps(value);
+		return super.contains(value);
+	}
+
 	public SetLeekValue(AI ai) throws LeekRunException {
 		this(ai, new Object[0]);
 	}

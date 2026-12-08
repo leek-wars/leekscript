@@ -554,7 +554,7 @@ public class ArrayLeekValue extends ArrayList<Object> implements GenericArrayLee
 		ai.opsNoCheck(1);
 		for (var i = Math.max(0, (int) pos); i < size(); ++i) {
 			var e = get(i);
-			if (value == null ? e == value : value.equals(e)) {
+			if (ai.valueEquals(value, e)) {
 				ai.ops(i);
 				return (long) i;
 			}
@@ -983,7 +983,7 @@ public class ArrayLeekValue extends ArrayList<Object> implements GenericArrayLee
 	public Object arrayRemoveAll(AI ai, Object value) throws LeekRunException {
 		ai.ops(1 + size());
 		var sizeBefore = size();
-		removeIf(v -> value == null ? v == value : value.equals(v));
+		removeIf(v -> ai.valueEquals(value, v));
 		ai.decreaseRAM(ram, sizeBefore - size());
 		return null;
 	}
