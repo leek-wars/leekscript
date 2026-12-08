@@ -58,8 +58,13 @@ public class JavaCompiler {
 	private static ReferenceQueue<AIClassEntry> refQueue = new ReferenceQueue<>();
 	// AIFile contient des champs mutables (errors, tokens, compiledCode) partagés via le cache global
 	// DbFileSystem ; sans lock, deux threads compilant le même AI en parallèle racent dessus.
-	// Borné par le nombre d'AIs uniques jamais compilés (cleanup non-trivial sans ref counting).
-	private static final ConcurrentHashMap<String, Object> compilationLocks = new ConcurrentHashMap<>();
+	// Une entrée par classe en cours de compilation, retirée par le dernier qui la tient.
+	private static final ConcurrentHashMap<String, CompilationLock> compilationLocks = new ConcurrentHashMap<>();
+
+	/** Verrou de la compilation d'une classe, et combien de compilations le tiennent ou l'attendent. */
+	private static final class CompilationLock {
+		int users = 1;
+	}
 
 	/**
 	 * Lâcher l'analyse d'un programme une fois sa classe produite : l'AST que retiennent les jetons
@@ -338,12 +343,12 @@ public class JavaCompiler {
 				location = file.getCompiledCode().getFiles().get(mapping.getAI()) + ":" + mapping.getLeekScriptLine();
 			}
 
-			if (JVM_LIMIT_ERRORS.stream().anyMatch(errors::contains)) {
-				throw new LeekScriptException(Error.CODE_TOO_LARGE, errors, location);
-			} else {
-				throw new LeekScriptException(Error.COMPILE_JAVA, errors, location)
-					.details(javaExcerpt(javaCode, javaLine));
-			}
+			var error = JVM_LIMIT_ERRORS.stream().anyMatch(errors::contains)
+				? new LeekScriptException(Error.CODE_TOO_LARGE, errors, location)
+				: new LeekScriptException(Error.COMPILE_JAVA, errors, location).details(javaExcerpt(javaCode, javaLine));
+			// Une erreur de javac sur une ligne du programme, pas une panne de javac lui-même (mémoire, pile)
+			if (javaLine > 0 && !errors.contains(JAVAC_CRASH)) error.deterministic();
+			throw error;
 		}
 		var classes = new java.util.HashMap<String, byte[]>();
 		for (var compiledClass : fileManager.getCompiled().values()) {
@@ -371,6 +376,9 @@ public class JavaCompiler {
 			throw new LeekScriptException(Error.CANNOT_LOAD_AI, e.getMessage());
 		}
 	}
+
+	/** Début du message de javac quand il plante (mémoire, pile) : rien à voir avec le programme. */
+	private static final String JAVAC_CRASH = "An exception has occurred in the compiler";
 
 	/**
 	 * Limites de la JVM atteintes par le code du joueur, dans les messages de javac : méthode de plus de
@@ -412,6 +420,24 @@ public class JavaCompiler {
 		var root = new File(IA_PATH);
 		if (!root.exists()) root.mkdir();
 
+		AI cached = loadFromRamCache(file, cacheFile(file, ".lines"), options);
+		if (cached != null) return cached;
+
+		var lock = compilationLocks.compute(file.getJavaClass(), (k, l) -> {
+			if (l == null) return new CompilationLock();
+			l.users++;
+			return l;
+		});
+		try {
+			synchronized (lock) {
+				return compileUnderLock(file, options);
+			}
+		} finally {
+			compilationLocks.computeIfPresent(file.getJavaClass(), (k, l) -> --l.users == 0 ? null : l);
+		}
+	}
+
+	private static AI compileUnderLock(AIFile file, Options options) throws LeekScriptException, LeekCompilerException {
 		File compiled = cacheFile(file, ".class");
 		File lines = cacheFile(file, ".lines");
 		// Sidecar storing the signature of the source set captured at compile time.
@@ -420,49 +446,61 @@ public class JavaCompiler {
 		File sigFile = cacheFile(file, ".sig");
 		// Programme v5 à packages : les dossiers de cache de ses groupes, un par ligne
 		File manifest = cacheFile(file, ".pkgs");
-
 		AI cached = loadFromRamCache(file, lines, options);
 		if (cached != null) return cached;
 
-		Object lock = compilationLocks.computeIfAbsent(file.getJavaClass(), k -> new Object());
-		synchronized (lock) {
-
-			cached = loadFromRamCache(file, lines, options);
-			if (cached != null) return cached;
-
-			long sig = signature(file, options);
-			// Programme v5 à packages (il a un manifeste) : ses classes sont dans les dossiers de ses
-			// groupes, jamais à plat dans IA_PATH
-			boolean packaged = options.useCache() && manifest.exists();
-			var onDisk = options.useCache() && file.getTimestamp() > 0 && (packaged || compiled.exists() && compiled.length() != 0) ? readSignatureFile(sigFile) : null;
-			var packagedClasses = packaged && onDisk != null && onDisk.signature() == sig ? readPackagedClasses(manifest) : null;
-			if (onDisk != null && onDisk.signature() == sig && (!packaged || packagedClasses != null)) {
-				try {
-					// ClassLoader éphémère par AI pour permettre le GC des classes ;
-					// ne pas le close, ça invaliderait la classe chargée.
-					@SuppressWarnings("resource")
-					var classLoader = packaged ? inMemoryLoader(packagedClasses)
-						: new URLClassLoader(new URL[] { new File(IA_PATH).toURI().toURL() }, JavaCompiler.class.getClassLoader());
-					var clazz = classLoader.loadClass(file.getJavaClass());
-					var entry = new AIClassEntry(clazz, sig, onDisk.bytecodeSize());
-					aiCache.put(file.getJavaClass(), new AIClassSoftReference(file.getJavaClass(), entry, refQueue));
-					var ai = (AI) entry.clazz.getDeclaredConstructor().newInstance();
-					ai.setId(file.getId());
-					ai.setFile(file);
-					ai.setLinesFile(lines);
-					ai.chargeCodeRAM(entry.bytecodeSize);
-					return ai;
-				} catch (Exception e) {
-					throw new LeekScriptException(Error.CANNOT_LOAD_AI, e.getMessage());
-				}
-			}
-
+		long sig = signature(file, options);
+		boolean diskCache = options.useCache() && file.getTimestamp() > 0;
+		// Programme v5 à packages (il a un manifeste) : ses classes sont dans les dossiers de ses
+		// groupes, jamais à plat dans IA_PATH
+		boolean packaged = options.useCache() && manifest.exists();
+		var onDisk = diskCache && (packaged || compiled.exists() && compiled.length() != 0) ? readSignatureFile(sigFile) : null;
+		var packagedClasses = packaged && onDisk != null && onDisk.signature() == sig ? readPackagedClasses(manifest) : null;
+		if (onDisk != null && onDisk.signature() == sig && (!packaged || packagedClasses != null)) {
 			try {
-				return compileFresh(file, options);
-			} finally {
-				// (le Java et les lignes sont sur le disque avec le cache ; un programme que javac refuse en garde des Mo)
-				if (releaseAnalysis) file.setCompiledCode(null);
+				// ClassLoader éphémère par AI pour permettre le GC des classes ;
+				// ne pas le close, ça invaliderait la classe chargée.
+				@SuppressWarnings("resource")
+				var classLoader = packaged ? inMemoryLoader(packagedClasses)
+					: new URLClassLoader(new URL[] { new File(IA_PATH).toURI().toURL() }, JavaCompiler.class.getClassLoader());
+				var clazz = classLoader.loadClass(file.getJavaClass());
+				var entry = new AIClassEntry(clazz, sig, onDisk.bytecodeSize());
+				aiCache.put(file.getJavaClass(), new AIClassSoftReference(file.getJavaClass(), entry, refQueue));
+				var ai = (AI) entry.clazz.getDeclaredConstructor().newInstance();
+				ai.setId(file.getId());
+				ai.setFile(file);
+				ai.setLinesFile(lines);
+				ai.chargeCodeRAM(entry.bytecodeSize);
+				return ai;
+			} catch (Exception e) {
+				throw new LeekScriptException(Error.CANNOT_LOAD_AI, e.getMessage());
 			}
+		}
+
+		// Un programme refusé (analyse, limite de la JVM, erreur de javac) et inchangé : la même erreur.
+		// (Pas un extrait de console : chacun a sa classe, il ne se recompile jamais.)
+		boolean failureCache = diskCache && file.getOwner() != LeekScript.SNIPPET_OWNER;
+		File failureFile = cacheFile(file, ".err");
+		long failureSig = failureCache ? CompileFailureCache.signature(sig, file, options) : 0;
+		if (failureCache) {
+			var failure = CompileFailureCache.get(file.getJavaClass(), failureFile, failureSig);
+			if (failure != null) throw failure;
+			var analysisFailure = CompileFailureCache.getAnalysis(file.getJavaClass(), failureSig);
+			if (analysisFailure != null) throw analysisFailure;
+		}
+		try {
+			var ai = compileFresh(file, options);
+			if (failureCache) CompileFailureCache.remove(file.getJavaClass(), failureFile);
+			return ai;
+		} catch (LeekScriptException e) {
+			if (failureCache) CompileFailureCache.put(file.getJavaClass(), failureFile, failureSig, e);
+			throw e;
+		} catch (LeekCompilerException e) {
+			if (failureCache) CompileFailureCache.putAnalysis(file.getJavaClass(), failureSig, e);
+			throw e;
+		} finally {
+			// (le Java et les lignes sont sur le disque avec le cache ; un programme que javac refuse en garde des Mo)
+			if (releaseAnalysis) file.setCompiledCode(null);
 		}
 	}
 

@@ -183,7 +183,7 @@ public final class BytecodeBackend {
 	/** CODE_TOO_LARGE situé à l'instruction en cours d'émission. */
 	private static LeekScriptException tooLarge(String limit) {
 		var at = BytecodeWriter.CURRENT_LOCATION.get();
-		return new LeekScriptException(leekscript.common.Error.CODE_TOO_LARGE, limit, at != null ? at.getFile() + ":" + at.getStartLine() : null);
+		return new LeekScriptException(leekscript.common.Error.CODE_TOO_LARGE, limit, at != null ? at.getFile() + ":" + at.getStartLine() : null).deterministic();
 	}
 
 	private static String jvmLimit(Throwable e) {

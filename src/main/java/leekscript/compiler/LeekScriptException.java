@@ -19,6 +19,9 @@ public class LeekScriptException extends Exception {
 	 */
 	private String mDetails = null;
 
+	/** L'erreur tient au programme seul (javac le refuse, limite de la JVM) : le même programme la redonne. */
+	private boolean mDeterministic = false;
+
 	public LeekScriptException(Error type) {
 		mType = type;
 	}
@@ -49,6 +52,15 @@ public class LeekScriptException extends Exception {
 
 	public String getDetails() {
 		return mDetails;
+	}
+
+	public LeekScriptException deterministic() {
+		mDeterministic = true;
+		return this;
+	}
+
+	public boolean isDeterministic() {
+		return mDeterministic;
 	}
 
 	public LeekScriptException details(String details) {
