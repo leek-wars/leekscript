@@ -1,0 +1,46 @@
+// Objets : une classe Vec2, des milliers d'instances créées à chaque pas et beaucoup d'appels de méthodes.
+// Mesure la création d'objets, l'accès aux champs et l'appel de méthode (classes : v2 et plus).
+class Vec2 {
+	x = 0
+	y = 0
+	constructor(x, y) {
+		this.x = x
+		this.y = y
+	}
+	add(o) {
+		return new Vec2(this.x + o.x, this.y + o.y)
+	}
+	scale(k) {
+		return new Vec2(this.x * k, this.y * k)
+	}
+	length() {
+		return sqrt(this.x * this.x + this.y * this.y)
+	}
+}
+
+var n = 1000
+var steps = 3000
+var seed = 42
+Array<Vec2> positions = []
+Array<Vec2> velocities = []
+for (var i = 0; i < n; i++) {
+	push(positions, new Vec2(i % 10, i \ 10))
+	seed = seed * 48271 % 2147483647
+	var vx = (seed % 2001 - 1000) / 1000
+	seed = seed * 48271 % 2147483647
+	var vy = (seed % 2001 - 1000) / 1000
+	push(velocities, new Vec2(vx, vy))
+}
+for (var s = 0; s < steps; s++) {
+	for (var i = 0; i < n; i++) {
+		positions[i] = positions[i].add(velocities[i].scale(0.5))
+		if (positions[i].length() > 100) {
+			velocities[i] = velocities[i].scale(-1)
+		}
+	}
+}
+var total = 0.0
+for (var i = 0; i < n; i++) {
+	total += positions[i].length()
+}
+return floor(total * 1000)

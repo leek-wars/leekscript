@@ -73,11 +73,19 @@ sépare :
 - les **passages suivants**, JIT de la JVM chaud (médiane de `--ls-runs` passages) ;
 - le nombre d'**opérations** comptées, l'unité de la limite d'un tour de combat.
 
-Trois variantes de LeekScript sont mesurées :
+Quatre variantes de LeekScript sont mesurées :
 
 - **v4**, la version actuelle ;
+- **v4 strict**, le mode strict, où une variable `var` prend le type de sa première valeur :
+  le compilateur produit alors du code sur des nombres natifs au lieu de valeurs génériques ;
 - **v4 sans opérations**, avec le comptage des opérations coupé, pour isoler son coût ;
 - **v1**, la première version du langage, encore utilisée par beaucoup d'IA.
+
+En mode strict, deux choses changent l'écriture, et seulement elles : un conteneur vide
+(`[]`, `[:]`) doit être déclaré avec son type (`Array<boolean> isPrime = []`), et une
+variable initialisée par un entier reste un entier (`var total = 0` puis `total += 0.5`
+laisse `total` à 0 : il faut écrire `var total = 0.0`). Quand un programme en a besoin, sa
+version stricte est dans `<nom>.strict.leek`, à ces seules lignes près.
 
 ## Limites
 

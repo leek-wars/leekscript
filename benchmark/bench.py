@@ -6,6 +6,7 @@ Banc de performance LeekScript contre d'autres langages.
     python3 benchmark/bench.py fib nbody       # quelques programmes
     python3 benchmark/bench.py --check         # vérifie seulement les résultats
     python3 benchmark/bench.py --runs 10       # nombre de mesures par programme (défaut 5)
+    python3 benchmark/bench.py --lang strict   # seulement les langages dont le nom contient « strict »
 
 Chaque dossier de benchmark/programs/<nom>/ contient le même algorithme écrit dans chaque langage
 (<nom>.leek, .cpp, Main.java, .js, .py, .php, .lua) et expected.txt, le résultat attendu. Un
@@ -82,9 +83,14 @@ def languages(name, d):
 		langs['PHP'] = (f'{name}.php', None, [TOOLS['php'], f'{d}/{name}.php'])
 	if TOOLS['lua']:
 		langs['Lua'] = (f'{name}.lua', None, [TOOLS['lua'], f'{d}/{name}.lua'])
-	ls = [TOOLS['java'], '-cp', f'{JAR}:{RUNNER}', 'LSBench', f'{d}/{name}.leek', '--json']
+	runner = [TOOLS['java'], '-cp', f'{JAR}:{RUNNER}', 'LSBench', '--json']
+	ls = runner + [f'{d}/{name}.leek']
 	langs['LeekScript v4'] = (f'{name}.leek', None, ls + ['--version', '4'])
 	langs['LeekScript v4 sans opérations'] = (f'{name}.leek', None, ls + ['--version', '4', '--no-ops'])
+	# Mode strict : le même programme, sauf les conteneurs vides, que le mode strict veut typés
+	# (<nom>.strict.leek quand il existe)
+	strict = f'{name}.strict.leek' if os.path.exists(os.path.join(d, f'{name}.strict.leek')) else f'{name}.leek'
+	langs['LeekScript v4 strict'] = (strict, None, runner + [f'{d}/{strict}', '--version', '4', '--strict'])
 	if not os.path.exists(os.path.join(d, 'skip-v1')):
 		langs['LeekScript v1'] = (f'{name}.leek', None, ls + ['--version', '1'])
 	return langs
@@ -109,10 +115,12 @@ def ls_metrics(stderr):
 	return None
 
 
-def bench_program(name, d, runs, check_only, timeout, ls_runs):
+def bench_program(name, d, runs, check_only, timeout, ls_runs, only=None):
 	expected = open(os.path.join(d, 'expected.txt')).read().strip()
 	res = {}
 	for lang, (src, build, cmd) in languages(name, d).items():
+		if only and not any(o.lower() in lang.lower() for o in only):
+			continue
 		if not os.path.exists(os.path.join(d, src)):
 			continue
 		if build:
@@ -173,6 +181,7 @@ def main():
 	p.add_argument('--ls-runs', type=int, default=10, help='passages dans une même JVM pour la mesure à chaud')
 	p.add_argument('--check', action='store_true')
 	p.add_argument('--timeout', type=int, default=120)
+	p.add_argument('--lang', action='append', help='ne mesurer que les langages dont le nom contient ce texte (répétable)')
 	a = p.parse_args()
 
 	if not os.path.exists(JAR):
@@ -185,7 +194,7 @@ def main():
 	for name in all_names:
 		d = os.path.join(HERE, 'empty') if name == 'empty' else os.path.join(PROGRAMS, name)
 		print(name)
-		results[name] = bench_program(name, d, a.runs, a.check, a.timeout, a.ls_runs)
+		results[name] = bench_program(name, d, a.runs, a.check, a.timeout, a.ls_runs, a.lang)
 
 	if a.check:
 		bad = [(n, l) for n, r in results.items() for l, v in r.items() if 'error' in v]

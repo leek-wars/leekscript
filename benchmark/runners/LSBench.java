@@ -9,7 +9,7 @@ import leekscript.runner.AI;
 /**
  * Lanceur de mesure d'un programme LeekScript.
  *
- *   java -cp leekscript.jar:benchmark/runners LSBench prog.leek [--version 4] [--no-ops] [--runs 1] [--json]
+ *   java -cp leekscript.jar:benchmark/runners LSBench prog.leek [--version 4] [--strict] [--no-ops] [--runs 1] [--json]
  *
  * Compile le fichier une fois, puis l'exécute `runs` fois, chaque fois sur une instance neuve de la
  * classe compilée (état global remis à zéro). Le premier passage est « à froid » : c'est ce que voit
@@ -24,19 +24,21 @@ public class LSBench {
 		String path = null;
 		int version = LeekScript.LATEST_VERSION;
 		boolean ops = true;
+		boolean strict = false;
 		int runs = 1;
 		boolean json = false;
 		for (int i = 0; i < args.length; i++) {
 			switch (args[i]) {
 				case "--version" -> version = Integer.parseInt(args[++i]);
 				case "--no-ops" -> ops = false;
+				case "--strict" -> strict = true;
 				case "--runs" -> runs = Integer.parseInt(args[++i]);
 				case "--json" -> json = true;
 				default -> path = args[i];
 			}
 		}
 		if (path == null) {
-			System.err.println("usage: LSBench fichier.leek [--version N] [--no-ops] [--runs N] [--json]");
+			System.err.println("usage: LSBench fichier.leek [--version N] [--strict] [--no-ops] [--runs N] [--json]");
 			System.exit(2);
 		}
 
@@ -46,12 +48,12 @@ public class LSBench {
 		var relative = NativeFileSystem.relativePath(root, file);
 
 		long t0 = System.nanoTime();
-		AI ai = LeekScript.compileFile(relative, "AI", new Options(version, false, false, ops, null, true));
+		AI ai = LeekScript.compileFile(relative, "AI", new Options(version, strict, false, ops, null, true));
 		long compile = System.nanoTime() - t0;
 		// Deuxième compilation dans la même JVM : le compilateur est chargé et chauffé, comme dans un
 		// serveur de combats qui compile des IA à la chaîne.
 		long t1 = System.nanoTime();
-		LeekScript.compileFile(relative, "AI", new Options(version, false, false, ops, null, true));
+		LeekScript.compileFile(relative, "AI", new Options(version, strict, false, ops, null, true));
 		long compileWarm = System.nanoTime() - t1;
 
 		long[] times = new long[runs];

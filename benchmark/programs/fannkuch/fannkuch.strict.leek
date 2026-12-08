@@ -1,0 +1,59 @@
+// Fannkuch-redux : permutations et retournements de petits tableaux d'entiers (Benchmarks Game).
+function fannkuch(n) {
+	Array<integer> perm = []
+	Array<integer> perm1 = []
+	Array<integer> count = []
+	for (var i = 0; i < n; i++) {
+		push(perm, 0)
+		push(perm1, i)
+		push(count, 0)
+	}
+	var maxFlips = 0
+	var permCount = 0
+	var checksum = 0
+	var r = n
+	while (true) {
+		while (r != 1) {
+			count[r - 1] = r
+			r--
+		}
+		for (var i = 0; i < n; i++) {
+			perm[i] = perm1[i]
+		}
+		var flips = 0
+		var k = perm[0]
+		while (k != 0) {
+			var i = 0
+			var j = k
+			while (i < j) {
+				var t = perm[i]
+				perm[i] = perm[j]
+				perm[j] = t
+				i++
+				j--
+			}
+			flips++
+			k = perm[0]
+		}
+		if (flips > maxFlips) maxFlips = flips
+		if (permCount % 2 == 0) {
+			checksum += flips
+		} else {
+			checksum -= flips
+		}
+		// permutation suivante
+		while (true) {
+			if (r == n) return checksum * 1000 + maxFlips
+			var perm0 = perm1[0]
+			for (var i = 0; i < r; i++) {
+				perm1[i] = perm1[i + 1]
+			}
+			perm1[r] = perm0
+			count[r]--
+			if (count[r] > 0) break
+			r++
+		}
+		permCount++
+	}
+}
+return fannkuch(10)
