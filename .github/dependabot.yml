@@ -1,0 +1,7 @@
+# Mises à jour des actions épinglées par SHA dans .github/workflows
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
