@@ -86,11 +86,27 @@ public class TestAnnotations extends TestCommon {
 		code_v4_("@pure function f(a) { debug(a); return a } return f(1)").warning(Error.ANNOTATION_NOT_PURE);
 
 		// Calling an array-mutating builtin → not pure
-		code_v4_("@pure function f(arr) { push(arr, 1); return arr } return f([])").warning(Error.ANNOTATION_NOT_PURE);
+		code_v4("@pure function f(arr) { push(arr, 1); return arr } return f([])").warning(Error.ANNOTATION_NOT_PURE);
+		code_v5_("@pure function f(Array arr) { arr.push(1); return arr } return f([])").warning(Error.ANNOTATION_NOT_PURE);
+
+		// Method form of a mutator, judged by its declared function (`clear` is arrayClear)
+		code_v5_("@pure function f(Array arr) { arr.clear(); return arr } return f([1])").warning(Error.ANNOTATION_NOT_PURE);
+		code_v5_("@pure function f(Map m) { m.put(1, 2); return m } return f([:])").warning(Error.ANNOTATION_NOT_PURE);
+		code_v4("@pure function f(s) { setPutAll(s, <1>); return s } return f(<>)").warning(Error.ANNOTATION_NOT_PURE);
+		// arraySort and mapMerge return a new container: pure
+		code_v4("@pure function f(a) { return arraySort(a) } return f([2, 1])").noWarning();
+		code_v4("@pure function f(a) { return mapMerge(a, [3: 4]) } return f([1: 2])").noWarning();
+		code_v5_("@pure function f(Array a) { return a.sorted() } return f([2, 1])").noWarning();
+
+		// Mutual recursion reaching an impure function, whatever the analysis order
+		code_v4_("global g = 0; function x(n) { if (n > 0) y(n - 1); g = 1; return 0 } function y(n) { return n > 0 ? x(n - 1) : 0 } @pure function f() { return y(3) } return f()").warning(Error.ANNOTATION_NOT_PURE);
+		code_v4_("function x(n) { return n > 0 ? y(n - 1) : 0 } function y(n) { return n > 0 ? x(n - 1) : 0 } @pure function f() { return y(3) } return f()").noWarning();
 
 		// Calling a pure builtin (no mutation) → still pure
-		code_v4_("@pure function f(a) { return abs(a) } return f(-3)").noWarning();
-		code_v4_("@pure function f(a) { return abs(a) } return f(-3)").equals("3");
+		code_v4("@pure function f(a) { return abs(a) } return f(-3)").noWarning();
+		code_v4("@pure function f(a) { return abs(a) } return f(-3)").equals("3");
+		code_v5_("@pure function f(a) { return Math.abs(a) } return f(-3)").noWarning();
+		code_v5_("@pure function f(a) { return Math.abs(a) } return f(-3)").equals("3");
 
 		// Calling another @pure function is fine
 		code_v4_("@pure function helper(x) { return x * 2 } @pure function f(x) { return helper(x) } return f(2)").noWarning();

@@ -93,7 +93,7 @@ public class WordCompiler {
 	private final Set<AbstractLeekBlock> mImpureFunctions = new HashSet<>();
 	private final Map<AbstractLeekBlock, Set<AbstractLeekBlock>> mFunctionCallees = new HashMap<>();
 	private final ArrayList<PureCall> mDeferredPureCalls = new ArrayList<>();
-	private record PureCall(AbstractLeekBlock callee, Location location) {}
+	private record PureCall(FunctionBlock callee, Location location) {}
 	private int mLine;
 	private AIFile mAI = null;
 	private final int version;
@@ -3733,7 +3733,9 @@ public class WordCompiler {
 	 * whole program is analyzed, {@code callee} is checked for transitive purity and
 	 * a warning is emitted at {@code location} if it turns out to be impure.
 	 */
-	public void recordPureCall(AbstractLeekBlock callee, Location location) {
+	public void recordPureCall(FunctionBlock callee, Location location) {
+		// A monomorphized variant re-analyzes a body silently: its calls were already recorded.
+		if (!silentStack.isEmpty()) return;
 		mDeferredPureCalls.add(new PureCall(callee, location));
 	}
 
@@ -3744,30 +3746,28 @@ public class WordCompiler {
 	 */
 	private void resolvePurity() throws LeekCompilerException {
 		if (mDeferredPureCalls.isEmpty()) return;
-		var memo = new HashMap<AbstractLeekBlock, Boolean>();
+		// Impure = direct side effect, or calls an impure function: propagated to a fixed
+		// point, which handles recursion and mutual recursion without any assumption.
+		var impure = new HashSet<>(mImpureFunctions);
+		boolean changed = true;
+		while (changed) {
+			changed = false;
+			for (var entry : mFunctionCallees.entrySet()) {
+				if (impure.contains(entry.getKey())) continue;
+				for (var callee : entry.getValue()) {
+					if (impure.contains(callee)) {
+						impure.add(entry.getKey());
+						changed = true;
+						break;
+					}
+				}
+			}
+		}
 		for (var call : mDeferredPureCalls) {
-			if (isTransitivelyImpure(call.callee(), memo, new HashSet<>())) {
-				var name = call.callee() instanceof FunctionBlock fb ? fb.getName() : "?";
-				PurityChecker.reportNotPure(this, call.location(), name);
+			if (impure.contains(call.callee())) {
+				PurityChecker.reportNotPure(this, call.location(), call.callee().getName());
 			}
 		}
-	}
-
-	private boolean isTransitivelyImpure(AbstractLeekBlock f, Map<AbstractLeekBlock, Boolean> memo, Set<AbstractLeekBlock> visiting) {
-		var cached = memo.get(f);
-		if (cached != null) return cached;
-		if (mImpureFunctions.contains(f)) return true; // direct side effect
-		if (!visiting.add(f)) return false; // recursion cycle: assume pure
-		boolean impure = false;
-		var callees = mFunctionCallees.get(f);
-		if (callees != null) {
-			for (var callee : callees) {
-				if (isTransitivelyImpure(callee, memo, visiting)) { impure = true; break; }
-			}
-		}
-		visiting.remove(f);
-		memo.put(f, impure);
-		return impure;
 	}
 
 	public void addError(AnalyzeError analyzeError) throws LeekCompilerException {

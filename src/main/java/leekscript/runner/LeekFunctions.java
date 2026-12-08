@@ -842,7 +842,14 @@ public class LeekFunctions {
 	}
 	/** Whether this builtin is free of observable side effects (see {@link #pure}). */
 	public boolean isPure() {
-		return pure;
+		return getDeclared().pure;
+	}
+
+	/** The declared function: itself, or the one this method form or version variant belongs to. */
+	public LeekFunctions getDeclared() {
+		if (aliasOf != null) return aliasOf.getDeclared();
+		if (base != null) return base.getDeclared();
+		return this;
 	}
 
 	/**

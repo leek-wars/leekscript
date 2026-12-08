@@ -52,14 +52,14 @@ public class PurityChecker {
 		"debug", "debugW", "debugE", "debugC",
 		// Array mutators
 		"push", "pushAll", "pop", "shift", "unshift", "insert",
-		"remove", "removeElement", "removeKey", "fill", "sort", "arraySort",
+		"remove", "removeElement", "removeKey", "fill", "sort",
 		"shuffle", "reverse", "arrayClear", "arrayRemoveAll",
 		"assocSort", "assocReverse", "keySort",
 		// Map mutators
 		"mapClear", "mapPut", "mapPutAll", "mapRemove", "mapRemoveAll",
-		"mapReplace", "mapReplaceAll", "mapFill", "mapMerge",
+		"mapReplace", "mapReplaceAll", "mapFill",
 		// Set mutators
-		"setPut", "setRemove", "setClear"
+		"setPut", "setPutAll", "setRemove", "setClear"
 	);
 
 	/**
@@ -71,8 +71,9 @@ public class PurityChecker {
 	 */
 	public static boolean isImpureSystemFunction(LeekFunctions function) {
 		if (function == null) return false;
-		if (!function.isPure()) return true;
-		return IMPURE_SYSTEM_FUNCTIONS.contains(function.getName());
+		// A method form (`a.clear()` for arrayClear) is judged by its declared function
+		var declared = function.getDeclared();
+		return !declared.isPure() || IMPURE_SYSTEM_FUNCTIONS.contains(declared.getName());
 	}
 
 	/**
