@@ -89,6 +89,21 @@ public class TestAnnotations extends TestCommon {
 		code_v4("@pure function f(arr) { push(arr, 1); return arr } return f([])").warning(Error.ANNOTATION_NOT_PURE);
 		code_v5_("@pure function f(Array arr) { arr.push(1); return arr } return f([])").warning(Error.ANNOTATION_NOT_PURE);
 
+		// A mutator applied to the function's own container is pure, to outside state is not
+		code_v4("@pure function f() { var r = []; for (var i in [1, 2]) push(r, i); return r } return f()").noWarning();
+		code_v4("@pure function f() { var r = []; for (var i in [1, 2]) push(r, i); return r } return f()").equals("[1, 2]");
+		code_v5_("@pure function f() { Array r = []; r.push(1); return r } return f()").noWarning();
+		code_v4("global g = []; @pure function f() { push(g, 1); return 0 } return f()").warning(Error.ANNOTATION_NOT_PURE);
+		code_v4("@pure function f() { return push([], 1) } return f()").noWarning();
+
+		// A parameter holds the caller's array: writing into it is a side effect, replacing
+		// the parameter is not
+		code_v4_("@pure function f(arr) { arr[0] = 1; return 0 } return f([5])").warning(Error.ANNOTATION_NOT_PURE);
+		code_v4_("@pure function f(arr) { arr = [1]; return arr } return f([5])").noWarning();
+
+		// Writing into a call result is not attributed to the receiver
+		code_v4_("class A { Array a() { return [1] } @pure Array b() { this.a()[0] = 2; return [] } } return new A().b()").noWarning();
+
 		// Method form of a mutator, judged by its declared function (`clear` is arrayClear)
 		code_v5_("@pure function f(Array arr) { arr.clear(); return arr } return f([1])").warning(Error.ANNOTATION_NOT_PURE);
 		code_v5_("@pure function f(Map m) { m.put(1, 2); return m } return f([:])").warning(Error.ANNOTATION_NOT_PURE);

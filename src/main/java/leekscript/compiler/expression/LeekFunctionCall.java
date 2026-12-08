@@ -1163,11 +1163,14 @@ public class LeekFunctionCall extends Expression {
 		analyzeCall(compiler);
 
 		// @pure : record side effects and call edges for purity analysis. Calling a
-		// side-effecting builtin is a direct side effect; calling another user
+		// side-effecting builtin (I/O, action, mutator of outside state) is a direct
+		// side effect; calling another user
 		// function is resolved transitively after the whole program is analyzed, so
 		// an unannotated-but-actually-pure callee does not make the caller impure.
 		if (system_function != null) {
-			if (PurityChecker.isImpureSystemFunction(system_function)) {
+			// Mutated container: the receiver of the method form, else the first argument
+			var target = is_builtin_method && mExpression instanceof LeekObjectAccess access ? access.getObject() : mParameters.isEmpty() ? null : mParameters.get(0);
+			if (PurityChecker.isImpureSystemCall(system_function, target, compiler.getCurrentFunction())) {
 				compiler.recordSideEffect();
 				if (compiler.getCurrentPureFunction() != null) {
 					PurityChecker.reportNotPure(compiler, getLocation(), system_function.getName());
