@@ -427,8 +427,7 @@ public class PackageCache {
 
 	/** `AI_x$u_Foo$1` -> `AI_x` : la classe de premier niveau, celle d'une unité Java. */
 	static String topLevel(String className) {
-		int inner = className.indexOf('$');
-		return inner < 0 ? className : className.substring(0, inner);
+		return leekscript.runner.SourceLines.rootClass(className);
 	}
 
 	// Classe anonyme ou locale (`Foo$1`) : personne d'autre ne la nomme, et leur numérotation

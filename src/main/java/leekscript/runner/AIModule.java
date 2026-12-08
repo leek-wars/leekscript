@@ -411,10 +411,6 @@ public abstract class AIModule {
 		return ai.get(a0, a1, a2);
 	}
 
-	protected final java.lang.String getAIString() {
-		return ai.getAIString();
-	}
-
 	public final long getAnalyzeTime() {
 		return ai.getAnalyzeTime();
 	}
@@ -449,14 +445,6 @@ public abstract class AIModule {
 
 	protected final int[] getErrorFilesID() {
 		return ai.getErrorFilesID();
-	}
-
-	protected final java.lang.String getErrorLocalisation(int a0) {
-		return ai.getErrorLocalisation(a0);
-	}
-
-	protected final java.lang.String getErrorLocalisation(java.lang.String a0, int a1) {
-		return ai.getErrorLocalisation(a0, a1);
 	}
 
 	public final java.lang.String getErrorMessage(java.lang.StackTraceElement[] a0) {
@@ -497,14 +485,6 @@ public abstract class AIModule {
 
 	public final long getJsonNodes() {
 		return ai.getJsonNodes();
-	}
-
-	protected final leekscript.compiler.LineMapping getLineMapping(int a0) {
-		return ai.getLineMapping(a0);
-	}
-
-	protected final leekscript.compiler.LineMapping getLineMapping(java.lang.String a0, int a1) {
-		return ai.getLineMapping(a0, a1);
 	}
 
 	public final long getLoadTime() {

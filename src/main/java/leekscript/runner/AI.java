@@ -145,7 +145,6 @@ public abstract class AI {
 	protected TreeMap<Integer, LineMapping> mLinesMapping = new TreeMap<>();
 	/** Dans le fichier des lignes, ouvre celles d'une classe de module : `C <classe Java>`. */
 	public static final String LINES_CLASS_MARK = "C";
-	protected String thisObject = null;
 
 	protected int id;
 	protected int version;
@@ -558,9 +557,9 @@ public abstract class AI {
 				var frame = it.next();
 				if (!frame.getClassName().startsWith("AI_")) continue;
 				frames.add(frame.toStackTraceElement());
-				// Lignes pas encore lues (fichier lu au premier message d'erreur) : pas de lecture ici, au fond
-				// de la pile, toutes les frames AI_* sont gardées
-				if (ai != null && ai.linesLoaded && ai.getLineMapping(frame.getClassName(), frame.getLineNumber()) != null) located++;
+				// Lignes pas encore lues (au premier message d'erreur) : pas de lecture ici, au fond de la
+				// pile, toutes les frames AI_* sont gardées
+				if (ai != null && ai.position(frame.getClassName(), frame.getLineNumber(), false) != null) located++;
 			}
 			return frames.toArray(new StackTraceElement[0]);
 		}
@@ -831,17 +830,8 @@ public abstract class AI {
 		// frames we'll never consume.
 		return STACK_WALKER.walk(s -> s
 			.filter(f -> f.getClassName().startsWith("AI_"))
-			.map(f -> {
-				var mapping = getLineMapping(f.getClassName(), f.getLineNumber());
-				if (mapping == null) return null;
-				var files = getErrorFiles();
-				if (files == null) return null;
-				var fIdx = mapping.getAI();
-				String file = fIdx < files.length ? files[fIdx] : null;
-				if (file == null) return null;
-				return new LeekScriptPosition(file, mapping.getLeekScriptLine());
-			})
-			.filter(p -> p != null)
+			.map(f -> position(f.getClassName(), f.getLineNumber(), true))
+			.filter(p -> p != null && p.file() != null)
 			.findFirst()
 			.orElse(null));
 	}
@@ -856,58 +846,93 @@ public abstract class AI {
 	// (lu une fois : la classe d'une IA dont tout le code est dans ses modules n'a aucune ligne à elle)
 	private boolean linesLoaded = false;
 
+	// Lignes du backend bytecode, par classe racine (l'IA, un module) : SourceLines.NONE pour une classe de javac
+	private HashMap<String, SourceLines> sourceLines = null;
+
+	/** Les lignes de la classe racine de `javaClass` ; si `load` est faux, seulement celles déjà lues (sinon null). */
+	private SourceLines sourceLines(String javaClass, boolean load) {
+		var root = SourceLines.rootClass(javaClass);
+		var lines = sourceLines != null ? sourceLines.get(root) : null;
+		if (lines != null || !load) return lines;
+		if (sourceLines == null) sourceLines = new HashMap<>();
+		try {
+			lines = SourceLines.BY_CLASS.get(root.equals(getClass().getName()) ? getClass() : Class.forName(root, false, getClass().getClassLoader()));
+		} catch (ClassNotFoundException | LinkageError e) {
+			lines = SourceLines.NONE;
+		}
+		sourceLines.put(root, lines);
+		return lines;
+	}
+
+	/**
+	 * La position LeekScript d'un cadre de la pile, null pour un cadre interne (ou, sans `load`, dont les
+	 * lignes ne sont pas encore lues). Son fichier est null s'il manque à la table des fichiers de javac.
+	 */
+	private LeekScriptPosition position(String javaClass, int javaLine, boolean load) {
+		var lines = sourceLines(javaClass, load);
+		if (lines != null && lines != SourceLines.NONE) return lines.position(javaLine);
+		// Classe de javac, dont les lignes ne se lisent pas sans `load` (sans `load`, une classe pas encore vue
+		// est de javac si ses lignes sont lues : un programme est tout entier d'un même backend)
+		if (!load && !linesLoaded) return null;
+		return position(getLineMapping(javaClass, javaLine));
+	}
+
+	private LeekScriptPosition position(LineMapping mapping) {
+		if (mapping == null) return null;
+		var files = getErrorFiles();
+		int f = mapping.getAI();
+		return new LeekScriptPosition(files != null && f < files.length ? files[f] : null, mapping.getLeekScriptLine());
+	}
+
+	/** Les lignes d'une classe de javac : le fichier `.lines` du cache disque, sinon celles de la compilation en mémoire. */
 	private void loadLineMappings() {
-		if (!linesLoaded && this.filesLines != null && this.filesLines.exists()) {
+		if (linesLoaded) return;
+		if (this.filesLines != null && this.filesLines.exists()) {
 			linesLoaded = true;
 			try (Stream<String> stream = Files.lines(this.filesLines.toPath())) {
-				var lines = mLinesMapping;
-				for (var l : (Iterable<String>) stream::iterator) {
-					var parts = l.split(" ");
-					if (parts[0].equals(LINES_CLASS_MARK)) {
-						if (mModuleLines == null) mModuleLines = new HashMap<>();
-						lines = new TreeMap<>();
-						mModuleLines.put(parts[1], lines);
-					} else {
-						lines.put(Integer.parseInt(parts[0]), new LineMapping(Integer.parseInt(parts[2]), Integer.parseInt(parts[1])));
-					}
-				}
+				parseLineMappings(stream);
 			} catch (IOException e) {}
-			thisObject = getAIString();
+		} else {
+			var code = file != null ? file.getCompiledCode() : null;
+			if (code != null && !code.isBytecode() && code.getLines() != null) {
+				linesLoaded = true;
+				parseLineMappings(code.getLines().lines());
+			}
 		}
 	}
 
-	protected LineMapping getLineMapping(int javaLine) {
-		loadLineMappings();
-		return mLinesMapping.get(javaLine);
+	private void parseLineMappings(Stream<String> stream) {
+		var lines = mLinesMapping;
+		for (var l : (Iterable<String>) stream::iterator) {
+			if (l.isEmpty()) continue;
+			var parts = l.split(" ");
+			if (parts[0].equals(LINES_CLASS_MARK)) {
+				if (mModuleLines == null) mModuleLines = new HashMap<>();
+				lines = new TreeMap<>();
+				mModuleLines.put(parts[1], lines);
+			} else {
+				lines.put(Integer.parseInt(parts[0]), new LineMapping(Integer.parseInt(parts[2]), Integer.parseInt(parts[1])));
+			}
+		}
 	}
 
 	/** La ligne LeekScript d'un cadre de la trace : `javaClass` est la classe de l'IA, celle d'un module, ou une de leurs classes internes. */
-	protected LineMapping getLineMapping(String javaClass, int javaLine) {
+	private LineMapping getLineMapping(String javaClass, int javaLine) {
 		loadLineMappings();
 		if (mModuleLines != null) {
-			int inner = javaClass.indexOf('$');
-			var lines = mModuleLines.get(inner < 0 ? javaClass : javaClass.substring(0, inner));
+			var lines = mModuleLines.get(SourceLines.rootClass(javaClass));
 			if (lines != null) return lines.get(javaLine);
 		}
 		return mLinesMapping.get(javaLine);
 	}
 
-	protected String getErrorLocalisation(int javaLine) {
-		return getErrorLocalisation(getLineMapping(javaLine));
+	private String getErrorLocalisation(String javaClass, int javaLine) {
+		return getErrorLocalisation(position(javaClass, javaLine, true));
 	}
 
-	protected String getErrorLocalisation(String javaClass, int javaLine) {
-		return getErrorLocalisation(getLineMapping(javaClass, javaLine));
-	}
-
-	private String getErrorLocalisation(LineMapping lineMapping) {
-		if (lineMapping != null) {
-			var files = getErrorFiles();
-			var f = lineMapping.getAI();
-			String file = f < files.length ? files[f] : "?";
-			return "\t▶ AI " + file + ", line " + lineMapping.getLeekScriptLine() + "\n"; // + ", java " + line;
-		}
-		return "";
+	private static String getErrorLocalisation(LeekScriptPosition position) {
+		if (position == null) return "";
+		return "\t▶ AI " + (position.file() != null ? position.file() : "?") + ", line " + position.line() + "\n";
 	}
 
 	// v5 : classes utilisateur déclarées par un module. Leur classe Java est interne à celle du
@@ -1113,8 +1138,6 @@ public abstract class AI {
 	protected String[] getErrorFiles() { return null; }
 
 	protected int[] getErrorFilesID() { return null; }
-
-	protected String getAIString() { return ""; }
 
 	public Object runIA() throws LeekRunException {
 		return runIA(null);

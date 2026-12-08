@@ -371,12 +371,8 @@ public class TestCommon {
 				ai = is_file ? LeekScript.compileFile(code, "AI", options) : LeekScript.compileSnippet(code, "AI", options);
 				ai.init();
 				if (DIFFERENTIAL) {
-					// Même tirage pour les deux backends, et leurs lignes (sans cache disque, pas de .lines)
+					// Même tirage pour les deux backends
 					ai.getRandom().seed(42);
-					var lines = java.nio.file.Files.createTempFile("diff", ".lines");
-					lines.toFile().deleteOnExit();
-					java.nio.file.Files.writeString(lines, ai.getFile().getCompiledCode().getLines());
-					ai.setLinesFile(lines.toFile());
 				}
 				ai.staticInit();
 				ai.resetCounter();

@@ -206,10 +206,11 @@ public final class BytecodeCompare {
 				for (var m : e.getValue().methods()) {
 					var methodName = m.methodName().stringValue();
 					// La table des fichiers : chaque compilateur la remplit dans son ordre, cohérent avec ses lignes
-					if (!anonymous && (methodName.equals("getErrorFiles") || methodName.equals("getErrorFilesID") || methodName.equals("$link"))) continue;
+					// (et celle des lignes, que seul le backend écrit dans la classe)
+					if (!anonymous && (methodName.equals("getErrorFiles") || methodName.equals("getErrorFilesID") || methodName.equals("$link") || methodName.equals(leekscript.runner.SourceLines.METHOD))) continue;
 					if (ACCESSOR.matcher(methodName).matches()) continue;
 					if (m.flags().has(java.lang.reflect.AccessFlag.PRIVATE) && !methodName.startsWith("<") && !called.contains(name + "." + methodName + m.methodType().stringValue())) continue;
-					var key = anonymous ? name.substring(0, name.indexOf('$')) + "$anonymes" : name + "." + methodName + normalize(m.methodType().stringValue());
+					var key = anonymous ? leekscript.runner.SourceLines.rootClass(name) + "$anonymes" : name + "." + methodName + normalize(m.methodType().stringValue());
 					var bag = result.computeIfAbsent(key, k -> new HashMap<>());
 					m.code().ifPresent(code -> {
 						var list = instructions(code);

@@ -258,16 +258,12 @@ public class JavaWriter {
 	}
 
 	public void writeErrorFunction(IACompiler comp, String ai) {
-		String aiJson = Json.toJson(ai);
 		appendLines(mLines);
 		// Les lignes d'une classe de module suivent son nom : un cadre de la trace se lit par sa classe
 		for (var writer : getModuleWriters()) {
 			mLinesFile.append(AI.LINES_CLASS_MARK + " " + writer.className + "\n");
 			appendLines(writer.mLines);
 		}
-		mCode.append("protected String getAIString() { return ");
-		mCode.append(aiJson);
-		mCode.append(";}\n");
 
 		mCode.append("protected String[] getErrorFiles() { return new String[] {");
 		for (var f : mFilesList) {

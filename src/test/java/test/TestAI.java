@@ -11,11 +11,6 @@ public class TestAI extends AI {
 	}
 
 	@Override
-	protected String getAIString() {
-		return null;
-	}
-
-	@Override
 	public Object runIA() throws LeekRunException {
 		return null;
 	}

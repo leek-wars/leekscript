@@ -94,13 +94,13 @@ public final class BytecodeBackend {
 	private static final ClassHierarchyResolver RUNTIME_HIERARCHY = ClassHierarchyResolver.defaultResolver()
 		.orElse(ClassHierarchyResolver.ofClassLoading(BytecodeBackend.class.getClassLoader())).cached(ConcurrentHashMap::new);
 
-	/** Les classes compilées et le fichier `.lines` qui relie leurs lignes au LeekScript. */
+	/** Les classes compilées, avec leurs lignes LeekScript (cf LineTable). */
 	/** `loader` : les classes déjà définies et vérifiées par la JVM, à réutiliser (null en mode check). */
 	/**
 	 * `roots` : chaque classe de premier niveau (l'IA, puis une par module) et son groupe du cache des
 	 * packages (cf PackageCache) : le package de son module, ou le groupe du programme.
 	 */
-	public record Result(Map<String, byte[]> classes, String lines, ClassLoader loader, Map<String, String> roots) {
+	public record Result(Map<String, byte[]> classes, ClassLoader loader, Map<String, String> roots) {
 
 		/** Le programme a un module dans un package : ses classes passent par le cache des packages. */
 		public boolean hasPackages() {
@@ -180,12 +180,6 @@ public final class BytecodeBackend {
 		}
 	}
 
-	private static void appendLines(StringBuilder lines, BytecodeWriter writer) {
-		for (var e : writer.getLines().entrySet()) {
-			lines.append(e.getKey()).append(' ').append(e.getValue().getAI()).append(' ').append(e.getValue().getLeekScriptLine()).append('\n');
-		}
-	}
-
 	/** CODE_TOO_LARGE situé à l'instruction en cours d'émission. */
 	private static LeekScriptException tooLarge(String limit) {
 		var at = BytecodeWriter.CURRENT_LOCATION.get();
@@ -243,10 +237,6 @@ public final class BytecodeBackend {
 
 			GenericFunctions.write(clb, writer);
 
-			clb.withMethodBody("getAIString", MethodTypeDesc.of(ConstantDescs.CD_String), ClassFile.ACC_PROTECTED, cb -> {
-				cb.loadConstant(main.getAIName());
-				cb.areturn();
-			});
 
 			var files = writer.getFiles();
 			clb.withMethodBody("getErrorFiles", MethodTypeDesc.of(ConstantDescs.CD_String.arrayType()), ClassFile.ACC_PROTECTED, cb -> {
@@ -254,7 +244,7 @@ public final class BytecodeBackend {
 				for (int i = 0; i < files.size(); i++) {
 					cb.dup();
 					cb.loadConstant(i);
-					cb.loadConstant(files.get(i).getPath().replace("\\/", "/"));
+					cb.loadConstant(LineTable.errorPath(files.get(i)));
 					cb.aastore();
 				}
 				cb.areturn();
@@ -284,6 +274,21 @@ public final class BytecodeBackend {
 		var classes = new java.util.LinkedHashMap<String, byte[]>();
 		classes.put(className, bytes);
 		classes.putAll(writer.getClasses());
+		// Les repères de ligne de chaque classe racine et de ses classes internes deviennent ses lignes LeekScript
+		var rootWriters = new java.util.LinkedHashMap<String, BytecodeWriter>();
+		var roots = new java.util.LinkedHashMap<String, String>();
+		rootWriters.put(className, writer);
+		roots.put(className, leekscript.compiler.PackageCache.PROGRAM_GROUP);
+		for (var module : writer.getModuleWriters()) {
+			var name = module.aiContext.desc.displayName();
+			rootWriters.put(name, module);
+			roots.put(name, module.module.group());
+		}
+		for (var entry : classes.entrySet()) {
+			var owner = rootWriters.get(leekscript.runner.SourceLines.rootClass(entry.getKey()));
+			if (owner == null || owner.lineTable() == null) throw new IllegalStateException("classe sans racine écrite : " + entry.getKey());
+			owner.lineTable().apply(entry.getValue());
+		}
 		ClassLoader verified = null;
 		if (MODE.equals("check")) {
 			// Vérificateur de l'API Class-File : des messages précis, mais lent
@@ -307,18 +312,7 @@ public final class BytecodeBackend {
 		}
 		verifyNanos.add(System.nanoTime() - t1);
 
-		// Les lignes de la classe de l'IA, puis celles de chaque module sous le nom de sa classe (comme JavaWriter)
-		var lines = new StringBuilder();
-		appendLines(lines, writer);
-		var roots = new java.util.LinkedHashMap<String, String>();
-		roots.put(className, leekscript.compiler.PackageCache.PROGRAM_GROUP);
-		for (var module : writer.getModuleWriters()) {
-			var name = module.aiContext.desc.displayName();
-			lines.append(leekscript.runner.AI.LINES_CLASS_MARK).append(' ').append(name).append('\n');
-			appendLines(lines, module);
-			roots.put(name, module.module.group());
-		}
-		return new Result(classes, lines.toString(), verified, roots);
+		return new Result(classes, verified, roots);
 	}
 
 	private static void newArray(CodeBuilder cb, int size, ClassDesc component) {

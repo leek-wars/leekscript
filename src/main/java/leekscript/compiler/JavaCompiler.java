@@ -502,8 +502,6 @@ public class JavaCompiler {
 						if (BytecodeBackend.differs(file, javacCompiled.classes(), bytecode)) bytecode = null;
 						compareTime = System.nanoTime() - t;
 					}
-					// (sans lui, les lignes restent celles du Java)
-					if (bytecode != null) file.getCompiledCode().setLines(bytecode.lines());
 				}
 				if (bytecode == null && javaCode == null) {
 					// Repli du backend : javac compile, sur le Java de la même analyse
@@ -541,10 +539,15 @@ public class JavaCompiler {
 				throw new LeekScriptException(Error.CANNOT_WRITE_AI, e.getMessage());
 			}
 
+			// Les lignes du Java ; celles du backend sont dans ses classes (cf SourceLines)
 			try {
-				FileOutputStream javaOutput = new FileOutputStream(lines);
-				javaOutput.write(file.getCompiledCode().getLines().getBytes(StandardCharsets.UTF_8));
-				javaOutput.close();
+				if (bytecode == null) {
+					FileOutputStream javaOutput = new FileOutputStream(lines);
+					javaOutput.write(file.getCompiledCode().getLines().getBytes(StandardCharsets.UTF_8));
+					javaOutput.close();
+				} else {
+					Files.deleteIfExists(lines.toPath());
+				}
 			} catch (IOException e) {
 				throw new LeekScriptException(Error.CANNOT_WRITE_AI, e.getMessage());
 			}

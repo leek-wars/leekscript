@@ -31,8 +31,8 @@ import leekscript.compiler.expression.Expression;
 /**
  * Émetteur de bytecode d'une méthode, l'équivalent de {@link leekscript.compiler.JavaWriter}
  * pour le backend bytecode. Les nœuds de l'AST construisent des {@link JExpr} ; celui-ci les
- * type comme javac (JLS 15) et les émet. Les numéros de ligne sont des repères propres au
- * backend, reliés à la ligne LeekScript par le fichier `.lines`, comme ceux du Java.
+ * type comme javac (JLS 15) et les émet. Les numéros de ligne sont des repères, remplacés par
+ * les lignes LeekScript une fois la classe écrite (cf LineTable).
  */
 public class BytecodeWriter {
 
@@ -168,11 +168,13 @@ public class BytecodeWriter {
 	private final java.util.LinkedHashMap<String, List<leekscript.runner.CallableVersion>> genericFunctions = new java.util.LinkedHashMap<>();
 	private final java.util.HashSet<String> strictGenericFunctions = new java.util.HashSet<>();
 
-	// Lignes de la classe racine et de ses classes internes : repère Java -> ligne LeekScript. Les
-	// fichiers, communs au programme, dans l'ordre de leur première ligne.
+	// Lignes de la classe racine et de ses classes internes : repère -> ligne LeekScript. Les fichiers,
+	// communs au programme, dans l'ordre de leur première ligne. Les repères sont remplacés par les
+	// lignes une fois la classe racine écrite (cf LineTable).
 	private final TreeMap<Integer, LineMapping> lines = new TreeMap<>();
 	private final ArrayList<AIFile> files;
 	private int nextLine = 1;
+	private LineTable lineTable;
 
 	public BytecodeWriter(Options options, int version, ClassContext aiContext, java.lang.classfile.ClassFile classFile, Map<ClassDesc, ClassDesc> hierarchy) {
 		this.classFile = classFile;
@@ -257,6 +259,13 @@ public class BytecodeWriter {
 		var inner = innerClasses.get(desc);
 		if (inner != null) builder.with(java.lang.classfile.attribute.InnerClassesAttribute.of(inner));
 		if (desc.equals(aiContext.desc)) {
+			// Classe racine : ses lignes et celles de ses classes internes sont toutes posées
+			lineTable = new LineTable(lines, files, nextLine);
+			var description = lineTable.description;
+			builder.withMethodBody(leekscript.runner.SourceLines.METHOD, MethodTypeDesc.of(ConstantDescs.CD_String), java.lang.classfile.ClassFile.ACC_PUBLIC | java.lang.classfile.ClassFile.ACC_STATIC | java.lang.classfile.ClassFile.ACC_SYNTHETIC, code -> {
+				code.loadConstant(description);
+				code.areturn();
+			});
 			if (!nestMembers.isEmpty()) {
 				var members = new ArrayList<java.lang.constant.ClassDesc>(nestMembers);
 				builder.with(java.lang.classfile.attribute.NestMembersAttribute.ofSymbols(members));
@@ -659,8 +668,9 @@ public class BytecodeWriter {
 		if (isOperationsEnabled()) emitStatement(JExpr.call("ops", JExpr.of(count)));
 	}
 
-	public TreeMap<Integer, LineMapping> getLines() {
-		return lines;
+	/** Les numéros de ligne de la classe racine, connus une fois écrite (cf finishClass). */
+	LineTable lineTable() {
+		return lineTable;
 	}
 
 	public List<AIFile> getFiles() {

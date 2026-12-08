@@ -63,13 +63,9 @@ public class AICode {
 		return javaCode;
 	}
 
+	/** Les lignes du Java (fichier `.lines`) ; celles du backend bytecode sont dans ses classes (cf runner.SourceLines). */
 	public String getLines() {
 		return linesFile;
-	}
-
-	/** Les lignes du backend bytecode, quand c'est lui qui a écrit la classe. */
-	public void setLines(String linesFile) {
-		this.linesFile = linesFile;
 	}
 
 	public TreeMap<Integer, LineMapping> getLinesMap() {
