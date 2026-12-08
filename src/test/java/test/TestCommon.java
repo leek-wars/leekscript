@@ -125,7 +125,7 @@ public class TestCommon {
 		/**
 		 * Erreur refusée à L'ANALYSE (donc soulignée dans l'éditeur), et pas
 		 * seulement levée au runtime : `error()` accepte les deux, ce qui ne
-		 * distingue pas un diagnostic manquant d'un diagnostic présent (#5176).
+		 * distingue pas un diagnostic manquant d'un diagnostic présent.
 		 */
 		public String compileError(Error type) {
 			return run(new Checker() {
@@ -496,7 +496,7 @@ public class TestCommon {
 			} else {
 				var got = ramErrors.isEmpty() ? checker.getResult(result) : "RAM " + ramErrors.size() + " " + ramErrors.subList(0, Math.min(3, ramErrors.size()));
 				var err = C_RED + "[FAIL] " + END_COLOR + "[v" + version + "]" + (strict ? "[strict]" : "") + " " + code + " =/= " + checker.getExpected() + " got " + got + "\n" +
-				"/home/pierre/dev/leek-wars/generator/leekscript/ai/AI_" + aiID + ".java";
+				"ai/AI_" + aiID + ".java";
 				System.out.println(err);
 				failedTests.add(err);
 				// assertEquals(checker.getExpected(), checker.getResult(result), code);

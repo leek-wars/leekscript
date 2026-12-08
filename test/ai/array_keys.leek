@@ -1,5 +1,0 @@
-include("library.leek");
-
-var array = ['a': 12, 'b': 13, 'KEY': 15];
-
-return arrayKeys(array);

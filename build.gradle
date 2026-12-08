@@ -46,12 +46,6 @@ dependencies {
 	implementation 'com.fasterxml.jackson.core:jackson-annotations'
 }
 
-task tests(type: Exec) {
-	group = "Execution"
-	description = "Run all tests via TestMain"
-	commandLine "java", "-classpath", sourceSets.test.runtimeClasspath.getAsPath(), "test.TestMain"
-}
-
 test {
 	useJUnitPlatform()
 	filter {
