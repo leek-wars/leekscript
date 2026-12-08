@@ -117,6 +117,7 @@ public class Folder {
 
 		// Recherche d'un nouveau fichier
 		ai = fs.findFile(name, this); // Throw si pas trouvé
+		if (ai == null) throw new FileNotFoundException(name);
 
 		this.files.put(name, new SoftReference<>(ai));
 		return ai;

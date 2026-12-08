@@ -166,7 +166,7 @@ public class LexicalParser {
 		long t0 = IACompiler.PHASE_TIMINGS_ENABLED ? System.nanoTime() : 0L;
 		stream = new CharStream(aiFile.getCode());
 		lex(error, false);
-		var result = new LexicalParserTokenStream(tokens, new Token(TokenType.END_OF_FILE, "", new Location(aiFile, stream.getLineCounter(), stream.getCharCounter())), computeMatchingBrackets(tokens));
+		var result = new LexicalParserTokenStream(tokens, new Token(TokenType.END_OF_FILE, "", new Location(aiFile, stream.getLineCounter(), stream.getCharCounter())), computeMatchingBrackets(tokens), version);
 		if (IACompiler.PHASE_TIMINGS_ENABLED) {
 			IACompiler.LEX_NANOS.addAndGet(System.nanoTime() - t0);
 		}

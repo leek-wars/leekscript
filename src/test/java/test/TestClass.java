@@ -745,4 +745,36 @@ public class TestClass extends TestCommon {
 		code_strict_v5_("*/ class P {}\nclass B extends P { m() { return 1 } }\nreturn new B().m()").error(Error.OPERATOR_UNEXPECTED);
 		code_v4_("*/ class P {}\nclass B extends P { m() { return 1 } }\nreturn new B().m()").error(Error.OPERATOR_UNEXPECTED);
 	}
+
+	@Test
+	public void testFieldNamedLikeALocal() throws Exception {
+		// Les locales s'appellent `u_<nom>` en Java : un champ `u_x` ne doit pas être masqué par la locale `x`
+		section("Field named u_x");
+		code_v4("class A { u_x = 5 m() { var x = 2 return this.u_x } } return new A().m()").equals("5");
+		code_v4("class A { u_x = 5 m() { var x = 2 return u_x } } return new A().m()").equals("5");
+		code_v4("class A { u_x = 5 m() { var x = 2 u_x += 3 this.u_x++ u_x *= 2 return [x, u_x, this.u_x] } } return new A().m()").equals("[2, 18, 18]");
+		code_v4("class A { u_x = 5 constructor(x) { this.u_x = x + 1 } } return new A(3).u_x").equals("4");
+		code_v4("class A { u_x = 5 m() { var x = 2 var f = function() { return u_x + this.u_x } return f() } } return new A().m()").equals("10");
+		code_v4("class A { u_x = 5 } class B extends A { m() { var x = 2 return super.u_x + u_x } } return new B().m()").equals("10");
+		code_strict_v2_("class A { integer u_x = 5 m() { integer x = 2 u_x ??= 3 u_x |= 2 return u_x } } return new A().m()").equals("7");
+		// Paramètres Java d'une fonction anonyme : `ai`, `thiz`, `values`
+		code_v4("class A { values = [1, 2] ai = 3 thiz = 4 m() { var f = function() { return [values, ai, thiz] } return f() } } return new A().m()").equals("[[1, 2], 3, 4]");
+		code_v4("class A { values = 1 m() { var f = function() { values += 2 return values } return f() } } return new A().m()").equals("3");
+	}
+
+	@Test
+	public void testFieldNamedLikeAJavaKeyword() throws Exception {
+		// Un champ d'instance devient un champ Java du même nom : un mot réservé de Java est refusé à
+		// la compilation au lieu de faire échouer javac
+		section("Field named like a Java keyword");
+		code_v4("class A { assert = 5 } return new A().assert").error(Error.VARIABLE_NAME_UNAVAILABLE);
+		code_v4("class A { strictfp = 5 } return 1").error(Error.VARIABLE_NAME_UNAVAILABLE);
+		code_v4("class A { _ = 5 } return 1").error(Error.VARIABLE_NAME_UNAVAILABLE);
+		// Champ statique et méthode : pas de champ Java de ce nom
+		code_v4("class A { static assert = 5 } return A.assert").equals("5");
+		code_v4("class A { assert() { return 5 } } return new A().assert()").equals("5");
+		// Mots-clés contextuels de Java : des noms de champ valides
+		code_v4("class A { record = 1 sealed = 2 permits = 3 } var a = new A() return a.record + a.sealed + a.permits").equals("6");
+	}
+
 }

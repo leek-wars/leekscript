@@ -31,6 +31,7 @@ import leekscript.compiler.Folder;
 import leekscript.compiler.IACompiler;
 import leekscript.compiler.JavaCompiler;
 import leekscript.compiler.LeekScript;
+import leekscript.compiler.LexicalParser;
 import leekscript.compiler.Options;
 import leekscript.compiler.exceptions.LeekCompilerException;
 import leekscript.compiler.resolver.FileSystem;
@@ -652,6 +653,19 @@ public class TestIncludeCache {
 		write("sub.leek", "// @version:2\nfunction f() { var a = 1; var b = 2; if (a == 1 AND b == 2) { return 42; } return 0; }");
 		String main = writeMain("// @version:2\ninclude(\"sub\");\nreturn f();");
 		assertEquals("42", run(main));
+	}
+
+	@Test
+	public void includeLexedInItsOwnVersionWhateverTheCachedTokens() throws Exception {
+		// Une bibliothèque `@version:2` qui écrit `AND` (mot-clé insensible à la casse jusqu'à la v2),
+		// incluse par une IA v4 : lexée dans sa version, comme le fait le graphe des includes, même si
+		// le fichier porte déjà des jetons d'une autre version (laissés par un includer passé avant)
+		write("Lib_" + uniqueId + ".leek", "// @version:2\nfunction f() { var a = 1; var b = 2; if (a == 1 AND b == 2) { return 42; } return 0; }");
+		String main = writeMain("include(\"Lib_" + uniqueId + "\");\nreturn f();");
+		var lib = fs.getRoot(0).resolve("Lib_" + uniqueId);
+		lib.setTokenStream(new LexicalParser(lib, 4).parse(e -> {}));
+		assertEquals("42", run(main));
+		assertEquals(2, lib.getTokenStream().getVersion());
 	}
 
 	@Test

@@ -493,4 +493,13 @@ public class TestGeneral extends TestCommon {
 		code_v4_("var x = 1 var a = 0 if (x) { " + "a += 1 ".repeat(2500) + "} return a").equals("2500");
 		code_v4_("var x = 0 var a = 0 while (x < 2) { x++ if (x == 2) { break } " + "a += 1 ".repeat(2500) + "} return a").equals("2500");
 	}
+
+	@Test
+	public void testIncludeInSnippet() throws Exception {
+		// Un extrait (console, `exec`) n'a pas de dossier : rien à inclure, ni à importer
+		section("include in a snippet");
+		code_v4("include('foo') return 1").error(Error.AI_NOT_EXISTING);
+		code_v5_("import { a } from 'foo' return 1").error(Error.AI_NOT_EXISTING);
+	}
+
 }

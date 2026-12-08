@@ -519,7 +519,7 @@ public class LeekObjectAccess extends Expression {
 					writer.addCode(") ");
 				}
 				if (isThisLikeReceiver(writer)) {
-					writer.addCode(field.getWord());
+					writer.addCode(LeekVariable.qualifiedField(mainblock, field.getWord()));
 				} else {
 					writeObjectWithNarrowingCast(mainblock, writer);
 					writer.addCode(".");
@@ -773,7 +773,7 @@ public class LeekObjectAccess extends Expression {
 			writer.addCode(")");
 		} else {
 			if (isThisLikeReceiver(writer) && this.variable != null) {
-				writer.addCode(field.getWord());
+				writer.addCode(LeekVariable.qualifiedField(mainblock, field.getWord()));
 			} else if (object.getType() instanceof ClassType && this.variable != null) {
 				writeObjectWithNarrowingCast(mainblock, writer);
 				writer.addCode(".");
@@ -797,7 +797,7 @@ public class LeekObjectAccess extends Expression {
 
 		if (isThisLikeReceiver(writer) && this.variable != null) {
 			if (parenthesis) writer.addCode("(");
-			writer.addCode(field.getWord() + " = ");
+			writer.addCode(LeekVariable.qualifiedField(mainblock, field.getWord()) + " = ");
 			writer.compileConvertTyped(mainblock, 0, expr, fieldType, false);
 			if (parenthesis) writer.addCode(")");
 		} else if (object.getType() instanceof ClassType && this.variable != null) {

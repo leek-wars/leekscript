@@ -736,7 +736,7 @@ public class LeekVariable extends Expression {
 		} else if (type == VariableType.FIELD) {
 			// Le champ Java garde son type déclaré : sans cast, `if (m instanceof B) m.doStuff()`
 			// cherche la méthode de B sur une variable de type A → « cannot find symbol » (#4933).
-			writeNarrowed(mainblock, writer, token.getWord());
+			writeNarrowed(mainblock, writer, javaField(mainblock));
 		} else if (type == VariableType.STATIC_FIELD && mainblock.getWordCompiler().getCurrentClassVariable() != null) {
 			// Champ static final à initialiseur littéral : inliné, comme les
 			// constantes moteur (SYSTEM_CONSTANT ci-dessous). Cf ConstantFolder.
@@ -1314,6 +1314,23 @@ public class LeekVariable extends Expression {
 		return writer.resultConversion(castType, call);
 	}
 
+	/** Le champ (type FIELD) tel qu'écrit en Java sans receveur, cf qualifiedField. */
+	private String javaField(MainLeekBlock mainblock) {
+		return qualifiedField(mainblock, token.getWord());
+	}
+
+	/**
+	 * Champ de l'objet courant écrit sans receveur. Il est qualifié par sa classe quand une variable Java
+	 * peut le masquer : une locale `x` s'appelle `u_x`, et dans une fonction anonyme les paramètres `ai`,
+	 * `thiz` et `values`. Le bytecode est le même, seul le nom est résolu autrement.
+	 */
+	public static String qualifiedField(MainLeekBlock mainblock, String field) {
+		boolean shadowable = field.startsWith("u_")
+			|| ((field.equals("ai") || field.equals("thiz") || field.equals("values"))
+				&& mainblock.getWordCompiler().getCurrentFunction() instanceof leekscript.compiler.bloc.AnonymousFunctionBlock);
+		return shadowable ? mainblock.getWordCompiler().getCurrentClassVariable() + ".this." + field : field;
+	}
+
 	/**
 	 * Émet la référence Java `base`, en l'adaptant au type narrowé quand la déclaration
 	 * Java est plus large que ce que l'analyse a déduit (`if (x instanceof B)`, `x != null`…).
@@ -1446,7 +1463,7 @@ public class LeekVariable extends Expression {
 	public void compileSet(MainLeekBlock mainblock, JavaWriter writer, Expression expr, boolean parenthesis) {
 		if (type == VariableType.FIELD) {
 			if (parenthesis) writer.addCode("(");
-			writer.addCode(token.getWord() + " = ");
+			writer.addCode(javaField(mainblock) + " = ");
 			writer.compileConvertTyped(mainblock, 0, expr, getJavaDeclarationType(), false);
 			if (parenthesis) writer.addCode(")");
 		} else if (type == VariableType.STATIC_FIELD) {
@@ -1503,7 +1520,7 @@ public class LeekVariable extends Expression {
 	public void compileSetCopy(MainLeekBlock mainblock, JavaWriter writer, Expression expr, boolean parenthesis) {
 		if (type == VariableType.FIELD) {
 			if (parenthesis) writer.addCode("(");
-			writer.addCode(token.getWord() + " = ");
+			writer.addCode(javaField(mainblock) + " = ");
 			expr.writeJavaCode(mainblock, writer, false);
 			if (parenthesis) writer.addCode(")");
 		} else if (type == VariableType.STATIC_FIELD) {
@@ -1746,7 +1763,7 @@ public class LeekVariable extends Expression {
 	private void compileIncDec(MainLeekBlock mainblock, JavaWriter writer, boolean increment, boolean suffix, boolean parenthesis, String boxMethod, String fieldHelper) {
 		var javaOperator = increment ? "++" : "--";
 		if (type == VariableType.FIELD) {
-			writeIncrement(mainblock, writer, token.getWord(), increment, suffix, parenthesis);
+			writeIncrement(mainblock, writer, javaField(mainblock), increment, suffix, parenthesis);
 		} else if (type == VariableType.STATIC_FIELD) {
 			var close = writer.openFieldResultConversion(this.variableType);
 			writer.addCode(mainblock.getWordCompiler().getCurrentClassVariable() + "." + fieldHelper + "(\"" + token.getWord() + "\")" + close);
@@ -1788,9 +1805,9 @@ public class LeekVariable extends Expression {
 		if (compileConvertedArithmetic(mainblock, writer, expr, AI.ArithmeticOperation.ADD)) return;
 		if (type == VariableType.FIELD) {
 			if (parenthesis) writer.addCode("(");
-			writer.addCode(token.getWord() + " = ");
+			writer.addCode(javaField(mainblock) + " = ");
 			var close = openOperationResult(mainblock, writer, variableType, expr.getType());
-			writer.addCode(addEqMethod(mainblock) + "(" + token.getWord() + ", ");
+			writer.addCode(addEqMethod(mainblock) + "(" + javaField(mainblock) + ", ");
 			expr.writeJavaCode(mainblock, writer, false);
 			writer.addCode(")" + close);
 			if (parenthesis) writer.addCode(")");
@@ -1845,9 +1862,9 @@ public class LeekVariable extends Expression {
 		if (compileConvertedArithmetic(mainblock, writer, expr, AI.ArithmeticOperation.SUB)) return;
 		if (type == VariableType.FIELD) {
 			if (parenthesis) writer.addCode("(");
-			writer.addCode(token.getWord() + " = ");
+			writer.addCode(javaField(mainblock) + " = ");
 			var close = openOperationResult(mainblock, writer, variableType, expr.getType());
-			writer.addCode("sub(" + token.getWord() + ", ");
+			writer.addCode("sub(" + javaField(mainblock) + ", ");
 			expr.writeJavaCode(mainblock, writer, false);
 			writer.addCode(")" + close);
 			if (parenthesis) writer.addCode(")");
@@ -1902,9 +1919,9 @@ public class LeekVariable extends Expression {
 		if (compileConvertedArithmetic(mainblock, writer, expr, AI.ArithmeticOperation.MUL)) return;
 		if (type == VariableType.FIELD) {
 			if (parenthesis) writer.addCode("(");
-			writer.addCode(token.getWord() + " = ");
+			writer.addCode(javaField(mainblock) + " = ");
 			var close = openOperationResult(mainblock, writer, variableType, expr.getType());
-			writer.addCode("mul(" + token.getWord() + ", ");
+			writer.addCode("mul(" + javaField(mainblock) + ", ");
 			expr.writeJavaCode(mainblock, writer, false);
 			writer.addCode(")" + close);
 			if (parenthesis) writer.addCode(")");
@@ -1960,9 +1977,9 @@ public class LeekVariable extends Expression {
 		if (compileConvertedArithmetic(mainblock, writer, expr, AI.ArithmeticOperation.POW)) return;
 		if (type == VariableType.FIELD) {
 			if (parenthesis) writer.addCode("(");
-			writer.addCode(token.getWord() + " = ");
+			writer.addCode(javaField(mainblock) + " = ");
 			var close = openOperationResult(mainblock, writer, variableType, expr.getType());
-			writer.addCode("pow(" + token.getWord() + ", ");
+			writer.addCode("pow(" + javaField(mainblock) + ", ");
 			expr.writeJavaCode(mainblock, writer, false);
 			writer.addCode(")" + close);
 			if (parenthesis) writer.addCode(")");
@@ -2036,9 +2053,9 @@ public class LeekVariable extends Expression {
 		if (compileConvertedArithmetic(mainblock, writer, expr, AI.ArithmeticOperation.DIV)) return;
 		if (type == VariableType.FIELD) {
 			if (parenthesis) writer.addCode("(");
-			writer.addCode(token.getWord() + " = ");
+			writer.addCode(javaField(mainblock) + " = ");
 			var close = openOperationResult(mainblock, writer, divTarget(variableType), expr.getType());
-			writer.addCode("div(" + token.getWord() + ", ");
+			writer.addCode("div(" + javaField(mainblock) + ", ");
 			expr.writeJavaCode(mainblock, writer, false);
 			writer.addCode(")" + close);
 			if (parenthesis) writer.addCode(")");
@@ -2105,9 +2122,9 @@ public class LeekVariable extends Expression {
 		if (compileConvertedArithmetic(mainblock, writer, expr, AI.ArithmeticOperation.MOD)) return;
 		if (type == VariableType.FIELD) {
 			if (parenthesis) writer.addCode("(");
-			writer.addCode(token.getWord() + " = ");
+			writer.addCode(javaField(mainblock) + " = ");
 			var close = openOperationResult(mainblock, writer, variableType, expr.getType());
-			writer.addCode("mod(" + token.getWord() + ", ");
+			writer.addCode("mod(" + javaField(mainblock) + ", ");
 			expr.writeJavaCode(mainblock, writer, false);
 			writer.addCode(")" + close);
 			if (parenthesis) writer.addCode(")");
@@ -2200,7 +2217,7 @@ public class LeekVariable extends Expression {
 			writeContainerOperation(mainblock, writer, expr, box, target != null ? "field_bit_eq" : fieldHelper, target != null ? "bit_eq" : boxMethod, operation, target);
 			return;
 		}
-		String slot = type == VariableType.FIELD ? name : type == VariableType.GLOBAL ? globalName(writer) : "u_" + name;
+		String slot = type == VariableType.FIELD ? javaField(mainblock) : type == VariableType.GLOBAL ? globalName(writer) : "u_" + name;
 		if (parenthesis) writer.addCode("(");
 		if (operator != null && type != VariableType.FIELD && hasNativeBitSlot(mainblock.getVersion())) {
 			writer.addCode(slot + " " + operator + "= ");
@@ -2321,7 +2338,7 @@ public class LeekVariable extends Expression {
 		// Fallback: explicit ternary assignment on the underlying storage
 		String varName;
 		if (type == VariableType.FIELD) {
-			varName = token.getWord();
+			varName = javaField(mainblock);
 		} else if (type == VariableType.GLOBAL) {
 			varName = globalName(writer);
 		} else {

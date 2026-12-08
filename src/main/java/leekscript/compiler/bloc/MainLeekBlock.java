@@ -20,6 +20,7 @@ import leekscript.common.Type.CastType;
 import leekscript.compiler.AIFile;
 import leekscript.compiler.Folder;
 import leekscript.compiler.Package;
+import leekscript.compiler.PragmaParser;
 import leekscript.compiler.AnalyzeError;
 import leekscript.compiler.AnalyzeError.AnalyzeErrorLevel;
 import leekscript.compiler.IACompiler;
@@ -235,6 +236,13 @@ public class MainLeekBlock extends AbstractLeekBlock {
 		this.mMinLevel = min_level;
 	}
 
+	/** Le fichier `path` vu du dossier de `ai`. Un extrait (console, `exec`) n'a pas de dossier, donc rien à inclure. */
+	private static AIFile resolveFrom(AIFile ai, String path) throws FileNotFoundException {
+		var folder = ai.getFolder();
+		if (folder == null) throw new FileNotFoundException(path);
+		return folder.resolve(path);
+	}
+
 	/**
 	 * Cœur partagé d'include() (v≤4) et import (v5) : résout le fichier, déduplique,
 	 * compile le child avec son propre WordCompiler, propage les erreurs sur l'AIFile
@@ -250,7 +258,7 @@ public class MainLeekBlock extends AbstractLeekBlock {
 			java.util.function.Function<AIFile, Module> moduleProvider, boolean firstPass) throws LeekCompilerException {
 		AIFile ai;
 		try {
-			ai = mCompiler.getCurrentAI().getFolder().resolve(path);
+			ai = resolveFrom(mCompiler.getCurrentAI(), path);
 		} catch (FileNotFoundException e) {
 			return null;
 		}
@@ -273,7 +281,7 @@ public class MainLeekBlock extends AbstractLeekBlock {
 		dedup.put(key, ai);
 		var previousAI = mCompiler.getCurrentAI();
 		mCompiler.setCurrentAI(ai);
-		WordCompiler newCompiler = new WordCompiler(ai, compiler.getVersion(), compiler.getOptions());
+		WordCompiler newCompiler = new WordCompiler(ai, compiler.getVersion(), PragmaParser.readVersion(ai), compiler.getOptions());
 		newCompiler.setMainBlock(this);
 		if (moduleProvider != null) newCompiler.setModule(moduleProvider.apply(ai));
 		try {
@@ -466,7 +474,7 @@ public class MainLeekBlock extends AbstractLeekBlock {
 		}
 		AIFile target;
 		try {
-			target = compiler.getAI().getFolder().resolve(path);
+			target = resolveFrom(compiler.getAI(), path);
 		} catch (FileNotFoundException e) {
 			compiler.addError(new AnalyzeError(pathToken, AnalyzeErrorLevel.ERROR, Error.AI_NOT_EXISTING, new String[] { path }));
 			return null;

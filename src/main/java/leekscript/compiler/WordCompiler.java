@@ -88,20 +88,35 @@ public class WordCompiler {
 	private int mLine;
 	private AIFile mAI = null;
 	private final int version;
+	// Version du lexer, celle du fichier pour un include
+	private final int lexVersion;
 	private final Options options;
 
 	public WordCompiler(AIFile ai, int version, Options options) {
+		this(ai, version, version, options);
+	}
+
+	/**
+	 * `lexVersion` : un include se compile dans la version de son includer, mais se lexe dans la sienne,
+	 * comme le graphe des includes qui le lit avant toute compilation (cf IncludeGraph.extractReferences).
+	 */
+	public WordCompiler(AIFile ai, int version, int lexVersion, Options options) {
 		mAI = ai;
 		this.version = version;
+		this.lexVersion = lexVersion;
 		this.options = options;
 	}
 
 	private void parse() throws LeekCompilerException {
-		if (!mAI.hasBeenParsed()) {
-			var parser = new LexicalParser(mAI, version);
-			mAI.setTokenStream(parser.parse(error -> mAI.getErrors().add(error)));
+		var tokens = mAI.getTokenStream();
+		// Des jetons lexés dans une autre version (par l'includer d'une autre version) ne servent pas :
+		// le résultat dépendrait de qui a lu le fichier en premier
+		if (tokens == null || tokens.getVersion() != lexVersion) {
+			var parser = new LexicalParser(mAI, lexVersion);
+			tokens = parser.parse(error -> mAI.getErrors().add(error));
+			mAI.setTokenStream(tokens);
 		}
-		mTokens = mAI.getTokenStream();
+		mTokens = tokens;
 		if (mMain != null) mMain.recordTokens(mAI, mTokens);
 	}
 
@@ -2256,9 +2271,8 @@ public class WordCompiler {
 			return;
 		}
 
-		if (name.getWord().equals("super") || name.getWord().equals("class")) {
-			addError(new AnalyzeError(name, AnalyzeErrorLevel.ERROR, Error.VARIABLE_NAME_UNAVAILABLE, new String[] { name.getWord() }));
-		} else if (isKeyword(name)) {
+		boolean unavailable = name.getWord().equals("super") || name.getWord().equals("class") || isKeyword(name);
+		if (unavailable) {
 			addError(new AnalyzeError(name, AnalyzeErrorLevel.ERROR, Error.VARIABLE_NAME_UNAVAILABLE, new String[] { name.getWord() }));
 		}
 
@@ -2279,6 +2293,11 @@ public class WordCompiler {
 			}
 			if (mTokens.get().getType() == TokenType.END_INSTRUCTION) mTokens.skip();
 			return;
+		}
+
+		// Un champ d'instance devient un champ Java du même nom : un mot réservé de Java n'y compilerait pas
+		if (!unavailable && !isStatic && javax.lang.model.SourceVersion.isKeyword(name.getWord())) {
+			addError(new AnalyzeError(name, AnalyzeErrorLevel.ERROR, Error.VARIABLE_NAME_UNAVAILABLE, new String[] { name.getWord() }));
 		}
 
 		if (isStatic) {

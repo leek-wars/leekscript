@@ -16,6 +16,8 @@ public class LexicalParserTokenStream {
 	// Ce qu'une analyse de l'éditeur a fait de ces jetons (cf Analysis). Partagé avec les curseurs
 	// (reader) : ce sont les mêmes jetons.
 	private final AtomicReference<Analysis> analysis;
+	// Version dans laquelle le code a été lexé : mots-clés, commentaires et chaînes en dépendent
+	private final int version;
 
 	/** Ce qu'une analyse de l'éditeur (IACompiler.analyze) a fait de ces jetons. */
 	public enum Analysis {
@@ -30,15 +32,20 @@ public class LexicalParserTokenStream {
 		CUT,
 	}
 
-	public LexicalParserTokenStream(ArrayList<Token> tokens, Token EOFToken, int[] matchingBracket) {
-		this(tokens, EOFToken, matchingBracket, new AtomicReference<>(Analysis.NONE));
+	public LexicalParserTokenStream(ArrayList<Token> tokens, Token EOFToken, int[] matchingBracket, int version) {
+		this(tokens, EOFToken, matchingBracket, new AtomicReference<>(Analysis.NONE), version);
 	}
 
-	private LexicalParserTokenStream(ArrayList<Token> tokens, Token EOFToken, int[] matchingBracket, AtomicReference<Analysis> analysis) {
+	private LexicalParserTokenStream(ArrayList<Token> tokens, Token EOFToken, int[] matchingBracket, AtomicReference<Analysis> analysis, int version) {
 		this.tokens = tokens;
 		this.EOFToken = EOFToken;
 		this.matchingBracket = matchingBracket;
 		this.analysis = analysis;
+		this.version = version;
+	}
+
+	public int getVersion() {
+		return version;
 	}
 
 	/**
@@ -51,7 +58,7 @@ public class LexicalParserTokenStream {
 
 	/** Les mêmes jetons, avec un curseur à soi : le flux d'un fichier sert à toutes les compilations qui le lisent. */
 	public LexicalParserTokenStream reader() {
-		return new LexicalParserTokenStream(tokens, EOFToken, matchingBracket, analysis);
+		return new LexicalParserTokenStream(tokens, EOFToken, matchingBracket, analysis, version);
 	}
 
 	public int getCursor() {
