@@ -158,12 +158,8 @@ public abstract class AI {
 	});
 	// Noms des champs publics (ni `private` ni `protected`) d'une classe utilisateur
 	private static final ClassValue<List<String>> publicFieldNamesCache = classValue(clazz -> Arrays.stream(fieldCache.get(clazz))
-		.filter(f -> memberLevel(f) == AccessLevel.PUBLIC).map(Field::getName).toList());
+		.filter(f -> ClassLeekValue.memberLevel(f) == AccessLevel.PUBLIC).map(Field::getName).toList());
 
-	/** Niveau d'accès LeekScript d'un champ ou d'une méthode d'une classe utilisateur compilée. */
-	public static AccessLevel memberLevel(java.lang.reflect.AnnotatedElement member) {
-		return member.isAnnotationPresent(Private.class) ? AccessLevel.PRIVATE : member.isAnnotationPresent(Protected.class) ? AccessLevel.PROTECTED : AccessLevel.PUBLIC;
-	}
 
 	// Niveau d'accès (@Private, @Protected) des méthodes d'une classe utilisateur, lu une fois par méthode
 	private static final ClassValue<Map<Method, AccessLevel>> methodAccessCache = classValue(clazz -> new java.util.concurrent.ConcurrentHashMap<>());
@@ -4194,20 +4190,14 @@ public abstract class AI {
 	}
 
 	/**
-	 * Classe par rapport à laquelle sont jugés les droits d'un appel par son nom : celle qui déclare la
-	 * méthode en v5 ; jusqu'à la v4, celle du receveur (règle historique, qui refuse à tort l'appel
-	 * d'une méthode privée de A sur une instance d'une sous-classe, des IA en dépendent).
-	 */
-	Class<?> rightsOwner(Class<?> valueClass, Method m) {
-		return version >= 5 ? m.getDeclaringClass() : valueClass;
-	}
-
-	/**
 	 * Contrôle `private`/`protected` d'une méthode de classe utilisateur appelée par son nom : false,
-	 * erreur loguée, si l'appelant n'y a pas droit. Droits jugés par rapport à `owner` (rightsOwner).
+	 * erreur loguée, si l'appelant n'y a pas droit. Droits jugés sur la classe qui déclare la méthode
+	 * en v5 ; jusqu'à la v4 sur celle du receveur (règle historique, qui refuse à tort l'appel d'une
+	 * méthode privée de A sur une instance d'une sous-classe, des IA en dépendent).
 	 */
-	boolean canCallMethod(Class<?> valueClass, Class<?> owner, Method m, String name, ClassLeekValue fromClass) throws LeekRunException {
-		var level = methodAccessCache.get(m.getDeclaringClass()).computeIfAbsent(m, AI::memberLevel);
+	boolean canCallMethod(Class<?> valueClass, Method m, String name, ClassLeekValue fromClass) throws LeekRunException {
+		var owner = version >= 5 ? m.getDeclaringClass() : valueClass;
+		var level = methodAccessCache.get(m.getDeclaringClass()).computeIfAbsent(m, ClassLeekValue::memberLevel);
 		if (level == AccessLevel.PRIVATE && (fromClass == null || owner != fromClass.clazz)) {
 			addSystemLog(AILog.ERROR, Error.PRIVATE_METHOD, new Object[] { userClassName(valueClass), name });
 			return false;
@@ -4226,7 +4216,7 @@ public abstract class AI {
 		Class<?> valueClass = value.getClass();
 		try {
 			Method m = findMethod(valueClass, "u_" + method, args.length);
-			if (m == null || !canCallMethod(valueClass, rightsOwner(valueClass, m), m, method, fromClass)) return null;
+			if (m == null || !canCallMethod(valueClass, m, method, fromClass)) return null;
 			return m.invoke(value, args);
 		} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException | SecurityException e) {
 			rethrowInvocation(e);
@@ -4259,7 +4249,7 @@ public abstract class AI {
 						addSystemLog(AILog.ERROR, e1);
 					}
 				} else {
-					if (!canCallMethod(valueClass, rightsOwner(valueClass, m), m, field, fromClass)) return null;
+					if (!canCallMethod(valueClass, m, field, fromClass)) return null;
 					return m.invoke(value, args);
 				}
 			} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException | SecurityException e) {

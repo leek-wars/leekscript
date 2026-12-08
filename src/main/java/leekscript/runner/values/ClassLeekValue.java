@@ -65,8 +65,8 @@ public class ClassLeekValue extends FunctionLeekValue<Object> {
 	public Class<?> clazz;
 
 	private Object fieldsArray;
-	// v5, listes de membres vues hors de la classe : [0] de l'extérieur, [1] d'une descendante ; par MEMBER_LISTS
-	private final Object[][] memberLists = new Object[2][4];
+	// v5, listes de membres vues hors de la classe : [0] de l'extérieur, [1] d'une descendante, par genre (cf memberList)
+	private Object[][] memberLists;
 	private Object staticFieldsArray;
 	// Noms des méthodes (celles du parent comprises) ; le tableau de A.methods n'est construit qu'à sa lecture
 	private final ArrayList<String> methodNames = new ArrayList<>();
@@ -208,6 +208,11 @@ public class ClassLeekValue extends FunctionLeekValue<Object> {
 	public static final Object ACCESS_DENIED = new Object();
 	private static final int DENIED = -2;
 
+	/** Niveau d'accès LeekScript d'un champ ou d'une méthode d'une classe utilisateur compilée. */
+	public static AccessLevel memberLevel(java.lang.reflect.AnnotatedElement member) {
+		return member.isAnnotationPresent(leekscript.runner.Private.class) ? AccessLevel.PRIVATE : member.isAnnotationPresent(leekscript.runner.Protected.class) ? AccessLevel.PROTECTED : AccessLevel.PUBLIC;
+	}
+
 	/** Arité d'une clé de méthode `<nom>_<arité>` pour le préfixe `<nom>_`, ou -1 si la clé est d'un autre nom. */
 	private static int arityOf(String key, String prefix) {
 		if (!key.startsWith(prefix)) return -1;
@@ -287,28 +292,21 @@ public class ClassLeekValue extends FunctionLeekValue<Object> {
 		public Object run(AI ai, Object thiz, Object... arguments) throws LeekRunException {
 			// Surcharge exacte
 			int target = arguments.length;
-			if (findMethod(method + "_" + target) == null) {
+			var m = findMethod(method + "_" + target);
+			if (m == null) {
 				// Référence passée à une fonction d'ordre supérieur (arrayMap, etc.) qui appelle
 				// le callback avec (élément, index, tableau) : on choisit la surcharge la plus
 				// proche et on ajuste les arguments, comme pour les méthodes statiques (#11714).
-				target = -1;
-				for (int n = arguments.length - 1; n >= 0; --n) {
-					if (findMethod(method + "_" + n) != null) { target = n; break; }
-				}
-				if (target < 0) {
-					for (int n = arguments.length + 1; n <= getArgumentsCount(); ++n) {
-						if (findMethod(method + "_" + n) != null) { target = n; break; }
-					}
-				}
+				target = nearestOverload(arguments.length, getArgumentsCount(), n -> findMethod(method + "_" + n) != null);
 				if (target < 0) {
 					ai.addSystemLog(leekscript.AILog.ERROR, Error.UNKNOWN_METHOD, new String[] { name, createMethodError(method + "_" + arguments.length) });
 					return null;
 				}
 				arguments = Arrays.copyOf(arguments, target);
+				m = findMethod(method + "_" + target);
 			}
-			var methodCode = method + "_" + target;
 			// v5 : droits de la classe qui a lu la méthode sur la surcharge choisie
-			var function = checked ? getMethod(ai, methodCode, fromClass) : findMethod(methodCode).value;
+			var function = checked ? getMethod(ai, method + "_" + target, fromClass) : m.value;
 			return function == null ? null : function.run(ai, object, arguments);
 		}
 
@@ -344,17 +342,13 @@ public class ClassLeekValue extends FunctionLeekValue<Object> {
 	/** Méthode statique comme valeur, `A.s`. `checked` : comme {@link GenericMethod}. */
 	private class GenericStaticMethod extends FunctionLeekValue<Object> {
 
-		private final String method;
 		private final String prefix;
-		private final int maxArity;
 		private final ClassLeekValue fromClass;
 		private final boolean checked;
 
 		GenericStaticMethod(String method, int maxArity, ClassLeekValue fromClass, boolean checked) {
 			super(maxArity, "#Function " + ClassLeekValue.this.name + "." + method);
-			this.method = method;
 			this.prefix = "u_" + method + "_";
-			this.maxArity = maxArity;
 			this.fromClass = fromClass;
 			this.checked = checked;
 		}
@@ -364,27 +358,32 @@ public class ClassLeekValue extends FunctionLeekValue<Object> {
 			// etc.) qui appelle le callback avec (élément, index, tableau) : on choisit la surcharge
 			// la plus proche et on ajuste les arguments (tronque le surplus, padde les manquants à
 			// null) pour se comporter comme une fonction classique.
-			int target = arguments.length;
-			if (!staticMethods.containsKey(prefix + target)) {
-				target = -1;
-				for (int n = arguments.length - 1; n >= 0; --n) {
-					if (staticMethods.containsKey(prefix + n)) { target = n; break; }
-				}
+			var methodCode = prefix + arguments.length;
+			var m = staticMethods.get(methodCode);
+			if (m == null) {
+				int target = nearestOverload(arguments.length, getArgumentsCount(), n -> staticMethods.containsKey(prefix + n));
 				if (target < 0) {
-					for (int n = arguments.length + 1; n <= maxArity; ++n) {
-						if (staticMethods.containsKey(prefix + n)) { target = n; break; }
-					}
-				}
-				if (target < 0) {
-					ai.addSystemLog(leekscript.AILog.ERROR, Error.UNKNOWN_METHOD, new String[] { name, createMethodError(prefix + arguments.length) });
+					ai.addSystemLog(leekscript.AILog.ERROR, Error.UNKNOWN_METHOD, new String[] { name, createMethodError(methodCode) });
 					return null;
 				}
 				arguments = Arrays.copyOf(arguments, target);
+				methodCode = prefix + target;
+				m = staticMethods.get(methodCode);
 			}
-			var methodCode = prefix + target;
-			var function = checked ? getStaticMethod(ai, methodCode, fromClass) : staticMethods.get(methodCode).value;
+			var function = checked ? getStaticMethod(ai, methodCode, fromClass) : m.value;
 			return function == null ? null : function.run(ai, null, arguments);
 		}
+	}
+
+	/** La surcharge la plus proche de `count` arguments : la plus grande en dessous, sinon la plus petite au-dessus (jusqu'à `max`), ou -1. */
+	private static int nearestOverload(int count, int max, java.util.function.IntPredicate exists) {
+		for (int n = count - 1; n >= 0; --n) {
+			if (exists.test(n)) return n;
+		}
+		for (int n = count + 1; n <= max; ++n) {
+			if (exists.test(n)) return n;
+		}
+		return -1;
 	}
 
 	// v5 : formes non liées vérifiées, une par classe appelante et par nom (une même lecture rend la même valeur)
@@ -392,17 +391,24 @@ public class ClassLeekValue extends FunctionLeekValue<Object> {
 
 	/**
 	 * La forme non liée `generic` lue depuis `fromClass` : elle-même si l'appelant a droit à toutes ses
-	 * surcharges (ou jusqu'à la v4), sinon une forme qui vérifie chaque appel.
+	 * surcharges (ou jusqu'à la v4), sinon une forme qui vérifie chaque appel. Décision gardée par
+	 * appelant et par nom : les classes ne changent plus une fois déclarées.
 	 */
 	private Object checkedGeneric(String field, Object generic, ClassLeekValue fromClass) {
 		if (ai.getVersion() < 5) return generic;
-		boolean isStatic = generic instanceof GenericStaticMethod;
-		java.util.function.BiPredicate<ClassLeekValue, AccessLevel> refused = (owner, level) -> !canAccess(owner, level, fromClass);
-		if (isStatic ? !anyOverload("u_" + field + "_", c -> c.staticMethods, false, refused) : !anyOverload(field + "_", c -> c.methods, true, refused)) return generic;
 		if (checkedGenerics == null) checkedGenerics = new HashMap<>();
-		return checkedGenerics.computeIfAbsent(fromClass, c -> new HashMap<>()).computeIfAbsent(field, f -> generic instanceof GenericStaticMethod s
-			? new GenericStaticMethod(field, s.maxArity, fromClass, true)
-			: new GenericMethod(field, fromClass, true));
+		var forCaller = checkedGenerics.computeIfAbsent(fromClass, c -> new HashMap<>());
+		var known = forCaller.get(field);
+		if (known != null) return known;
+		java.util.function.BiPredicate<ClassLeekValue, AccessLevel> refused = (owner, level) -> !canAccess(owner, level, fromClass);
+		Object view;
+		if (generic instanceof GenericStaticMethod s) {
+			view = anyOverload("u_" + field + "_", c -> c.staticMethods, false, refused) ? new GenericStaticMethod(field, s.getArgumentsCount(), fromClass, true) : generic;
+		} else {
+			view = anyOverload(field + "_", c -> c.methods, true, refused) ? new GenericMethod(field, fromClass, true) : generic;
+		}
+		forCaller.put(field, view);
+		return view;
 	}
 
 	public Object getField(String field) throws LeekRunException {
@@ -757,11 +763,12 @@ public class ClassLeekValue extends FunctionLeekValue<Object> {
 			};
 		}
 		boolean descendant = fromClass != null && fromClass.descendsFrom(this);
+		if (memberLists == null) memberLists = new Object[2][4];
 		var lists = memberLists[descendant ? 1 : 0];
 		if (lists[kind] == null) {
 			java.util.function.Predicate<AccessLevel> visible = level -> level == AccessLevel.PUBLIC || (descendant && level == AccessLevel.PROTECTED);
 			lists[kind] = namesArray(switch (kind) {
-				case 0 -> clazz == null ? List.<String>of() : Arrays.stream(AI.getFieldsCached(clazz)).filter(f -> visible.test(AI.memberLevel(f))).map(Field::getName).toList();
+				case 0 -> clazz == null ? List.<String>of() : Arrays.stream(AI.getFieldsCached(clazz)).filter(f -> visible.test(memberLevel(f))).map(Field::getName).toList();
 				case 1 -> staticFields.entrySet().stream().filter(e -> visible.test(e.getValue().level)).map(e -> e.getKey()).toList();
 				case 2 -> methodNames.stream().filter(name -> anyOverload(name + "_", c -> c.methods, true, (owner, level) -> visible.test(level))).toList();
 				default -> staticMethodNames.stream().filter(name -> anyOverload("u_" + name + "_", c -> c.staticMethods, true, (owner, level) -> visible.test(level))).toList();

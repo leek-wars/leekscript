@@ -643,10 +643,6 @@ public abstract class AIModule {
 		return ai.longintOrNull(a0);
 	}
 
-	public static leekscript.common.AccessLevel memberLevel(java.lang.reflect.AnnotatedElement a0) {
-		return AI.memberLevel(a0);
-	}
-
 	public final java.lang.Number minus(java.lang.Number a0) throws leekscript.runner.LeekRunException {
 		return ai.minus(a0);
 	}
