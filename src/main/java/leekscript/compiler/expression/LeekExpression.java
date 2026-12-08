@@ -1537,7 +1537,7 @@ public class LeekExpression extends Expression {
 		if (assignTarget() instanceof LeekArrayAccess target) {
 			target.setLeftValue(true);
 		}
-		if ((mOperator == Operators.COALESCE || mOperator == Operators.ELVIS) && mExpression1.trim() instanceof LeekArrayAccess cell) {
+		if ((mOperator == Operators.COALESCE || mOperator == Operators.ELVIS) && mExpression1 != null && mExpression1.trim() instanceof LeekArrayAccess cell) {
 			cell.setNullTested();
 		}
 

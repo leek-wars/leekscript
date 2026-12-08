@@ -59,8 +59,8 @@ public class LeekArrayAccess extends Expression {
 	}
 
 	/**
-	 * Case lue par `??` ou `?:` : hors bornes, une case de tableau ou de chaîne vaut null même
-	 * quand son type l'exclut. Sans ce null dans son type, l'opérateur se compilerait comme inutile.
+	 * Case lue par `??` ou `?:` : hors bornes, une case vaut null même quand son type l'exclut (une
+	 * case de tableau en strict). Sans ce null dans son type, l'opérateur se compilerait comme inutile.
 	 */
 	public void setNullTested() {
 		this.nullTested = true;
@@ -232,6 +232,7 @@ public class LeekArrayAccess extends Expression {
 			}
 		}
 
+		boolean presentEntry = false; // case de map dont la présence est prouvée
 		if (colon != null) {
 			this.type = mTabular.getType();
 		} else {
@@ -246,6 +247,7 @@ public class LeekArrayAccess extends Expression {
 					if (tabular != mTabular.getType()) warningType = tabular.elementAccess(version, strict, key);
 				} else if (!mLeftValue && NarrowingInfo.narrowsEntryType(mTabular)) {
 					this.type = warningType; // une case lue ne vaut jamais null ; une case écrite garde son type
+					presentEntry = true;
 				}
 			}
 		}
@@ -254,7 +256,8 @@ public class LeekArrayAccess extends Expression {
 		// renvoie déjà null pour un conteneur null ou un index hors bornes), mais le
 		// résultat est explicitement typé `element | null`. Utile surtout en mode
 		// strict, où `a[b]` est sinon typé non-null. Résultat nullable ⇒ pas une lvalue.
-		if (optional || nullTested && (mTabular.getType() instanceof ArrayType || mTabular.getType() == Type.STRING)) {
+		// Une case lue par `??` ou `?:` aussi (cf setNullTested), sauf une case de map présente.
+		if (optional || nullTested && !presentEntry) {
 			this.type = Type.compound(this.type, Type.NULL);
 		}
 	}
