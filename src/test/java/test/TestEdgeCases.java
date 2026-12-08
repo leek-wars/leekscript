@@ -66,6 +66,10 @@ public class TestEdgeCases extends TestCommon {
 		code_strict_v4_("string s = 'abc'; return [s[5] ?? 'z', s[1] ?? 'z']").equals("[\"z\", \"b\"]");
 		code_strict_v4_("Map<string, integer> m = ['a': 1]; return [m['b'] ?? 0, m['a'] ?? 0]").equals("[0, 1]");
 		code_strict_v4_("Array<integer> | Array<real> a = [1, 2]; return a[5] ?? 0").equals("0");
+		code_strict_v4_("Array<integer> a = []; Array<integer> b = []; return a[0] ?? b[0] ?? 5").equals("5");
+		code_strict_v4_("Array<integer> a = []; boolean c = true; return (c ? a[3] : a[4]) ?? 5").equals("5");
+		code_strict_v4_("Array<Array<integer>> a = []; return a[3]?[1] ?? 5").equals("5");
+		code_strict_v4_("Array<Array<integer>> a = [[1, 2]]; return a[0]?[1] ?? 5").equals("2");
 		code_strict_v4("Map<string, integer> m = ['a': 1]; if (mapContainsKey(m, 'a')) { return m['a'] ?? 0 } return -1").equals("1");
 	}
 

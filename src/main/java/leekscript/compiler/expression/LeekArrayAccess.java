@@ -257,7 +257,7 @@ public class LeekArrayAccess extends Expression {
 		// résultat est explicitement typé `element | null`. Utile surtout en mode
 		// strict, où `a[b]` est sinon typé non-null. Résultat nullable ⇒ pas une lvalue.
 		// Une case lue par `??` ou `?:` aussi (cf setNullTested), sauf une case de map présente.
-		if (optional || nullTested && !presentEntry) {
+		if (optional || nullTested && !presentEntry && this.type != Type.VOID && !this.type.canBeNull()) {
 			this.type = Type.compound(this.type, Type.NULL);
 		}
 	}

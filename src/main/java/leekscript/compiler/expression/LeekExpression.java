@@ -1498,6 +1498,25 @@ public class LeekExpression extends Expression {
 	}
 
 	/**
+	 * Prévient les cases que lit l'opérande gauche d'un `??` ou d'un `?:` (cf
+	 * LeekArrayAccess.setNullTested) : la case elle-même, les branches d'un ternaire, le membre
+	 * droit d'un `??` ou `?:` enchaîné, le tableau d'un accès optionnel `a[i]?[j]`.
+	 */
+	private static void markNullTested(Expression expression) {
+		if (expression == null) return;
+		expression = expression.trim();
+		if (expression instanceof LeekArrayAccess cell) {
+			cell.setNullTested();
+			if (cell.isOptional()) markNullTested(cell.getTabular());
+		} else if (expression instanceof LeekTernaire ternary) {
+			markNullTested(ternary.mExpression1);
+			markNullTested(ternary.mExpression2);
+		} else if (expression instanceof LeekExpression chained && (chained.mOperator == Operators.COALESCE || chained.mOperator == Operators.ELVIS)) {
+			markNullTested(chained.mExpression2);
+		}
+	}
+
+	/**
 	 * `a -= x`, `a *= x`, `a /= x`, `a **= x` rendent toujours un nombre : sur une variable qui ne
 	 * peut pas en tenir (un tableau, une chaîne…), l'affectation est incompatible.
 	 */
@@ -1537,8 +1556,8 @@ public class LeekExpression extends Expression {
 		if (assignTarget() instanceof LeekArrayAccess target) {
 			target.setLeftValue(true);
 		}
-		if ((mOperator == Operators.COALESCE || mOperator == Operators.ELVIS) && mExpression1 != null && mExpression1.trim() instanceof LeekArrayAccess cell) {
-			cell.setNullTested();
+		if (mOperator == Operators.COALESCE || mOperator == Operators.ELVIS) {
+			markNullTested(mExpression1);
 		}
 
 		if (mExpression1 != null) mExpression1.analyze(compiler);
