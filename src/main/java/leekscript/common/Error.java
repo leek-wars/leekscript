@@ -186,4 +186,5 @@ public enum Error {
 	MAP_KEY_NOT_FOUND, // 182 : v5 strict, `m[k] += x` ou `m[k]++` sur une clé absente
 	TEST_DEPENDENCY_OUTSIDE_TESTS, // 183 : `import … from "@{0}"`, `depends test {0}`, hors de la compilation des tests de son package
 	NESTING_TOO_DEEP, // 184 : blocs et expressions imbriqués au-delà de {0} niveaux
+	ANNOTATION_NOT_PURE, // 185 : une fonction @pure a un effet de bord
 }
