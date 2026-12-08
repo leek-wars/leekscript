@@ -1,0 +1,22 @@
+// Fonctions d'ordre supérieur : arrayMap, arrayFilter et arrayFoldLeft avec des lambdas,
+// dont une fermeture qui capture une variable. Mesure l'appel de fonction anonyme et les tableaux créés.
+function makeAdder(k) {
+	return x -> x + k
+}
+
+var n = 10000
+var iterations = 1500
+var seed = 42
+var data = []
+for (var i = 0; i < n; i++) {
+	seed = seed * 48271 % 2147483647
+	push(data, seed % 1000)
+}
+var total = 0
+for (var it = 0; it < iterations; it++) {
+	var add = makeAdder(it)
+	var mapped = arrayMap(data, x -> add(x) * 3)
+	var filtered = arrayFilter(mapped, x -> x % 2 == 0)
+	total += arrayFoldLeft(filtered, (acc, x) -> acc + x, 0)
+}
+return total

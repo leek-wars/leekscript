@@ -1,0 +1,36 @@
+-- Tableaux Lua 1-indexés : les bornes lo et hi vont de 1 à n.
+local function quicksort(a, lo, hi)
+	local i = lo
+	local j = hi
+	local p = a[(lo + hi) // 2]
+	while i <= j do
+		while a[i] < p do i = i + 1 end
+		while a[j] > p do j = j - 1 end
+		if i <= j then
+			local t = a[i]
+			a[i] = a[j]
+			a[j] = t
+			i = i + 1
+			j = j - 1
+		end
+	end
+	if lo < j then quicksort(a, lo, j) end
+	if i < hi then quicksort(a, i, hi) end
+end
+
+local function run(n)
+	local a = {}
+	local seed = 42
+	for k = 1, n do
+		seed = seed * 48271 % 2147483647
+		a[k] = seed
+	end
+	quicksort(a, 1, n)
+	local s = 0
+	for k = 1, n do
+		s = (s * 31 + a[k]) % 1000000007
+	end
+	return s
+end
+
+print(run(1000000))

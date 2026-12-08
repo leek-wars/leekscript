@@ -1,0 +1,22 @@
+// Crible d'Ératosthène : boucles serrées, lecture et écriture dans un grand tableau de booléens.
+function sieve(n) {
+	var isPrime = []
+	for (var k = 0; k <= n; k++) {
+		push(isPrime, true)
+	}
+	isPrime[0] = false
+	isPrime[1] = false
+	for (var i = 2; i * i <= n; i++) {
+		if (isPrime[i]) {
+			for (var j = i * i; j <= n; j += i) {
+				isPrime[j] = false
+			}
+		}
+	}
+	var count = 0
+	for (var k = 0; k <= n; k++) {
+		if (isPrime[k]) count++
+	}
+	return count
+}
+return sieve(10000000)

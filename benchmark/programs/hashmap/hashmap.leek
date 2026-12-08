@@ -1,0 +1,34 @@
+// Dictionnaires : insertions et lectures avec des clés entières (pseudo-aléatoires),
+// puis comptage de mots avec des clés chaînes. Mesure le hachage et l'accès aux maps.
+var n = 1500000
+var seed = 42
+var ints = [:]
+for (var i = 0; i < n; i++) {
+	seed = seed * 48271 % 2147483647
+	ints[seed] = i
+}
+var sum = 0
+seed = 42
+for (var i = 0; i < n; i++) {
+	seed = seed * 48271 % 2147483647
+	sum += ints[seed]
+	if (ints[i] != null) sum += 1
+}
+
+var words = [:]
+var distinct = 0
+for (var i = 0; i < n; i++) {
+	seed = seed * 48271 % 2147483647
+	var w = "w" + (seed % 20000)
+	if (words[w] == null) {
+		words[w] = 1
+		distinct++
+	} else {
+		words[w] += 1
+	}
+}
+for (var i = 0; i < 1000; i++) {
+	var w = "w" + i
+	if (words[w] != null) sum += words[w] * i
+}
+return sum + distinct

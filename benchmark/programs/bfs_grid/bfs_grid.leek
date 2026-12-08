@@ -1,0 +1,76 @@
+// Parcours en largeur sur une grille 60×60 avec obstacles, depuis une case libre sur deux :
+// tableaux d'entiers, file écrite à la main, voisins d'une case (le cœur d'une IA de combat).
+global W = 60
+global H = 60
+global grid = []
+global dist = []
+global queue = []
+
+function bfs(start) {
+	for (var i = 0; i < W * H; i++) {
+		dist[i] = -1
+	}
+	var head = 0
+	var tail = 0
+	queue[tail] = start
+	tail++
+	dist[start] = 0
+	var total = 0
+	while (head < tail) {
+		var c = queue[head]
+		head++
+		var d = dist[c]
+		total += d
+		var x = c % W
+		var y = c \ W
+		if (x > 0) {
+			var n = c - 1
+			if (grid[n] == 0 && dist[n] == -1) {
+				dist[n] = d + 1
+				queue[tail] = n
+				tail++
+			}
+		}
+		if (x < W - 1) {
+			var n = c + 1
+			if (grid[n] == 0 && dist[n] == -1) {
+				dist[n] = d + 1
+				queue[tail] = n
+				tail++
+			}
+		}
+		if (y > 0) {
+			var n = c - W
+			if (grid[n] == 0 && dist[n] == -1) {
+				dist[n] = d + 1
+				queue[tail] = n
+				tail++
+			}
+		}
+		if (y < H - 1) {
+			var n = c + W
+			if (grid[n] == 0 && dist[n] == -1) {
+				dist[n] = d + 1
+				queue[tail] = n
+				tail++
+			}
+		}
+	}
+	return total
+}
+
+var seed = 42
+for (var i = 0; i < W * H; i++) {
+	seed = seed * 48271 % 2147483647
+	push(grid, seed % 100 < 20 ? 1 : 0)
+	push(dist, -1)
+	push(queue, 0)
+}
+
+var total = 0
+for (var s = 0; s < W * H; s += 2) {
+	if (grid[s] == 0) {
+		total += bfs(s)
+	}
+}
+return total

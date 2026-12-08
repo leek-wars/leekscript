@@ -1,0 +1,35 @@
+// Chaînes : nombres convertis en texte, join, replace, split, indexOf, concaténation avec +=
+// et parcours caractère par caractère, sur 15 000 tours.
+var ROUNDS = 15000
+var seed = 42
+var total = 0
+for (var r = 0; r < ROUNDS; r++) {
+	var parts = []
+	for (var i = 0; i < 200; i++) {
+		seed = seed * 48271 % 2147483647
+		push(parts, "w" + (seed % 1000))
+	}
+	var s = join(parts, ",")
+	total += length(s)
+	var s2 = replace(s, "w1", "X")
+	total += length(s2)
+	var pieces = split(s2, ",")
+	total += count(pieces)
+	total += indexOf(s2, "X5")
+	var acc = ""
+	for (var p in pieces) {
+		if (length(p) > 2) {
+			acc += p
+		}
+	}
+	total += length(acc)
+	var nines = 0
+	var len = length(acc)
+	for (var j = 0; j < len; j++) {
+		if (charAt(acc, j) == "9") {
+			nines++
+		}
+	}
+	total += nines
+}
+return total

@@ -1,0 +1,15 @@
+// Tri natif du langage : deux millions d'entiers pseudo-aléatoires triés par sort(),
+// puis une somme de contrôle pondérée par la position.
+var n = 2000000
+var seed = 42
+var values = []
+for (var i = 0; i < n; i++) {
+	seed = seed * 48271 % 2147483647
+	push(values, seed % 1000000)
+}
+sort(values)
+var checksum = 0
+for (var i = 0; i < n; i++) {
+	checksum += values[i] * (i % 1000)
+}
+return checksum

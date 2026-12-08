@@ -1,0 +1,37 @@
+// Tri rapide écrit à la main (partition de Hoare) sur un million d'entiers pseudo-aléatoires.
+// Le tableau est global : c'est la forme qui le partage par référence dans toutes les versions du langage.
+global A = []
+
+function quicksort(lo, hi) {
+	var i = lo
+	var j = hi
+	var p = A[(lo + hi) \ 2]
+	while (i <= j) {
+		while (A[i] < p) i++
+		while (A[j] > p) j--
+		if (i <= j) {
+			var t = A[i]
+			A[i] = A[j]
+			A[j] = t
+			i++
+			j--
+		}
+	}
+	if (lo < j) quicksort(lo, j)
+	if (i < hi) quicksort(i, hi)
+}
+
+function main(n) {
+	var seed = 42
+	for (var k = 0; k < n; k++) {
+		seed = seed * 48271 % 2147483647
+		push(A, seed)
+	}
+	quicksort(0, n - 1)
+	var s = 0
+	for (var k = 0; k < n; k++) {
+		s = (s * 31 + A[k]) % 1000000007
+	}
+	return s
+}
+return main(1000000)

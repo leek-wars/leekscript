@@ -1,0 +1,55 @@
+// Norme spectrale d'une matrice infinie (méthode de la puissance) : appels de fonction en boucle
+// serrée, divisions flottantes et tableaux de réels.
+global N = 500
+
+function a(i, j) {
+	return 1.0 / ((i + j) * (i + j + 1) \ 2 + i + 1)
+}
+
+// A * v
+function multAv(v) {
+	var out = []
+	for (var i = 0; i < N; i++) {
+		var s = 0.0
+		for (var j = 0; j < N; j++) {
+			s += a(i, j) * v[j]
+		}
+		push(out, s)
+	}
+	return out
+}
+
+// transposée(A) * v
+function multAtv(v) {
+	var out = []
+	for (var i = 0; i < N; i++) {
+		var s = 0.0
+		for (var j = 0; j < N; j++) {
+			s += a(j, i) * v[j]
+		}
+		push(out, s)
+	}
+	return out
+}
+
+// transposée(A) * A * v
+function multAtAv(v) {
+	return multAtv(multAv(v))
+}
+
+var u = []
+for (var i = 0; i < N; i++) {
+	push(u, 1.0)
+}
+var v = []
+for (var k = 0; k < 10; k++) {
+	v = multAtAv(u)
+	u = multAtAv(v)
+}
+var vBv = 0.0
+var vv = 0.0
+for (var i = 0; i < N; i++) {
+	vBv += u[i] * v[i]
+	vv += v[i] * v[i]
+}
+return floor(sqrt(vBv / vv) * 1e12)

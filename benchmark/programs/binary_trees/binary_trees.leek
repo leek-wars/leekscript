@@ -1,0 +1,26 @@
+// Arbres binaires (Benchmarks Game) : alloue des millions de petits nœuds puis les parcourt.
+// Mesure le coût de l'allocation et du ramasse-miettes.
+function make(d) {
+	if (d == 0) return [null, null]
+	return [make(d - 1), make(d - 1)]
+}
+
+function check(n) {
+	if (n[0] == null) return 1
+	return 1 + check(n[0]) + check(n[1])
+}
+
+var minDepth = 4
+var maxDepth = 16
+var total = check(make(maxDepth + 1))
+var longLived = make(maxDepth)
+for (var d = minDepth; d <= maxDepth; d += 2) {
+	var iterations = 1 << (maxDepth - d + minDepth)
+	var c = 0
+	for (var i = 0; i < iterations; i++) {
+		c += check(make(d))
+	}
+	total += c
+}
+total += check(longLived)
+return total

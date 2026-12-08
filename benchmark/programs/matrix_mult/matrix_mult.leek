@@ -1,0 +1,48 @@
+// Produit de deux matrices carrées de réels (tableaux de tableaux), triple boucle naïve :
+// accès indexés à deux niveaux et multiplications-additions flottantes.
+global N = 300
+global seed = 42
+
+function nextRandom() {
+	seed = seed * 48271 % 2147483647
+	return seed / 2147483647
+}
+
+function randomMatrix() {
+	var m = []
+	for (var i = 0; i < N; i++) {
+		var row = []
+		for (var j = 0; j < N; j++) {
+			push(row, nextRandom())
+		}
+		push(m, row)
+	}
+	return m
+}
+
+function multiply(a, b) {
+	var c = []
+	for (var i = 0; i < N; i++) {
+		var row = []
+		for (var j = 0; j < N; j++) {
+			var s = 0.0
+			for (var k = 0; k < N; k++) {
+				s += a[i][k] * b[k][j]
+			}
+			push(row, s)
+		}
+		push(c, row)
+	}
+	return c
+}
+
+var a = randomMatrix()
+var b = randomMatrix()
+var c = multiply(a, b)
+var sum = 0.0
+for (var i = 0; i < N; i++) {
+	for (var j = 0; j < N; j++) {
+		sum += c[i][j]
+	}
+}
+return floor(sum * 1e6)

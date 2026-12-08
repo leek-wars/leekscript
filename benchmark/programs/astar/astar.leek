@@ -1,0 +1,121 @@
+// A* sur une grille 50×50 avec obstacles, tas binaire écrit à la main, 8 000 paires départ/arrivée :
+// appels de fonctions, tableaux d'entiers et heuristique de Manhattan (un calcul de chemin d'IA).
+global W = 50
+global H = 50
+global PAIRS = 8000
+global INF = 1000000000
+global grid = []
+global g = []
+global closed = []
+global heap = []
+
+function heapPush(size, key) {
+	var i = size
+	heap[i] = key
+	while (i > 0) {
+		var parent = (i - 1) \ 2
+		if (heap[parent] <= heap[i]) break
+		var tmp = heap[parent]
+		heap[parent] = heap[i]
+		heap[i] = tmp
+		i = parent
+	}
+	return size + 1
+}
+
+// Retire la racine : le dernier élément remonte à sa place et redescend. Rend la nouvelle taille.
+function heapPop(size) {
+	size--
+	heap[0] = heap[size]
+	var i = 0
+	while (true) {
+		var left = 2 * i + 1
+		var right = left + 1
+		var smallest = i
+		if (left < size && heap[left] < heap[smallest]) smallest = left
+		if (right < size && heap[right] < heap[smallest]) smallest = right
+		if (smallest == i) break
+		var tmp = heap[smallest]
+		heap[smallest] = heap[i]
+		heap[i] = tmp
+		i = smallest
+	}
+	return size
+}
+
+function heuristic(c, goal) {
+	return abs(c % W - goal % W) + abs(c \ W - goal \ W)
+}
+
+function astar(start, goal) {
+	for (var i = 0; i < W * H; i++) {
+		g[i] = INF
+		closed[i] = 0
+	}
+	var size = 0
+	g[start] = 0
+	size = heapPush(size, heuristic(start, goal) * 4096 + start)
+	while (size > 0) {
+		var key = heap[0]
+		size = heapPop(size)
+		var c = key % 4096
+		if (c == goal) return g[c]
+		if (closed[c] == 1) continue
+		closed[c] = 1
+		var x = c % W
+		var y = c \ W
+		var ng = g[c] + 1
+		if (x > 0) {
+			var n = c - 1
+			if (grid[n] == 0 && closed[n] == 0 && ng < g[n]) {
+				g[n] = ng
+				size = heapPush(size, (ng + heuristic(n, goal)) * 4096 + n)
+			}
+		}
+		if (x < W - 1) {
+			var n = c + 1
+			if (grid[n] == 0 && closed[n] == 0 && ng < g[n]) {
+				g[n] = ng
+				size = heapPush(size, (ng + heuristic(n, goal)) * 4096 + n)
+			}
+		}
+		if (y > 0) {
+			var n = c - W
+			if (grid[n] == 0 && closed[n] == 0 && ng < g[n]) {
+				g[n] = ng
+				size = heapPush(size, (ng + heuristic(n, goal)) * 4096 + n)
+			}
+		}
+		if (y < H - 1) {
+			var n = c + W
+			if (grid[n] == 0 && closed[n] == 0 && ng < g[n]) {
+				g[n] = ng
+				size = heapPush(size, (ng + heuristic(n, goal)) * 4096 + n)
+			}
+		}
+	}
+	return -1
+}
+
+var seed = 42
+for (var i = 0; i < W * H; i++) {
+	seed = seed * 48271 % 2147483647
+	push(grid, seed % 100 < 20 ? 1 : 0)
+	push(g, INF)
+	push(closed, 0)
+}
+for (var i = 0; i < 4 * W * H; i++) {
+	push(heap, 0)
+}
+
+var total = 0
+for (var p = 0; p < PAIRS; p++) {
+	seed = seed * 48271 % 2147483647
+	var start = seed % (W * H)
+	seed = seed * 48271 % 2147483647
+	var goal = seed % (W * H)
+	if (grid[start] == 0 && grid[goal] == 0) {
+		total += astar(start, goal)
+	}
+}
+return total

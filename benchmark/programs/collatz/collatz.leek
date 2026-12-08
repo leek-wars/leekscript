@@ -1,0 +1,23 @@
+// Plus longue suite de Collatz sous une limite : arithmétique entière pure, aucune structure de données.
+function collatz(limit) {
+	var bestStart = 0
+	var bestLength = 0
+	for (var start = 1; start < limit; start++) {
+		var n = start
+		var length = 1
+		while (n != 1) {
+			if (n % 2 == 0) {
+				n = n \ 2
+			} else {
+				n = 3 * n + 1
+			}
+			length++
+		}
+		if (length > bestLength) {
+			bestLength = length
+			bestStart = start
+		}
+	}
+	return bestStart * 1000 + bestLength
+}
+return collatz(300000)
