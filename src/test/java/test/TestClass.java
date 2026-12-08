@@ -221,6 +221,39 @@ public class TestClass extends TestCommon {
 	}
 
 	@Test
+	public void memberListsVisibilityV5() throws Exception {
+		section("Listes de membres et formes non liées : droits en v5");
+		// keys() : les champs lisibles de l'extérieur, comme `"x" in o`
+		code_v5_("class A { private x = 1 protected z = 3 public y = 2 } return new A().keys()").equals("[\"y\"]");
+		code_v4_("class A { private x = 1 public y = 2 } return new A().keys()").maxVersion(4).equals("[\"x\", \"y\"]");
+		// A.fields, A.staticFields, A.methods, A.staticMethods : publics hors de la classe, tous dedans
+		code_v5_("class A { private x public y } return A.fields").equals("[\"y\"]");
+		code_v5_("class A { private x public y } var c = A return c['fields']").equals("[\"y\"]");
+		code_v5_("class A { private x public y static f() { return A.fields } } return A.f()").equals("[\"x\", \"y\"]");
+		code_v5_("class A { private static x = 1 public static y = 2 } return A.staticFields").equals("[\"y\"]");
+		code_v5_("class A { private m() {} public n() {} } return A.methods").equals("[\"n\"]");
+		code_v5_("class A { private m() {} public m(x) {} } return A.methods").equals("[\"m\", \"m\"]");
+		code_v5_("class A { private a() {} public a_b() {} } return A.methods").equals("[\"a_b\"]");
+		code_v5_("class A { private static m() {} public static n() {} } return A.staticMethods").equals("[\"n\"]");
+		code_v4_("class A { private x public y } return A.fields").maxVersion(4).equals("[\"x\", \"y\"]");
+
+		// Forme non liée lue par la classe : chaque appel vérifie la surcharge choisie
+		code_v5_("class A { private m(x) { return x } public m() { return 1 } } var f = A['m'] return [f(new A()), f(new A(), 5)]").equals("[1, null]");
+		code_v5_("class A { private m(x) { return x } public m() { return 1 } } var f = A['m'] return f(new A(), 5)").logsError(Error.PRIVATE_METHOD);
+		code_v5_("class A { private m(x) { return x } static get() { return A['m'] } } var f = A.get() return f(new A(), 5)").equals("5");
+		code_v5_("class A { private static s() { return 1 } } var f = A['s'] return f()").logsError(Error.PRIVATE_STATIC_METHOD);
+		code_v5_("class A { public static s() { return 1 } } var f = A['s'] return f()").equals("1");
+		code_v5_("class A { public static s() { return 1 } } return A['s'] == A['s']").equals("true");
+		code_v4_("class A { private static s() { return 1 } } var f = A['s'] return f()").maxVersion(4).equals("1");
+		code_v4_("class A { private m(x) { return x } public m() { return 1 } } var f = A['m'] return f(new A(), 5)").maxVersion(4).equals("5");
+
+		// Point sur un receveur `any` : droits jugés sur la classe qui déclare la méthode
+		code_v5_("class A { private m() { return 1 } run() { any t = this return t.m() } } class B extends A {} return new B().run()").equals("1");
+		code_v5_("class A { private m() { return 1 } } any a = new A() return a.m()").logsError(Error.PRIVATE_METHOD);
+		code_v4_("class A { private m() { return 1 } run() { any t = this return t.m() } } class B extends A {} return new B().run()").maxVersion(4).equals("null");
+	}
+
+	@Test
 	public void testMethod_call_via_array_access_typed_param() throws Exception {
 		section("Issue #3719 - Array-access method call with typed parameter");
 		// Untyped parameter — works (méthode privée : jusqu'à la v4 les crochets ne vérifient pas les droits)

@@ -599,6 +599,10 @@ public abstract class AIModule {
 		return ai.isPrimitive(a0);
 	}
 
+	public static boolean isPublicMember(java.lang.reflect.AnnotatedElement a0) {
+		return AI.isPublicMember(a0);
+	}
+
 	public static boolean isType(java.lang.Object a0, int a1) {
 		return AI.isType(a0, a1);
 	}
