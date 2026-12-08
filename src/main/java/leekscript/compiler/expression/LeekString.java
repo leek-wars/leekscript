@@ -70,6 +70,8 @@ public class LeekString extends Expression {
 		boolean dollarEscape = doubleQuoted && mainblock.getCompiler().getCurrentAI().getVersion() >= 5;
 		for (int i = 0; i < mString.length(); i++) {
 			if (mString.charAt(i) == '\n') str.append("\\n");
+			// \r est un terminateur de ligne pour javac : non échappé, il casse le littéral généré.
+			else if (mString.charAt(i) == '\r') str.append("\\r");
 			else if (mString.charAt(i) == '"') str.append("\\\"");
 			else if (mString.charAt(i) == '\\') {
 				if (len > i && mString.charAt(i + 1) == 'n') str.append("\\");
