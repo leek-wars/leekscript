@@ -90,6 +90,8 @@ public class FunctionBlock extends AbstractLeekBlock implements Annotatable, Tes
 	private String overloadSuffix = "";
 	// Variantes spécialisées de cette fonction (générique), indexées par clé de profil.
 	private java.util.LinkedHashMap<String, FunctionBlock> variants = null;
+	/** Variantes d'une fonction au plus ; celles du programme : cf WordCompiler.beginVariant. */
+	private static final int MAX_VARIANTS_PER_FUNCTION = 16;
 	// Profils dont la variante a été ABANDONNÉE (spécialisation invalide → erreur) : on garde
 	// la générique et on ne retente pas.
 	private java.util.HashSet<String> failedProfiles = null;
@@ -289,6 +291,7 @@ public class FunctionBlock extends AbstractLeekBlock implements Annotatable, Tes
 		if (failedProfiles != null && failedProfiles.contains(k)) return null;
 		var existing = getVariant(k);
 		if (existing != null) return existing;
+		if (variants != null && variants.size() >= MAX_VARIANTS_PER_FUNCTION || !compiler.beginVariant()) return null;
 		// Suffixe du nom Java, unique par fonction (le cache empêche deux variantes du même profil).
 		String suffix;
 		if (needsIndex) {
@@ -316,6 +319,7 @@ public class FunctionBlock extends AbstractLeekBlock implements Annotatable, Tes
 		} finally {
 			errors = compiler.endSilent();
 			compiler.setCurrentClass(savedClass);
+			compiler.endVariant();
 		}
 		if (errors > 0) {
 			if (variants != null) variants.remove(k);

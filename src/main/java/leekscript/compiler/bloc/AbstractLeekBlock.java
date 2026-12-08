@@ -47,13 +47,21 @@ public abstract class AbstractLeekBlock extends LeekInstruction {
 	// dans la boucle de getVariable.
 	protected boolean overridesGetVariable = false;
 
+	/** Nombre de blocs englobants (cf WordCompiler.checkDepth). */
+	private final int mDepth;
+
 	public AbstractLeekBlock(AbstractLeekBlock parent, MainLeekBlock main) {
 		mParent = parent;
 		mMain = main;
+		mDepth = parent != null ? parent.mDepth + 1 : 0;
 	}
 
 	public AbstractLeekBlock getParent() {
 		return mParent;
+	}
+
+	public int getDepth() {
+		return mDepth;
 	}
 
 	// Type guard (#42) : un callable porteur d'un prédicat `-> p is T` affine son

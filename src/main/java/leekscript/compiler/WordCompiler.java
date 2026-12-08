@@ -670,7 +670,47 @@ public class WordCompiler {
 		}
 	}
 
+	/**
+	 * Profondeur maximale d'un programme : blocs imbriqués, plus hauteur de l'arbre de l'expression.
+	 * L'analyse, l'écriture et la lecture même du programme sont récursives : au-delà, la pile du
+	 * thread déborderait. Les IA connues montent à une centaine ; toutes les formes passent à la
+	 * limite avec 768 Ko de pile (un appel en chaîne `f(1)(1)…`, le plus gourmand, compte double).
+	 */
+	public static final int MAX_DEPTH = 400;
+
+	/** Longueur maximale de la valeur décimale d'un littéral big_integer, signe compris : une chaîne du pool de constantes de la JVM. */
+	private static final int MAX_BIG_INTEGER_LITERAL = 65535;
+
+	/** Lectures d'expressions en cours, les unes dans les autres. */
+	private int mExpressionDepth = 0;
+
+	/** Profondeur (blocs compris) de la plus profonde expression lue dans l'expression en cours. */
+	private int mExpressionExtent = 0;
+
+	private int blockDepth() {
+		return mCurentBlock != null ? mCurentBlock.getDepth() : 0;
+	}
+
+	/** `depth` : la profondeur dans le bloc courant, ses blocs englobants s'y ajoutent. */
+	private void checkDepth(int depth) throws LeekCompilerException {
+		if (blockDepth() + depth > MAX_DEPTH) {
+			throw new LeekCompilerException(mTokens.get(), Error.NESTING_TOO_DEEP, new String[] { String.valueOf(MAX_DEPTH) });
+		}
+	}
+
+	/**
+	 * Hauteur d'une expression dont `levels` niveaux sont lus (opérateurs binaires et plus longue
+	 * chaîne de préfixes et suffixes d'un opérande), avec ses sous-expressions ; vérifiée avec les
+	 * lectures englobantes, encore sur la pile.
+	 */
+	private int checkHeight(int levels) throws LeekCompilerException {
+		int height = 1 + levels + Math.max(0, mExpressionExtent - blockDepth());
+		checkDepth(mExpressionDepth - 1 + height);
+		return height;
+	}
+
 	private void compileWord() throws LeekCompilerException {
+		checkDepth(mExpressionDepth);
 		mLine = mTokens.get().getStartLine();
 		mMain.addInstruction();
 		Token word = mTokens.get();
@@ -1197,6 +1237,17 @@ public class WordCompiler {
 	}
 
 	private LeekType eatType(boolean first, boolean mandatory) throws LeekCompilerException {
+		// (un type est un arbre aussi : paramètres de type imbriqués, unions en chaîne)
+		int depth = mExpressionDepth++;
+		try {
+			checkDepth(mExpressionDepth);
+			return eatUnionType(first, mandatory);
+		} finally {
+			mExpressionDepth = depth;
+		}
+	}
+
+	private LeekType eatUnionType(boolean first, boolean mandatory) throws LeekCompilerException {
 
 		var type = eatOptionalType(first, mandatory);
 		if (type == null) return null;
@@ -1204,6 +1255,7 @@ public class WordCompiler {
 		while (mTokens.get().getWord().equals("|")) {
 
 			if (isInterrupted()) throw new LeekCompilerException(mTokens.get(), Error.AI_TIMEOUT);
+			checkDepth(++mExpressionDepth);
 
 			var pipe = mTokens.eat();
 
@@ -2023,8 +2075,7 @@ public class WordCompiler {
 		Expression value = null;
 		if (mTokens.hasMoreTokens() && mTokens.get().getWord().equals("=")) {
 			mTokens.skip();
-			boolean isArrowFunction = mTokens.isArrowFunctionAhead();
-			value = readStatementExpression(!isArrowFunction);
+			value = readStatementExpression(!isLambdaParametersAhead());
 		}
 		registerVariableDeclaration(word, type, annotations, fieldMode, value);
 
@@ -2375,6 +2426,32 @@ public class WordCompiler {
 		return after.getType() == TokenType.DOT || (after.getType() == TokenType.BRACKET_LEFT && (!inInterval || bracketIsIndexInInterval(3)) && adjacent(next, after));
 	}
 
+	/**
+	 * Le curseur est sur les paramètres d'une lambda sans parenthèses (`x, integer y => …`) : des
+	 * noms précédés d'un type, séparés par des virgules, puis la flèche. Sinon, dans `var x = a, y`,
+	 * la virgule sépare les variables déclarées. Les types se lisent comme eatType : noms, `<…>`
+	 * (virgules et flèches comprises), `?` et `|`.
+	 */
+	private boolean isLambdaParametersAhead() {
+		int angle = 0;
+		for (int i = 0; ; i++) {
+			var token = mTokens.get(i);
+			switch (token.getType()) {
+				case ARROW: if (angle == 0) return true; break;
+				case STRING, VIRG, VOID, NULL, FUNCTION: break;
+				case OPERATOR:
+					for (char c : token.getWord().toCharArray()) {
+						if (c == '<') angle++;
+						else if (c == '>') angle--;
+						else if (c != '|' && c != '?') return false;
+					}
+					if (angle < 0) return false;
+					break;
+				default: return false;
+			}
+		}
+	}
+
 	public Expression readExpression() throws LeekCompilerException {
 		return readExpression(false, false, false);
 	}
@@ -2394,6 +2471,19 @@ public class WordCompiler {
 	}
 
 	public Expression readExpression(boolean inList, boolean inSet, boolean inInterval) throws LeekCompilerException {
+		int depth = mExpressionDepth++;
+		int extent = mExpressionExtent;
+		mExpressionExtent = 0;
+		try {
+			checkDepth(mExpressionDepth);
+			return readExpressionTokens(inList, inSet, inInterval);
+		} finally {
+			mExpressionDepth = depth;
+			mExpressionExtent = Math.max(extent, mExpressionExtent);
+		}
+	}
+
+	private Expression readExpressionTokens(boolean inList, boolean inSet, boolean inInterval) throws LeekCompilerException {
 
 		// #2404 : on capture+réarme le drapeau de suppression de lambda pour qu'il ne s'applique
 		// qu'à CET appel (les sous-expressions imbriquées retrouvent la détection de lambda normale).
@@ -2560,13 +2650,38 @@ public class WordCompiler {
 		// que d'éventuels paramètres de type `<...>` doivent être consommés et IGNORÉS.
 		boolean instanceofPendingParams = false;
 
+		// Hauteur de l'arbre (cf checkHeight) : opérateurs binaires, préfixes et suffixes de l'opérande
+		int binary = 0, chain = 0, maxChain = 0, checkedBinary = 0;
 		while (mTokens.hasMoreTokens()) {
 			if (isInterrupted()) throw new LeekCompilerException(mTokens.get(), Error.AI_TIMEOUT);
 			Token word = mTokens.get();
 			if (isExpressionEnd(word)) {
 				break;
 			}
-			if (retour.needOperator()) {
+			boolean operatorPosition = retour.needOperator();
+			var wordType = word.getType();
+			if (operatorPosition) {
+				// Un suffixe s'ajoute à l'opérande, un opérateur binaire en commence un autre
+				if (wordType == TokenType.PAR_LEFT) {
+					chain += 2;
+				} else if (wordType == TokenType.BRACKET_LEFT || wordType == TokenType.DOT
+						|| wordType == TokenType.OPERATOR && Operators.isUnarySuffix(Operators.getOperator(word.getWord(), getVersion()))) {
+					chain++;
+				} else {
+					// (le `:` d'un ternaire ne fait qu'un nœud avec son `?`)
+					if (!word.getWord().equals(":")) binary++;
+					chain = 0;
+				}
+			} else if (wordType == TokenType.OPERATOR || wordType == TokenType.NOT || wordType == TokenType.NEW) {
+				chain++; // préfixe
+			}
+			// (vérifiée quand elle croît ; celle des sous-expressions l'est à leur lecture, puis à la fin)
+			if (chain > maxChain || binary > checkedBinary) {
+				maxChain = Math.max(maxChain, chain);
+				checkedBinary = binary;
+				checkHeight(binary + maxChain);
+			}
+			if (operatorPosition) {
 				// #3175 : `x instanceof Array<Action>` — les paramètres de type sont EFFACÉS (le
 				// runtime ne porte pas le type d'élément ; `instanceof Array<X>` ≡ `instanceof
 				// Array`, comme `instanceof List<String>` en Java). On consomme le `<...>` apparié
@@ -2822,7 +2937,11 @@ public class WordCompiler {
 						var body = s.substring(0, s.length() - 1).replace("_", "");
 						var radix = body.startsWith("0x") ? 16 : body.startsWith("0b") ? 2 : 10;
 						if (radix != 10) body = body.substring(2);
-						try {
+						if (Math.ceil(body.length() * Math.log10(radix)) + minus.length() > MAX_BIG_INTEGER_LITERAL) {
+							// (sa valeur s'écrit dans une chaîne du pool de constantes : elle n'y tiendrait pas, inutile de la lire)
+							addError(new AnalyzeError(word, AnalyzeErrorLevel.ERROR, Error.CODE_TOO_LARGE));
+							retour.addExpression(new LeekBigInteger(sign, word, BigInteger.ZERO));
+						} else try {
 							retour.addExpression(new LeekBigInteger(sign, word, new BigInteger(minus + body, radix)));
 						} catch (NumberFormatException e) {
 							addError(new AnalyzeError(word, AnalyzeErrorLevel.ERROR, Error.INVALID_NUMBER));
@@ -2988,6 +3107,7 @@ public class WordCompiler {
 			}
 			mTokens.skip();
 		}
+		mExpressionExtent = blockDepth() + checkHeight(binary + maxChain);
 		// Avant de retourner, on valide l'expression
 		Expression result = retour;
 		if (retour.getOperator() == -1) {
@@ -3525,6 +3645,28 @@ public class WordCompiler {
 	// Pile (la création d'une variante peut, en cascade, en créer d'autres) : chaque niveau
 	// compte ses propres erreurs ; toute analyse de variante en cours supprime l'émission.
 	private final java.util.ArrayList<int[]> silentStack = new java.util.ArrayList<>();
+
+	/**
+	 * Variantes monomorphisées (cf FunctionBlock.monomorphicVariantFor) : chacune réanalyse le corps
+	 * de sa fonction, et y crée celles de ses appels, dans la même pile. Au-delà de ces plafonds,
+	 * l'appel garde la fonction générique, de même sens.
+	 */
+	public static final int MAX_VARIANTS_PER_PROGRAM = 512;
+	public static final int MAX_VARIANT_NESTING = 4;
+	private int mVariants = 0;
+	private int mVariantNesting = 0;
+
+	/** Une variante de plus peut s'analyser : à refermer par {@link #endVariant}. */
+	public boolean beginVariant() {
+		if (mVariants >= MAX_VARIANTS_PER_PROGRAM || mVariantNesting >= MAX_VARIANT_NESTING) return false;
+		mVariants++;
+		mVariantNesting++;
+		return true;
+	}
+
+	public void endVariant() {
+		mVariantNesting--;
+	}
 
 	public void beginSilent() {
 		silentStack.add(new int[] { 0 });
