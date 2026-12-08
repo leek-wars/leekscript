@@ -100,6 +100,9 @@ public class JavaCompiler {
 	 */
 	public static void setCacheDirectory(File directory) {
 		cacheDirectory = directory;
+		// Un cache à l'utilisateur survit aux mises à jour du jar : la signature prend aussi le classpath
+		// (le serveur, lui, vide le sien quand ses classes changent)
+		cacheFingerprint = classpathFingerprint();
 	}
 
 	public static File getCacheDirectory() {
@@ -133,9 +136,35 @@ public class JavaCompiler {
 		return directory.toFile();
 	}
 
+	private static final String TEMPORARY_PREFIX = ".tmp-";
+	/** Dossier de cache dont les fichiers temporaires abandonnés ont été supprimés. */
+	private static volatile File swept = null;
+
+	/**
+	 * Supprime, une fois par dossier de cache, les fichiers temporaires de plus d'une heure : ceux
+	 * d'un processus arrêté entre l'écriture et le renommage.
+	 */
+	private static void sweepTemporaryFiles() {
+		var directory = cacheDirectory;
+		if (directory.equals(swept)) return;
+		swept = directory;
+		long limit = System.currentTimeMillis() - 3600_000;
+		try (var files = Files.newDirectoryStream(directory.toPath(), TEMPORARY_PREFIX + "*")) {
+			for (var file : files) {
+				try {
+					if (Files.getLastModifiedTime(file).toMillis() < limit) Files.deleteIfExists(file);
+				} catch (IOException e) {
+					// Supprimé entre-temps ou illisible : laissé
+				}
+			}
+		} catch (IOException e) {
+			// Dossier illisible : rien à nettoyer
+		}
+	}
+
 	/** Écrit `bytes` dans `target` d'un coup : qui le lit voit l'ancien contenu ou le nouveau, jamais un mélange. */
 	private static void writeAtomically(File target, byte[] bytes) throws IOException {
-		var temporary = Files.createTempFile(target.toPath().toAbsolutePath().getParent(), ".tmp-", null);
+		var temporary = Files.createTempFile(target.toPath().toAbsolutePath().getParent(), TEMPORARY_PREFIX, null);
 		try {
 			Files.write(temporary, bytes);
 			try {
@@ -204,9 +233,9 @@ public class JavaCompiler {
 
 	/**
 	 * Empreinte du classpath (chemin, taille et date de chaque entrée) : un autre jar de leekscript
-	 * ou du générateur produit d'autres classes pour le même source.
+	 * ou du générateur produit d'autres classes pour le même source. 0 avec le cache par défaut.
 	 */
-	private static final long CLASSPATH_FINGERPRINT = classpathFingerprint();
+	private static volatile long cacheFingerprint = 0;
 
 	private static long classpathFingerprint() {
 		long hash = Runtime.version().toString().hashCode();
@@ -221,7 +250,14 @@ public class JavaCompiler {
 
 	/** Le SHA-256 (64 premiers bits) du dernier source haché par classe, tant que ce source est en mémoire. */
 	private record SourceHash(java.lang.ref.WeakReference<String> code, long hash) {}
-	private static final ConcurrentHashMap<String, SourceHash> sourceHashes = new ConcurrentHashMap<>();
+	private static final int SOURCE_HASHES_MAX = 10_000;
+	/** Les classes compilées récemment (au-delà, la plus ancienne sort) */
+	private static final Map<String, SourceHash> sourceHashes = java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<>(16, 0.75f, true) {
+		@Override
+		protected boolean removeEldestEntry(Map.Entry<String, SourceHash> eldest) {
+			return size() > SOURCE_HASHES_MAX;
+		}
+	});
 
 	/** Les 64 premiers bits du SHA-256 du source du fichier ; recalculé seulement quand son texte change. */
 	private static long sourceHash(AIFile file) {
@@ -255,8 +291,8 @@ public class JavaCompiler {
 		long sig = file.getTimestamp();
 		if (options.tests()) sig = sig * 31 + 1;
 		sig = sig * 31 + sourceHash(file);
-		sig = sig * 31 + java.util.Objects.hash(options.version(), options.strict(), options.enableOperations(), options.useExtra(), file.getRootClass());
-		sig = sig * 31 + CLASSPATH_FINGERPRINT;
+		sig = CompileFailureCache.signature(sig, file, options);
+		sig = sig * 31 + cacheFingerprint;
 		var includes = fs != null ? fs.loadIncludedAIs(file) : null;
 		if (includes == null || fs == null) return sig;
 		// Polynomial hash, position-dependent : un git pull qui pousse main.mtime ==
@@ -563,7 +599,10 @@ public class JavaCompiler {
 
 	public static AI compile(AIFile file, Options options) throws LeekScriptException, LeekCompilerException {
 
-		if (options.useCache() && !cacheDirectory.exists()) cacheDirectory.mkdirs();
+		if (options.useCache()) {
+			if (!cacheDirectory.exists()) cacheDirectory.mkdirs();
+			sweepTemporaryFiles();
+		}
 
 		AI cached = loadFromRamCache(file, cacheFile(file, ".lines"), options);
 		if (cached != null) return cached;
@@ -606,6 +645,10 @@ public class JavaCompiler {
 			try {
 				// ClassLoader éphémère par AI pour permettre le GC des classes
 				var classLoader = inMemoryLoader(diskClasses);
+				// Toutes chargées tout de suite, comme après une compilation : aucun bytecode gardé en attente
+				for (var name : new ArrayList<>(diskClasses.keySet())) {
+					if (!name.equals(file.getJavaClass())) classLoader.loadClass(name);
+				}
 				var clazz = classLoader.loadClass(file.getJavaClass());
 				var entry = new AIClassEntry(clazz, sig, onDisk.bytecodeSize());
 				aiCache.put(file.getJavaClass(), new AIClassSoftReference(file.getJavaClass(), entry, refQueue));

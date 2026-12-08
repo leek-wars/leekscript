@@ -5,7 +5,6 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
 
 import leekscript.compiler.LeekScript;
 import leekscript.compiler.Options;
@@ -44,14 +43,10 @@ public class TopLevel {
 		return execute(() -> LeekScript.compileSnippet(code, "AI", options), session);
 	}
 
-	/**
-	 * Un fichier, avec ses includes : depuis le dossier courant s'il y est, sinon depuis son propre
-	 * dossier (un include ne sort pas de cette racine).
-	 */
+	/** Un fichier, avec ses includes, lus dans son dossier (un include n'en sort pas). */
 	private static boolean executeFile(File file) {
 		var path = file.toPath().toAbsolutePath().normalize();
-		var current = Path.of("").toAbsolutePath().normalize();
-		var root = path.startsWith(current) ? current : path.getParent();
+		var root = path.getParent();
 		LeekScript.setFileSystem(new NativeFileSystem(root.toString(), 0));
 		var relative = root.relativize(path).toString().replace(File.separatorChar, '/');
 		return execute(() -> LeekScript.compileFile(relative, "AI", new Options(true)), null);

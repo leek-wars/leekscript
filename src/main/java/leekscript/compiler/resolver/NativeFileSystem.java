@@ -26,18 +26,22 @@ import leekscript.compiler.LeekScript;
 public class NativeFileSystem extends FileSystem {
 
 	/** Au-delà, le listage de la racine (graphe des includes, fichiers des IA JS/Python) s'arrête. */
-	static final int MAX_LISTED_FILES = 5000;
-	static final int MAX_LISTED_DEPTH = 16;
-	/** Plus gros, un fichier n'est pas listé : ce n'est pas une IA (un jar, une image…). */
+	static final int MAX_LISTED_FILES = 20_000;
+	static final int MAX_LISTED_DEPTH = 32;
+	/** Plus gros, un fichier n'est pas listé : ce n'est pas une IA. */
 	static final long MAX_LISTED_SIZE = 4 << 20;
-	/** Extensions listées, en plus des fichiers sans extension : code des IA et données qu'elles lisent. */
-	private static final java.util.Set<String> LISTED_EXTENSIONS = java.util.Set.of("leek", "ls", "lks", "js", "mjs", "cjs", "ts", "mts", "py", "json", "txt", "md", "csv", "yml", "yaml");
+	/** Fichiers binaires courants, jamais listés : le graphe des includes lirait tout le reste comme du LeekScript. */
+	private static final java.util.Set<String> BINARY_EXTENSIONS = java.util.Set.of("jar", "class", "zip", "gz", "tgz", "xz", "7z",
+		"png", "jpg", "jpeg", "gif", "webp", "ico", "pdf", "so", "dll", "dylib", "exe", "bin", "o", "a", "pyc", "mp3", "mp4", "wav", "ogg");
 
 	private static boolean listed(String name, long size) {
 		if (size > MAX_LISTED_SIZE) return false;
 		int dot = name.lastIndexOf('.');
-		return dot <= 0 || LISTED_EXTENSIONS.contains(name.substring(dot + 1).toLowerCase(java.util.Locale.ROOT));
+		return dot <= 0 || !BINARY_EXTENSIONS.contains(name.substring(dot + 1).toLowerCase(java.util.Locale.ROOT));
 	}
+
+	/** Racine dont le listage a déjà été tronqué (signalé une fois). */
+	private volatile boolean truncationReported = false;
 
 	private final Folder root;
 
@@ -163,10 +167,11 @@ public class NativeFileSystem extends FileSystem {
 	}
 
 	/**
-	 * Les fichiers sous la racine, chemin → mtime, sans suivre les liens symboliques ni entrer dans
-	 * `.git` ou `node_modules` (les autres fichiers « point » s'incluent comme les autres), et seulement
-	 * ce qui peut être une IA ou ses données (cf listed). Borné : lancé depuis un dossier immense, le
-	 * listage s'arrête plutôt que de tout parcourir à chaque requête du graphe des includes.
+	 * Les fichiers sous la racine, chemin → mtime, liens symboliques suivis (un lien qui sort de la
+	 * racine se liste mais ne se lit pas), sans entrer dans `.git` ou `node_modules` (les autres
+	 * fichiers « point » s'incluent comme les autres), ni les binaires (cf listed). Borné : sur un
+	 * dossier immense, le listage s'arrête (signalé) plutôt que de tout parcourir à chaque requête
+	 * du graphe des includes.
 	 */
 	@Override
 	public Map<String, Long> listAllTimestamps(int owner) {
@@ -175,7 +180,7 @@ public class NativeFileSystem extends FileSystem {
 		if (folder == null) return result;
 		Path rootPath = absolute(folder);
 		try {
-			Files.walkFileTree(rootPath, java.util.EnumSet.noneOf(java.nio.file.FileVisitOption.class), MAX_LISTED_DEPTH, new SimpleFileVisitor<>() {
+			Files.walkFileTree(rootPath, java.util.EnumSet.of(java.nio.file.FileVisitOption.FOLLOW_LINKS), MAX_LISTED_DEPTH, new SimpleFileVisitor<>() {
 				@Override
 				public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
 					if (dir.equals(rootPath)) return FileVisitResult.CONTINUE;
@@ -186,7 +191,12 @@ public class NativeFileSystem extends FileSystem {
 				public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
 					if (!attrs.isRegularFile() || !listed(baseName(file), attrs.size())) return FileVisitResult.CONTINUE;
 					result.put(relativePath(folder, file.normalize()), attrs.lastModifiedTime().toMillis());
-					return result.size() >= MAX_LISTED_FILES ? FileVisitResult.TERMINATE : FileVisitResult.CONTINUE;
+					if (result.size() < MAX_LISTED_FILES) return FileVisitResult.CONTINUE;
+					if (!truncationReported) {
+						truncationReported = true;
+						System.err.println("More than " + MAX_LISTED_FILES + " files under " + rootPath + ": includes beyond are not tracked by the compiled AI cache");
+					}
+					return FileVisitResult.TERMINATE;
 				}
 				@Override
 				public FileVisitResult visitFileFailed(Path file, IOException e) {
