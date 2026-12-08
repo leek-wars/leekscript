@@ -65,11 +65,8 @@ public class ClassLeekValue extends FunctionLeekValue<Object> {
 	public Class<?> clazz;
 
 	private Object fieldsArray;
-	// v5, vus de l'extérieur de la classe : membres publics seulement
-	private Object publicFieldsArray;
-	private Object publicStaticFieldsArray;
-	private Object publicMethodsArray;
-	private Object publicStaticMethodsArray;
+	// v5, listes de membres vues hors de la classe : [0] de l'extérieur, [1] d'une descendante ; par MEMBER_LISTS
+	private final Object[][] memberLists = new Object[2][4];
 	private Object staticFieldsArray;
 	// Noms des méthodes (celles du parent comprises) ; le tableau de A.methods n'est construit qu'à sa lecture
 	private final ArrayList<String> methodNames = new ArrayList<>();
@@ -400,7 +397,8 @@ public class ClassLeekValue extends FunctionLeekValue<Object> {
 	private Object checkedGeneric(String field, Object generic, ClassLeekValue fromClass) {
 		if (ai.getVersion() < 5) return generic;
 		boolean isStatic = generic instanceof GenericStaticMethod;
-		if (isStatic ? allAccessible("u_" + field + "_", c -> c.staticMethods, false, fromClass) : allAccessible(field + "_", c -> c.methods, true, fromClass)) return generic;
+		java.util.function.BiPredicate<ClassLeekValue, AccessLevel> refused = (owner, level) -> !canAccess(owner, level, fromClass);
+		if (isStatic ? !anyOverload("u_" + field + "_", c -> c.staticMethods, false, refused) : !anyOverload(field + "_", c -> c.methods, true, refused)) return generic;
 		if (checkedGenerics == null) checkedGenerics = new HashMap<>();
 		return checkedGenerics.computeIfAbsent(fromClass, c -> new HashMap<>()).computeIfAbsent(field, f -> generic instanceof GenericStaticMethod s
 			? new GenericStaticMethod(field, s.maxArity, fromClass, true)
@@ -416,10 +414,10 @@ public class ClassLeekValue extends FunctionLeekValue<Object> {
 
 	public Object getField(String field, ClassLeekValue fromClass) throws LeekRunException {
 		switch (field) { // cf MEMBERS_BEFORE_STATIC_FIELDS
-			case "fields": return seesAllMembers(fromClass) ? getFieldsArray() : getPublicFieldsArray();
-			case "staticFields": return seesAllMembers(fromClass) ? getStaticFieldsArray() : getPublicStaticFieldsArray();
-			case "methods": return seesAllMembers(fromClass) ? getMethodsArray() : getPublicMethodsArray();
-			case "staticMethods": return seesAllMembers(fromClass) ? getStaticMethodsArray() : getPublicStaticMethodsArray();
+			case "fields": return memberList(0, fromClass);
+			case "staticFields": return memberList(1, fromClass);
+			case "methods": return memberList(2, fromClass);
+			case "staticMethods": return memberList(3, fromClass);
 			case "name": return name;
 			case "super": return parent;
 		}
@@ -745,48 +743,38 @@ public class ClassLeekValue extends FunctionLeekValue<Object> {
 	}
 
 	/**
-	 * v5 : hors de la classe et de sa descendance, les listes de membres (A.fields, A.methods…) ne
-	 * donnent que les membres publics, comme `"x" in o`. Jusqu'à la v4, tous (des IA en dépendent).
+	 * A.fields, A.staticFields, A.methods, A.staticMethods (`kind` 0 à 3). v5, lus hors de la classe :
+	 * les membres publics, et protégés depuis une descendante, comme les accès. Jusqu'à la v4 et
+	 * depuis la classe, tous (des IA en dépendent).
 	 */
-	private boolean seesAllMembers(ClassLeekValue fromClass) {
-		return ai.getVersion() < 5 || (fromClass != null && fromClass.descendsFrom(this));
+	private Object memberList(int kind, ClassLeekValue fromClass) throws LeekRunException {
+		if (ai.getVersion() < 5 || fromClass == this) {
+			return switch (kind) {
+				case 0 -> getFieldsArray();
+				case 1 -> getStaticFieldsArray();
+				case 2 -> getMethodsArray();
+				default -> getStaticMethodsArray();
+			};
+		}
+		boolean descendant = fromClass != null && fromClass.descendsFrom(this);
+		var lists = memberLists[descendant ? 1 : 0];
+		if (lists[kind] == null) {
+			java.util.function.Predicate<AccessLevel> visible = level -> level == AccessLevel.PUBLIC || (descendant && level == AccessLevel.PROTECTED);
+			lists[kind] = namesArray(switch (kind) {
+				case 0 -> clazz == null ? List.<String>of() : Arrays.stream(AI.getFieldsCached(clazz)).filter(f -> visible.test(AI.memberLevel(f))).map(Field::getName).toList();
+				case 1 -> staticFields.entrySet().stream().filter(e -> visible.test(e.getValue().level)).map(e -> e.getKey()).toList();
+				case 2 -> methodNames.stream().filter(name -> anyOverload(name + "_", c -> c.methods, true, (owner, level) -> visible.test(level))).toList();
+				default -> staticMethodNames.stream().filter(name -> anyOverload("u_" + name + "_", c -> c.staticMethods, true, (owner, level) -> visible.test(level))).toList();
+			});
+		}
+		return lists[kind];
 	}
 
-	private Object getPublicFieldsArray() throws LeekRunException {
-		if (publicFieldsArray == null) publicFieldsArray = namesArray(clazz == null ? List.of() : Arrays.stream(AI.getFieldsCached(clazz)).filter(AI::isPublicMember).map(Field::getName).toList());
-		return publicFieldsArray;
-	}
-
-	private Object getPublicStaticFieldsArray() throws LeekRunException {
-		if (publicStaticFieldsArray == null) publicStaticFieldsArray = namesArray(staticFields.entrySet().stream().filter(e -> e.getValue().level == AccessLevel.PUBLIC).map(e -> e.getKey()).toList());
-		return publicStaticFieldsArray;
-	}
-
-	private Object getPublicMethodsArray() throws LeekRunException {
-		if (publicMethodsArray == null) publicMethodsArray = namesArray(methodNames.stream().filter(name -> hasPublicOverload(name + "_", c -> c.methods)).toList());
-		return publicMethodsArray;
-	}
-
-	private Object getPublicStaticMethodsArray() throws LeekRunException {
-		if (publicStaticMethodsArray == null) publicStaticMethodsArray = namesArray(staticMethodNames.stream().filter(name -> hasPublicOverload("u_" + name + "_", c -> c.staticMethods)).toList());
-		return publicStaticMethodsArray;
-	}
-
-	/** Toutes les surcharges `<prefix><arité>` (de la hiérarchie si `inherited`) sont-elles accessibles depuis `fromClass` ? */
-	private boolean allAccessible(String prefix, java.util.function.Function<ClassLeekValue, java.util.Map<String, ?>> members, boolean inherited, ClassLeekValue fromClass) {
+	/** Une surcharge `<prefix><arité>` (de la hiérarchie si `inherited`) dont la classe et le niveau vérifient `test` ? */
+	private boolean anyOverload(String prefix, java.util.function.Function<ClassLeekValue, java.util.Map<String, ?>> members, boolean inherited, java.util.function.BiPredicate<ClassLeekValue, AccessLevel> test) {
 		for (var current = this; current != null; current = inherited ? current.parent : null) {
 			for (var entry : members.apply(current).entrySet()) {
-				if (arityOf(entry.getKey(), prefix) >= 0 && !canAccess(current, levelOf(entry.getValue()), fromClass)) return false;
-			}
-		}
-		return true;
-	}
-
-	// Une surcharge publique `<prefix><arité>` dans la hiérarchie
-	private boolean hasPublicOverload(String prefix, java.util.function.Function<ClassLeekValue, java.util.Map<String, ?>> members) {
-		for (var current = this; current != null; current = current.parent) {
-			for (var entry : members.apply(current).entrySet()) {
-				if (arityOf(entry.getKey(), prefix) >= 0 && levelOf(entry.getValue()) == AccessLevel.PUBLIC) return true;
+				if (arityOf(entry.getKey(), prefix) >= 0 && test.test(current, levelOf(entry.getValue()))) return true;
 			}
 		}
 		return false;

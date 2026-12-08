@@ -599,10 +599,6 @@ public abstract class AIModule {
 		return ai.isPrimitive(a0);
 	}
 
-	public static boolean isPublicMember(java.lang.reflect.AnnotatedElement a0) {
-		return AI.isPublicMember(a0);
-	}
-
 	public static boolean isType(java.lang.Object a0, int a1) {
 		return AI.isType(a0, a1);
 	}
@@ -645,6 +641,10 @@ public abstract class AIModule {
 
 	public final java.lang.Long longintOrNull(java.lang.Object a0) throws leekscript.runner.LeekRunException {
 		return ai.longintOrNull(a0);
+	}
+
+	public static leekscript.common.AccessLevel memberLevel(java.lang.reflect.AnnotatedElement a0) {
+		return AI.memberLevel(a0);
 	}
 
 	public final java.lang.Number minus(java.lang.Number a0) throws leekscript.runner.LeekRunException {

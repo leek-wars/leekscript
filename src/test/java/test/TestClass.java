@@ -236,6 +236,11 @@ public class TestClass extends TestCommon {
 		code_v5_("class A { private a() {} public a_b() {} } return A.methods").equals("[\"a_b\"]");
 		code_v5_("class A { private static m() {} public static n() {} } return A.staticMethods").equals("[\"n\"]");
 		code_v4_("class A { private x public y } return A.fields").maxVersion(4).equals("[\"x\", \"y\"]");
+		// Depuis une descendante : publics et protégés
+		code_v5_("class A { private x protected z public y } class B extends A { static f() { return A.fields } } return B.f()").equals("[\"z\", \"y\"]");
+		code_v5_("class A { private a() {} protected b() {} public c() {} } class B extends A { static f() { return A.methods } } return [A.methods, B.f()]").equals("[[\"c\"], [\"b\", \"c\"]]");
+		// keys() ne connaît pas l'appelant : champs publics, même depuis la classe
+		code_v5_("class A { private x = 1 public y = 2 f() { return this.keys() } } return new A().f()").equals("[\"y\"]");
 
 		// Forme non liée lue par la classe : chaque appel vérifie la surcharge choisie
 		code_v5_("class A { private m(x) { return x } public m() { return 1 } } var f = A['m'] return [f(new A()), f(new A(), 5)]").equals("[1, null]");
@@ -250,6 +255,10 @@ public class TestClass extends TestCommon {
 		// Point sur un receveur `any` : droits jugés sur la classe qui déclare la méthode
 		code_v5_("class A { private m() { return 1 } run() { any t = this return t.m() } } class B extends A {} return new B().run()").equals("1");
 		code_v5_("class A { private m() { return 1 } } any a = new A() return a.m()").logsError(Error.PRIVATE_METHOD);
+		// Une sous-classe n'appelle pas la méthode privée de son parent, protégée oui
+		code_v5_("class A { private m() { return 1 } } class B extends A { run() { any t = this return t.m() } } return new B().run()").logsError(Error.PRIVATE_METHOD);
+		code_v5_("class A { protected m() { return 1 } } class B extends A {} class C extends A { run() { any t = new B() return t.m() } } return new C().run()").equals("1");
+		code_v5_("class A { protected m() { return 1 } } any a = new A() return a.m()").logsError(Error.PROTECTED_METHOD);
 		code_v4_("class A { private m() { return 1 } run() { any t = this return t.m() } } class B extends A {} return new B().run()").maxVersion(4).equals("null");
 	}
 

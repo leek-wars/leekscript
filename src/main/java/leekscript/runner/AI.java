@@ -158,11 +158,11 @@ public abstract class AI {
 	});
 	// Noms des champs publics (ni `private` ni `protected`) d'une classe utilisateur
 	private static final ClassValue<List<String>> publicFieldNamesCache = classValue(clazz -> Arrays.stream(fieldCache.get(clazz))
-		.filter(AI::isPublicMember).map(Field::getName).toList());
+		.filter(f -> memberLevel(f) == AccessLevel.PUBLIC).map(Field::getName).toList());
 
-	/** Champ ou méthode d'une classe utilisateur déclaré ni `private` ni `protected`. */
-	public static boolean isPublicMember(java.lang.reflect.AnnotatedElement member) {
-		return !member.isAnnotationPresent(Private.class) && !member.isAnnotationPresent(Protected.class);
+	/** Niveau d'accès LeekScript d'un champ ou d'une méthode d'une classe utilisateur compilée. */
+	public static AccessLevel memberLevel(java.lang.reflect.AnnotatedElement member) {
+		return member.isAnnotationPresent(Private.class) ? AccessLevel.PRIVATE : member.isAnnotationPresent(Protected.class) ? AccessLevel.PROTECTED : AccessLevel.PUBLIC;
 	}
 
 	// Niveau d'accès (@Private, @Protected) des méthodes d'une classe utilisateur, lu une fois par méthode
@@ -250,7 +250,8 @@ public abstract class AI {
 		}
 
 		public Object u_keys() throws LeekRunException {
-			// v5 : les champs lisibles de l'extérieur, comme `"x" in o` (jusqu'à la v4, tous)
+			// v5 : les champs lisibles de l'extérieur, comme `"x" in o`, même appelé depuis la classe
+			// (la méthode ne connaît pas l'appelant). Jusqu'à la v4, tous
 			if (version >= 5) {
 				var names = publicFieldNamesCache.get(this.getClass());
 				ops(1 + names.size());
@@ -4206,8 +4207,7 @@ public abstract class AI {
 	 * erreur loguée, si l'appelant n'y a pas droit. Droits jugés par rapport à `owner` (rightsOwner).
 	 */
 	boolean canCallMethod(Class<?> valueClass, Class<?> owner, Method m, String name, ClassLeekValue fromClass) throws LeekRunException {
-		var level = methodAccessCache.get(m.getDeclaringClass()).computeIfAbsent(m, method ->
-			method.isAnnotationPresent(Private.class) ? AccessLevel.PRIVATE : method.isAnnotationPresent(Protected.class) ? AccessLevel.PROTECTED : AccessLevel.PUBLIC);
+		var level = methodAccessCache.get(m.getDeclaringClass()).computeIfAbsent(m, AI::memberLevel);
 		if (level == AccessLevel.PRIVATE && (fromClass == null || owner != fromClass.clazz)) {
 			addSystemLog(AILog.ERROR, Error.PRIVATE_METHOD, new Object[] { userClassName(valueClass), name });
 			return false;
