@@ -1498,11 +1498,11 @@ public class LeekExpression extends Expression {
 	}
 
 	/**
-	 * Prévient les cases que lit l'opérande gauche d'un `??` ou d'un `?:` (cf
+	 * Prévient les cases que lit l'opérande gauche d'un `??`, d'un `?:` ou le tableau d'un `?[` (cf
 	 * LeekArrayAccess.setNullTested) : la case elle-même, les branches d'un ternaire, le membre
 	 * droit d'un `??` ou `?:` enchaîné (son membre gauche est prévenu par sa propre analyse).
 	 */
-	private static void markNullTested(Expression expression) {
+	static void markNullTested(Expression expression) {
 		if (expression == null) return;
 		expression = expression.trim();
 		if (expression instanceof LeekArrayAccess cell) {

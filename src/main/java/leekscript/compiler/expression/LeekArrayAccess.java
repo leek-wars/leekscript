@@ -184,12 +184,13 @@ public class LeekArrayAccess extends Expression {
 		strict = compiler.getMainBlock().isStrict();
 		warningType = null;
 		// `a[i]?[j]` : `?[` teste lui-même la case qu'il indexe
-		if (optional && mTabular.trim() instanceof LeekArrayAccess container) container.setNullTested();
+		if (optional) LeekExpression.markNullTested(mTabular);
 		mTabular.analyze(compiler);
 		operations = mTabular.getOperations();
 
-		// Vérification du type du tableau
-		if (compiler.getMainBlock().isStrict() && !mTabular.getType().isIndexable()) {
+		// Vérification du type du tableau (`?[` accepte un tableau null)
+		var tabularType = optional ? mTabular.getType().assertNotNull() : mTabular.getType();
+		if (compiler.getMainBlock().isStrict() && !tabularType.isIndexable()) {
 			if (!mTabular.getWarningType().isIndexable()) {
 				compiler.addError(new AnalyzeError(mTabular.getLocation(), AnalyzeErrorLevel.WARNING, Error.MAY_NOT_BE_INDEXABLE, new String[] {
 					mTabular.toString(),
@@ -259,8 +260,9 @@ public class LeekArrayAccess extends Expression {
 		// résultat est explicitement typé `element | null`. Utile surtout en mode
 		// strict, où `a[b]` est sinon typé non-null. Résultat nullable ⇒ pas une lvalue.
 		// Une case lue par `??` ou `?:` aussi (cf setNullTested), sauf une case de map présente.
+		// Une case d'un tableau vide au départ (élément void) peut tenir n'importe quoi : any.
 		if (optional || nullTested && !presentEntry && !this.type.canBeNull()) {
-			this.type = Type.compound(this.type, Type.NULL);
+			this.type = this.type == Type.VOID ? Type.ANY : Type.compound(this.type, Type.NULL);
 		}
 	}
 

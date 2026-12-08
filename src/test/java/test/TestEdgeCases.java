@@ -73,6 +73,11 @@ public class TestEdgeCases extends TestCommon {
 		code_strict_v4_("Array<Array<integer>> a = []; var x = a[3]?[1]; return x").equals("null");
 		code_strict_v4_("return [][0] ?? 5").equals("5");
 		code_strict_v4_("var a = []; var b = a[0] ?? 5; return b + 1").equals("6");
+		code_strict_v4_("var a = []; a += ['x']; return a[0] ?? 5").equals("\"x\"");
+		code_strict_v4_("var a = []; a += [2.5]; return (a[0] ?? 5) + 1").equals("3.5");
+		code_strict_v4_("var a = []; a += [2.5]; return (a?[0] ?? 5) + 1").equals("3.5");
+		code_strict_v4_("Array<Array<integer>> a = []; boolean c = true; return (c ? a[3] : a[4])?[1] ?? 5").equals("5");
+		code_strict_v4_("Array<Array<integer>> a = [[1, 2]]; var x = a[0]?[1]; return x").noWarning();
 		code_strict_v4("Map<string, integer> m = ['a': 1]; if (mapContainsKey(m, 'a')) { return m['a'] ?? 0 } return -1").equals("1");
 	}
 
