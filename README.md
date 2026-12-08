@@ -2,21 +2,50 @@
 
 [![CI](https://github.com/leek-wars/leekscript/actions/workflows/build.yml/badge.svg)](https://github.com/leek-wars/leekscript/actions/workflows/build.yml)
 
-The language of Leek Wars, built in Java.
-Used in the [leek-wars-generator](https://github.com/leek-wars/leek-wars-generator) project.
+The programming language of [Leek Wars](https://leekwars.com), compiled to Java bytecode. It is
+used by [leek-wars-generator](https://github.com/leek-wars/leek-wars-generator), the fight
+engine, to run the players' AIs.
 
-### Build
+The language itself is documented in the game: [encyclopedia](https://leekwars.com/encyclopedia)
+and in-game help of the editor.
+
+## Versions of the language
+
+Each AI picks its version with a pragma on its own line, `// @version:4` for example. Versions 1
+to 4 are available to everyone, 4 being the default; version 5 is in development. The
+`master` branch of this repository is what the Leek Wars servers run.
+
+## Requirements
+
+- Java 25 (a JDK: the compiler uses `javac`)
+- Gradle 9.x, or the wrapper `./gradlew`
+
+## Build
+
 ```
-gradle jar
-```
-### Run a console
-```
-java -jar leekscript.jar
-```
-### Build and run tests
-```
-gradle jar test
+./gradlew jar
 ```
 
-### Credits
-Developed by Dawyde & Pilow © 2012-2026
+## Run LeekScript from the command line
+
+```
+java -jar leekscript.jar my_ai.leek      # run a file (includes are read from its folder)
+java -jar leekscript.jar "return 1 + 2"  # run a snippet
+java -jar leekscript.jar                 # interactive console, one line at a time
+```
+
+Operations are counted as in a fight. The exit code is 1 when compilation or execution fails.
+
+## Tests
+
+```
+./gradlew test
+```
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md), and [SECURITY.md](SECURITY.md) to report a vulnerability.
+
+## License
+
+[MIT](LICENSE). Developed by Dawyde & Pilow © 2012-2026.
