@@ -730,6 +730,8 @@ public class LexicalParser {
 		tokens.add(new Token(type, word, new Location(aiFile, startLine, startColumn, endLine, endColumn)));
 	}
 
+	private static final char BYTE_ORDER_MARK = (char) 0xFEFF;
+
 	private class CharStream {
 
 		private int lineCounter = 1;
@@ -740,7 +742,10 @@ public class LexicalParser {
 
 		public CharStream(String content) {
 			this.content = content;
-			this.c = content.length() > 0 ? content.charAt(0) : 0;
+			// Marque d'ordre des octets (BOM UTF-8, fréquente sous Windows) en tête : sautée sans
+			// compter de colonne
+			if (content.length() > 0 && content.charAt(0) == BYTE_ORDER_MARK) index = 1;
+			this.c = index < content.length() ? content.charAt(index) : 0;
 		}
 
 		public int getLineCounter() {
