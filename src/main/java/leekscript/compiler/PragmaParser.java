@@ -26,18 +26,85 @@ public class PragmaParser {
 	/** Un pragma trouvé dans le code, avec sa position (colonnes à base 1, fin exclusive). */
 	private record Pragma(String name, String value, int line, int startCol, int endCol) {}
 
-	/** Tous les pragmas du code, dans l'ordre du fichier. Seule lecture du code : apply et declaredVersion en dépendent. */
-	private static List<Pragma> scan(String code) {
+	/** Pragmas lus dans `code`, gardés sur le fichier. `rules` : la tranche de version qui change la lecture (cf rules). */
+	private record Scan(String code, int rules, List<Pragma> pragmas) {}
+
+	// v1 (commentaire `/*` + `/` complet), v2 à v4, v5 et suivantes (interpolations) : les seules différences de lecture
+	private static int rules(int version) {
+		return version < 2 ? 1 : version < 5 ? 2 : 5;
+	}
+
+	/**
+	 * Tous les pragmas du fichier, dans l'ordre. Seule lecture du code : apply et declaredVersion en
+	 * dépendent. Une ligne commencée dans un commentaire bloc ou une chaîne n'est pas un commentaire `//`.
+	 * Le code se lit dans la version du fichier, que ses pragmas `@version` remplacent au fil de la lecture.
+	 */
+	private static List<Pragma> scan(AIFile file) {
+		String code = file.getCode();
+		if (code == null || code.indexOf("//") < 0) return List.of();
+		int rules = rules(file.getVersion());
+		if (file.pragmaScan instanceof Scan cached && cached.code() == code && cached.rules() == rules) return cached.pragmas();
 		var pragmas = new ArrayList<Pragma>();
-		if (code == null || code.indexOf("//") < 0) return pragmas;
 		String[] lines = code.split("\n", -1);
+		var open = new StringBuilder();
+		int lexVersion = file.getVersion();
 		for (int i = 0; i < lines.length; i++) {
 			String line = lines[i];
-			Matcher m = PRAGMA_PATTERN.matcher(line);
-			if (!m.matches()) continue;
-			pragmas.add(new Pragma(m.group(1), m.group(2), i + 1, line.indexOf('@') + 1, line.length() + 1));
+			// Le BOM UTF-8 en tête de fichier est ignoré, comme par le lexer
+			if (i == 0 && line.startsWith("\uFEFF")) line = line.substring(1);
+			if (open.isEmpty()) {
+				Matcher m = PRAGMA_PATTERN.matcher(line);
+				if (m.matches()) {
+					pragmas.add(new Pragma(m.group(1), m.group(2), i + 1, line.indexOf('@') + 1, line.length() + 1));
+					if (m.group(1).equals("version")) {
+						Integer v = parseVersion(m.group(2), file);
+						if (v != null) lexVersion = v;
+					}
+				}
+			}
+			skipLine(line, open, lexVersion);
 		}
-		return pragmas;
+		var result = List.copyOf(pragmas);
+		file.pragmaScan = new Scan(code, rules, result);
+		return result;
+	}
+
+	/**
+	 * Avance d'une ligne avec les règles du lexer (cf LexicalParser). `open` est la pile de ce qui est
+	 * ouvert : un guillemet (chaîne), `*` (commentaire bloc), `{` (code d'une interpolation `${…}`, v5).
+	 */
+	private static void skipLine(String line, StringBuilder open, int version) {
+		for (int j = 0; j < line.length(); j++) {
+			char c = line.charAt(j);
+			char next = j + 1 < line.length() ? line.charAt(j + 1) : 0;
+			char top = open.isEmpty() ? 0 : open.charAt(open.length() - 1);
+			if (top == '*') {
+				if (c == '*' && next == '/') {
+					open.setLength(open.length() - 1);
+					j++;
+				}
+			} else if (top == '"' || top == '\'') {
+				if (c == '\\') {
+					j++;
+				} else if (c == top) {
+					open.setLength(open.length() - 1);
+				} else if (top == '"' && version >= 5 && c == '$' && next == '{') {
+					open.append('{');
+					j++;
+				}
+			} else if (c == '/' && next == '/') {
+				return;
+			} else if (c == '/' && next == '*') {
+				j++;
+				// v1 : `/*/` est un commentaire complet
+				if (version < 2 && j + 1 < line.length() && line.charAt(j + 1) == '/') j++;
+				else open.append('*');
+			} else if (c == '"' || c == '\'' || (c == '{' && top == '{')) {
+				open.append(c);
+			} else if (c == '}' && top == '{') {
+				open.setLength(open.length() - 1);
+			}
+		}
 	}
 
 	/**
@@ -61,7 +128,7 @@ public class PragmaParser {
 	 * bord : ni erreur ajoutée au fichier, ni version modifiée.
 	 */
 	public static Integer declaredVersion(AIFile file) {
-		for (var pragma : scan(file.getCode())) {
+		for (var pragma : scan(file)) {
 			if (!pragma.name().equals("version")) continue;
 			Integer v = parseVersion(pragma.value(), file);
 			if (v != null) return v;
@@ -85,7 +152,7 @@ public class PragmaParser {
 	 * fichier remis aux valeurs par défaut (comme le fait l'analyse), sans effet de bord.
 	 */
 	public static boolean declaresStrict(AIFile file) {
-		for (var pragma : scan(file.getCode())) {
+		for (var pragma : scan(file)) {
 			if (pragma.name().equals("strict") && pragma.value() == null) return true;
 		}
 		return false;
@@ -98,7 +165,7 @@ public class PragmaParser {
 		boolean strict = false;
 		int strictLine = -1;
 
-		for (var pragma : scan(file.getCode())) {
+		for (var pragma : scan(file)) {
 			Location loc = new Location(file, pragma.line(), pragma.startCol(), pragma.line(), pragma.endCol());
 			String name = pragma.name();
 			String value = pragma.value();

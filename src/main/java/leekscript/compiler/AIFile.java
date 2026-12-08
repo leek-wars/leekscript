@@ -42,6 +42,8 @@ public class AIFile {
 	private Set<AIFile> includedAIs = null;
 	private List<ClassDeclarationInstruction> userClasses = null;
 	private int lineCount = -1;
+	// Pragmas lus dans le code (cf PragmaParser.scan), avec le code et la règle de lecture qui les ont donnés
+	volatile Object pragmaScan;
 
 	public AIFile(String path, String code, long timestamp, int version, int owner, boolean strict) {
 		this(path, code, timestamp, version, null, owner, path.hashCode() & 0xfffffff, strict);

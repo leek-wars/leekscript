@@ -41,4 +41,27 @@ public class TestPragmas extends TestCommon {
 		code("// @ not a pragma\nreturn 1;").equals("1");
 		code("/* @version:3 */ return 1;").equals("1");
 	}
+
+	@Test
+	public void pragmasOnlyInCode() throws Exception {
+		// Une ligne `// @…` dans un commentaire bloc ou dans une chaîne n'est pas un pragma
+		section("Pragmas in block comments and strings");
+		code("// @strict\n/*\n// @strict\n*/\nreturn 1;").equals("1");
+		code("// @strict\nvar s = 'a\n// @strict\nb'\nreturn 1;").equals("1");
+		code("// @strict\nvar s = \"a \\\" \n// @strict\nb\"\nreturn 1;").equals("1");
+		// Toujours des pragmas : après la fin du commentaire, de la chaîne, ou après une apostrophe en commentaire de ligne
+		code("/* a\n*/\n// @strict\n// @strict\nreturn 1;").error(Error.PRAGMA_DUPLICATE);
+		code("var s = 'a\nb'\n// @strict\n// @strict\nreturn 1;").error(Error.PRAGMA_DUPLICATE);
+		code("// it's \"here\n// @strict\n// @strict\nreturn 1;").error(Error.PRAGMA_DUPLICATE);
+		code("var a = 1 /* x */\n// @strict\n// @strict\nreturn 1;").error(Error.PRAGMA_DUPLICATE);
+		// v1 : `/*/` est un commentaire complet ; v5 : une interpolation contient du code, et ses chaînes
+		code_v1("var a = 1 /*/\n// @strict\n// @strict\nreturn 1;").error(Error.PRAGMA_DUPLICATE);
+		code_v2_("var a = 1 /*/\n// @strict\n*/\nreturn 1;").equals("1");
+		code_v5_("var s = \"${\"it's\"}\"\n// @strict\n// @strict\nreturn 1;").error(Error.PRAGMA_DUPLICATE);
+		code_v5_("var s = \"a ${ [1, {b: '}'}] } b\n// @strict\n\"\n// @strict\nreturn 1;").equals("1");
+		// BOM UTF-8 devant le premier pragma
+		code("\uFEFF// @strict\n// @strict\nreturn 1;").error(Error.PRAGMA_DUPLICATE);
+		code_v4("\uFEFF// @version:2\nvar a = true return a AND a;").equals("true");
+	}
+
 }
