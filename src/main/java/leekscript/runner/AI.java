@@ -333,10 +333,15 @@ public abstract class AI {
 			if (!visited.add(this)) return null;
 			try {
 				var fields = new ArrayList<Field>();
+				var names = new HashSet<String>();
 				Class<?> current = getClass();
-				while (current != null) {
+				// v5 : les champs publics de l'utilisateur seulement. Jusqu'à la v4, l'identifiant interne reste
+				// exporté (`"id": 0`), mais n'écrase plus le champ `id` de la classe
+				while (current != null && (version < 5 || current != NativeObjectLeekValue.class)) {
 					for (var f : current.getDeclaredFields()) {
 						if (f.isSynthetic()) continue;
+						if (version >= 5 && ClassLeekValue.memberLevel(f) != AccessLevel.PUBLIC) continue;
+						if (!names.add(f.getName()) && current == NativeObjectLeekValue.class) continue;
 						fields.add(f);
 					}
 					current = current.getSuperclass();
@@ -388,8 +393,7 @@ public abstract class AI {
 			public long getLong(long min, long max) {
 				if (max - min + 1 <= 0)
 					return 0;
-				// return min + Math.abs(random.nextLong()) % (max - min + 1);
-				return min + random.nextInt((int) max - (int) min + 1);
+				return min + (long) (random.nextDouble() * (max - min + 1));
 			}
 
 			@Override
@@ -1087,6 +1091,9 @@ public abstract class AI {
 					}
 				}
 			}
+		} else if (throwable instanceof ArithmeticException && throwable.getMessage() != null && throwable.getMessage().contains("by zero")) {
+			// Division entière ou reste par zéro (`7 \ 0`, `7 % 0`, big_integer)
+			error.type = Error.DIVISION_BY_ZERO;
 		} else {
 			// Erreur inconnue : la pile une seule fois par IA, l'erreur pouvant se répéter à chaque appel
 			if (!unknownErrorPrinted) {
@@ -1978,7 +1985,28 @@ public abstract class AI {
 	}
 
 	public long pow(long x, long y) throws LeekRunException {
-		return (long) Math.pow(x, y);
+		return longPow(x, y);
+	}
+
+	/**
+	 * Puissance entière : Math.pow, exact tant que le résultat tient sur 53 bits, et au-delà le calcul
+	 * exact s'il tient dans un long. Un débordement garde la saturation de `(long) Math.pow`.
+	 */
+	private static long longPow(long x, long y) {
+		double d = Math.pow(x, y);
+		// Au-delà de 2^63, le résultat déborde : saturé comme avant
+		if (y < 0 || Math.abs(d) < 0x1p53 || Math.abs(d) >= 0x1p63) return (long) d;
+		long result = 1, base = x;
+		try {
+			while (true) {
+				if ((y & 1) != 0) result = Math.multiplyExact(result, base);
+				y >>= 1;
+				if (y == 0) return result;
+				base = Math.multiplyExact(base, base);
+			}
+		} catch (ArithmeticException e) {
+			return (long) d;
+		}
 	}
 
 	public double pow(double x, double y) throws LeekRunException {
@@ -1990,7 +2018,7 @@ public abstract class AI {
 	}
 
 	public long pow(Long x, long y) throws LeekRunException {
-		return (long) Math.pow(longint(x), y);
+		return longPow(longint(x), y);
 	}
 
 	public Number pow(Object x, Object y) throws LeekRunException {
@@ -2000,12 +2028,12 @@ public abstract class AI {
 			// Exposant négatif : résultat fractionnaire tronqué à 0 (comme la
 			// puissance entière `Math.pow` castée en long).
 			if (exp < 0) return BigIntegerValue.valueOf(this, 0L);
-			return base.pow((int) exp);
+			return base.pow(BigIntegerValue.intExponent(exp));
 		}
 		if (x instanceof Double || y instanceof Double) {
 			return Math.pow(real(x), real(y));
 		}
-		return (long) Math.pow(longint(x), longint(y));
+		return longPow(longint(x), longint(y));
 	}
 
 	/** v5 strict, `m[k] op= v` : une clé absente d'une map est une erreur au lieu de partir de null (cf LeekArrayAccess). */
@@ -3974,7 +4002,7 @@ public abstract class AI {
 
 	public String stringSlice(String string, Object startValue, Object endValue, long stride) throws LeekRunException {
 		int length = string.length();
-		if (stride == 0) stride = 1;
+		stride = ArrayLeekValue.clampStride(stride, length);
 		int start, end;
 		if (startValue == null) {
 			start = stride > 0 ? 0 : length - 1;

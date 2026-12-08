@@ -137,7 +137,7 @@ public class LegacyArrayLeekValue implements Iterable<Entry<Object, Object>>, Ge
 				if (v1 instanceof Long l1 && v2 instanceof Long l2) {
 					return Long.compare(l1, l2);
 				}
-				return Double.compare(((Number) v1).doubleValue(), ((Number) v2).doubleValue());
+				return LeekValueComparator.compareNumbers((Number) v1, (Number) v2);
 			} else if (type1 == LeekValueType.STRING_V1) {
 				return ((String) v1).compareTo((String) v2);
 			} else if (type1 == LeekValueType.ARRAY_V1) {
@@ -185,7 +185,7 @@ public class LegacyArrayLeekValue implements Iterable<Entry<Object, Object>>, Ge
 				if (v1 instanceof Long l1 && v2 instanceof Long l2) {
 					return Long.compare(l1, l2);
 				}
-				return Double.compare(((Number) v1).doubleValue(), ((Number) v2).doubleValue());
+				return LeekValueComparator.compareNumbers((Number) v1, (Number) v2);
 			} else if (type1 == LeekValueType.STRING) {
 				return ((String) v1).compareTo((String) v2);
 			} else if (type1 == LeekValueType.ARRAY) {

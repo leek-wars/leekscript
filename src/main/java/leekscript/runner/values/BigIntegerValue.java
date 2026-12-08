@@ -112,6 +112,15 @@ public class BigIntegerValue extends Number implements LeekValue, Comparable<Big
 		return new BigIntegerValue(ai, value.divide(val.value));
 	}
 
+	/**
+	 * Exposant positif ramené dans l'int. `(int)` le changerait (2^32 → 0) ; le plus grand int de même
+	 * parité donne le même résultat pour -1, 0 et 1, et dépasse la taille maximale pour toute autre base.
+	 */
+	public static int intExponent(long exponent) {
+		if (exponent <= Integer.MAX_VALUE) return (int) exponent;
+		return exponent % 2 == 0 ? Integer.MAX_VALUE - 1 : Integer.MAX_VALUE;
+	}
+
 	public BigIntegerValue pow(int exponent) throws LeekRunException {
 		long baseBits = value.bitLength();
 		// base ∈ {-1, 0, 1} ou exposant ≤ 0 : résultat trivial (instantané), on garde

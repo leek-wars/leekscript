@@ -486,4 +486,15 @@ public class TestString extends TestCommon {
 		code_v4("switch ('x') { case 'a\rb': return 1 case 'x': return 2 } return 0").equals("2");
 	}
 
+	@Test
+	public void testString_sliceHugeStride() throws Exception {
+		// Un pas hors de l'int ne prend qu'un caractère, comme un pas égal à la longueur
+		section("String slice with a stride beyond int");
+		code_v4("return 'abc'[0:3:4294967296]").equals("\"a\"");
+		code_v4("return 'abc'[2:-4:-4294967295]").equals("\"c\"");
+		code_v4("return 'abc'[1:3:2147483647]").equals("\"b\"");
+		code_v4("return 'abc'[0:3:3]").equals("\"a\"");
+		code_v4("return ''[0:3:4294967296]").equals("\"\"");
+	}
+
 }

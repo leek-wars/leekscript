@@ -1402,4 +1402,36 @@ public class TestArray extends TestCommon {
 		code_strict("Array<integer> a = [10, 20]; Array<integer> b = [0]; b[0] = (a[1] += 2); debug(a[1] += 2); return [b, 'x' + (a[1] += 2), [a[1]++]]").equals("[[22], \"x26\", [26]]");
 	}
 
+	@Test
+	public void testSortLongsAndRealsBeyond2p53() throws Exception {
+		// Un entier et un réel comparés exactement : en réel, l'ordre n'était plus transitif
+		section("Sort of integers and reals beyond 2^53");
+		code_v4("return arraySort([9007199254740993, 9007199254740992.0, 9007199254740992])").equals("[9.007199254740992E15, 9007199254740992, 9007199254740993]");
+		code_v4("return arraySort([9007199254740993, 9007199254740992.0])").equals("[9.007199254740992E15, 9007199254740993]");
+		code_v1("var a = [9007199254740993, 9007199254740992.0, 9007199254740992] sort(a) return a[2] - 9007199254740992").equals("1");
+		code_v4("return [arrayMin([9007199254740993, 9007199254740992.0]), arrayMax([9007199254740992.0, 9007199254740993])]").equals("[9.007199254740992E15, 9007199254740993]");
+		code_v4("var a = [] for (var i = 0; i < 200; i++) { push(a, i % 2 ? 9007199254740992 + i : 9007199254740992.0 + i) } return count(arraySort(a))").equals("200");
+		code_v4("return arraySort([1, 0.5, -0.0, 0, 2])").equals("[-0.0, 0, 0.5, 1, 2]");
+	}
+
+	@Test
+	public void testSearchEqualityAndPosition() throws Exception {
+		section("search(v, pos), removeAll : equality");
+		// v1-4 inchangés : égalité stricte de valeur
+		code_v4("return search([1, 2, 1], 1.0, 1)").equals("-1");
+		code_v4("var a = [1, 2, 1.0] arrayRemoveAll(a, 1.0) return a").equals("[1, 2]");
+		code_v4("var m = [1: 1, 2: 1.0, 3: 2] mapRemoveAll(m, 1.0) return m").equals("[1 : 1, 3 : 2]");
+		// v5 : même égalité que search(v) et inArray
+		code_v5_("return [1, 2, 1].search(1.0, 1)").equals("2");
+		code_v5_("var a = [1, 2, 1.0, 3] a.removeAll(1) return a").equals("[2, 3]");
+		code_v5_("var m = [1: 1, 2: 1.0, 3: 2] m.removeAll(1) return m").equals("[3 : 2]");
+		section("search(v, pos) : position beyond int");
+		code_v4("return search([1, 2, 1], 1, 4294967296)").equals("-1");
+		code_v4("return search([1, 2, 1], 1, -4294967295)").equals("0");
+		section("Array slice with a stride beyond int");
+		code_v4("return [1, 2, 3][0:3:4294967296]").equals("[1]");
+		code_v4("return [1, 2, 3][2:-4:-4294967295]").equals("[3]");
+		code_v4("return [][0:3:4294967296]").equals("[]");
+	}
+
 }

@@ -492,7 +492,12 @@ public class MapLeekValue extends LinkedHashMap<Object, Object> implements Itera
 	public Object mapRemoveAll(AI ai, Object value) throws LeekRunException {
 		ai.ops(1 + 2 * size());
 		var sizeBefore = size();
-		entrySet().removeIf(entry -> ai.valueEquals(entry.getValue(), value));
+		// v5 : même égalité que mapSearch (`1 == 1.0`)
+		boolean loose = ai.getVersion() >= 5;
+		for (var it = values().iterator(); it.hasNext();) {
+			var v = it.next();
+			if (loose ? ai.equals_equals(v, value) : ai.valueEquals(v, value)) it.remove();
+		}
 		ai.decreaseRAM(ram, 2 * (sizeBefore - size()));
 		return null;
 	}

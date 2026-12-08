@@ -80,7 +80,7 @@ public class ArrayLeekValue extends ArrayList<Object> implements GenericArrayLee
 						&& BigIntegerValue.isIntegerLike(v1) && BigIntegerValue.isIntegerLike(v2)) {
 					return BigIntegerValue.compareIntegers(v1, v2);
 				}
-				return Double.compare(((Number) v1).doubleValue(), ((Number) v2).doubleValue());
+				return LeekValueComparator.compareNumbers((Number) v1, (Number) v2);
 			} else if (type1 == LeekValueType.STRING) {
 				return ((String) v1).compareTo((String) v2);
 			} else if (type1 == LeekValueType.ARRAY) {
@@ -552,9 +552,12 @@ public class ArrayLeekValue extends ArrayList<Object> implements GenericArrayLee
 	 */
 	public long search(AI ai, Object value, long pos) throws LeekRunException {
 		ai.opsNoCheck(1);
-		for (var i = Math.max(0, (int) pos); i < size(); ++i) {
+		// v5 : même égalité que search(v) et inArray (`1 == 1.0`)
+		boolean loose = ai.getVersion() >= 5;
+		// Borné avant la conversion en int, qui ramenait une position de 2^32 au début
+		for (var i = (int) Math.min(Math.max(0, pos), size()); i < size(); ++i) {
 			var e = get(i);
-			if (ai.valueEquals(value, e)) {
+			if (loose ? ai.equals_equals(value, e) : ai.valueEquals(value, e)) {
 				ai.ops(i);
 				return (long) i;
 			}
@@ -820,8 +823,18 @@ public class ArrayLeekValue extends ArrayList<Object> implements GenericArrayLee
 		return arraySlice(ai, start, end, 1);
 	}
 
+	/**
+	 * Le pas d'une slice : 1 pour 0, et borné à la longueur. Un pas plus grand ne prend qu'un élément, comme
+	 * le pas égal à la longueur ; au-delà de l'int, sa conversion en int le réduirait à 0 ou à un pas faux.
+	 */
+	public static long clampStride(long stride, int length) {
+		if (stride == 0) return 1;
+		long bound = Math.max(1, length);
+		return Math.max(-bound, Math.min(bound, stride));
+	}
+
 	public ArrayLeekValue arraySlice(AI ai, Object startValue, Object endValue, long stride) throws LeekRunException {
-		if (stride == 0) stride = 1;
+		stride = clampStride(stride, size());
 		int start, end;
 		if (startValue == null) {
 			start = stride > 0 ? 0 : size() - 1;
@@ -983,7 +996,16 @@ public class ArrayLeekValue extends ArrayList<Object> implements GenericArrayLee
 	public Object arrayRemoveAll(AI ai, Object value) throws LeekRunException {
 		ai.ops(1 + size());
 		var sizeBefore = size();
-		removeIf(v -> ai.valueEquals(value, v));
+		// v5 : même égalité que search(v) et inArray (`1 == 1.0`)
+		boolean loose = ai.getVersion() >= 5;
+		int kept = 0;
+		for (int i = 0; i < sizeBefore; i++) {
+			var v = get(i);
+			if (loose ? ai.equals_equals(value, v) : ai.valueEquals(value, v)) continue;
+			if (kept != i) super.set(kept, v);
+			kept++;
+		}
+		removeRange(kept, sizeBefore);
 		ai.decreaseRAM(ram, sizeBefore - size());
 		return null;
 	}

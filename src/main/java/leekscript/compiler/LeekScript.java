@@ -56,8 +56,7 @@ public class LeekScript {
 		public long getLong(long min, long max) {
 			if (max - min + 1 <= 0)
 				return 0;
-			// return min + Math.abs(random.nextLong()) % (max - min + 1);
-			return min + random.nextInt((int) max - (int) min + 1);
+			return min + (long) (random.nextDouble() * (max - min + 1));
 		}
 
 		@Override

@@ -181,4 +181,16 @@ public class TestJSON extends TestCommon {
 		code_v4(underLimit + "return length(jsonEncode(a))").equals("5242911");
 	}
 
+	@Test
+	public void testJsonEncodeObjectFields() throws Exception {
+		section("jsonEncode of an object with an id field");
+		// v1-4 : l'identifiant interne reste exporté, sans écraser le champ `id` de la classe
+		code_v4("class A { id = 12 x = 1 } return jsonEncode(new A())").equals("\"{\"id\":12,\"x\":1}\"");
+		code_v4("class A { x = 1 } return jsonEncode(new A())").equals("\"{\"x\":1,\"id\":0}\"");
+		code_v4("class A { private p = 3 } return jsonEncode(new A())").equals("\"{\"p\":3,\"id\":0}\"");
+		// v5 : les champs publics de la classe et de ses parentes seulement
+		code_v5_("class A { id = 12 private p = 3 protected q = 4 } return jsonEncode(new A())").equals("\"{\"id\":12}\"");
+		code_v5_("class A { x = 1 } class B extends A { y = 2 } return jsonEncode(new B())").equals("\"{\"y\":2,\"x\":1}\"");
+	}
+
 }

@@ -530,4 +530,14 @@ public class TestInterval extends TestCommon {
 		code_v2_("var i = ]1.0..5.0[ var x = 0.0 for (var y in i) x += y return x").equals("9.0");
 	}
 
+	@Test
+	public void testSliceOfHugeInterval() throws Exception {
+		// Plus de 2^31 valeurs : la taille convertie en int saturait, la tranche était vide
+		section("Slice of an interval beyond 2^31 values");
+		code_v4("return [1..5000000000][0:2]").equals("[1.0, 2.0]");
+		code_v4("return [1..5000000000][-2:]").equals("[4.999999999E9, 5.0E9]");
+		code_v4("return [1.0..5000000000.0][0:2]").equals("[1.0, 2.0]");
+		code_v4("return [1..5][0:2]").equals("[1.0, 2.0]");
+	}
+
 }
