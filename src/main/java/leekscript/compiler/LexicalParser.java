@@ -133,7 +133,7 @@ public class LexicalParser {
 		m.put("include",     new KeywordInfo(1, null, TokenType.INCLUDE));
 		m.put("throws",      new KeywordInfo(3, null, TokenType.THROWS));
 		m.put("throw",       new KeywordInfo(3, null, TokenType.THROW));
-		m.put("transient",   new KeywordInfo(3, null, TokenType.THROWS));
+		m.put("transient",   new KeywordInfo(3, null, TokenType.TRANSIENT));
 		m.put("volatile",    new KeywordInfo(3, null, TokenType.VOLATILE));
 		m.put("default",     new KeywordInfo(3, null, TokenType.DEFAULT));
 		m.put("synchronized",new KeywordInfo(3, null, TokenType.SYNCHRONIZED));
@@ -564,6 +564,8 @@ public class LexicalParser {
 		int i = start + 1;
 		int lineInc = 0;
 		int lastNewlineAt = -1;
+		int startLine = stream.getLineCounter();
+		int startColumn = stream.getCharCounter();
 		boolean escaped = false;
 		boolean closed = false;
 		while (i < len) {
@@ -598,7 +600,13 @@ public class LexicalParser {
 		}
 		if (i < len) stream.c = content.charAt(i);
 		if (closed) {
-			addToken(content.substring(start, i), TokenType.VAR_STRING);
+			// Une chaîne sur plusieurs lignes commence sur sa première ligne : addToken la
+			// placerait sur la dernière, avec une colonne de début négative
+			if (lineInc > 0) {
+				addTokenAt(content.substring(start, i), TokenType.VAR_STRING, startLine, startColumn, stream.getLineCounter(), stream.getCharCounter() - 1);
+			} else {
+				addToken(content.substring(start, i), TokenType.VAR_STRING);
+			}
 			return true;
 		} else {
 			error.report(new AnalyzeError(new Location(aiFile, stream.getLineCounter(), stream.getCharCounter()), AnalyzeErrorLevel.ERROR, Error.STRING_NOT_CLOSED));

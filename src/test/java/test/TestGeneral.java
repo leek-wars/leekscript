@@ -28,6 +28,9 @@ public class TestGeneral extends TestCommon {
 		code_v5_("global g = 0 function f() { return\ng = 5 } f() return g").error(Error.CANT_ADD_INSTRUCTION_AFTER_BREAK);
 		code_v5_("function f() { return\n// commentaire\n\n3 } return f()").error(Error.CANT_ADD_INSTRUCTION_AFTER_BREAK);
 		code_v5_("var f = function() { return\n4 } return f()").error(Error.CANT_ADD_INSTRUCTION_AFTER_BREAK);
+		// Une chaîne sur plusieurs lignes commence sur la ligne du `return`
+		code("return \"ab\ncd\"").equals("\"ab\ncd\"");
+		code("return 'ab\n\ncd' + 1").equals("\"ab\n\ncd1\"");
 		// Une expression commencée sur la ligne du return peut continuer dessous
 		code_v5_("return 1 +\n2").equals("3");
 		code_v5_("return (\n1 + 2\n)").equals("3");
