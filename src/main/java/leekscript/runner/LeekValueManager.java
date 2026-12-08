@@ -196,6 +196,8 @@ public class LeekValueManager {
 				ai.addSystemLog(AILog.ERROR, Error.UNKNOWN_METHOD, new String[] { AI.userClassName(array.getClass()), ClassLeekValue.createMethodError(methodName + "_" + arguments.length) });
 				return null;
 			}
+			// v5 : mêmes droits que `obj.name(args)`. Jusqu'à la v4 les crochets passent (des IA en dépendent)
+			if (ai.getVersion() >= 5 && !ai.canCallMethod(array.getClass(), m, methodName, fromClass)) return null;
 			try {
 				return m.invoke(array, arguments);
 			} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException | SecurityException e) {

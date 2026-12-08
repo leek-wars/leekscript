@@ -175,12 +175,48 @@ public class TestClass extends TestCommon {
 	}
 
 	@Test
+	public void bracketAccessVisibilityV5() throws Exception {
+		section("@Private / @Protected par crochets");
+		// v5 : les crochets appliquent les mêmes droits que le point
+		code_v5_("class A { private static d = 1 } return A['d']").equals("null");
+		code_v5_("class A { private static d = 1 } return A['d']").logsError(Error.PRIVATE_STATIC_FIELD);
+		code_v5_("class A { protected static d = 1 } return A['d']").logsError(Error.PROTECTED_STATIC_FIELD);
+		code_v5_("class A { private static d = 1 static g() { return d } } var c = A return c['d']").logsError(Error.PRIVATE_STATIC_FIELD);
+		code_v5_("class A { public static d = 1 } return A['d']").equals("1");
+		code_v5_("class A { private static d = 7 static get() { return A['d'] } } return A.get()").equals("7");
+		code_v5_("class A { protected static d = 7 } class B extends A { static get() { var c = A return c['d'] } } return B.get()").equals("7");
+
+		code_v5_("class A { private m() { return 'pm' } } var a = new A() return a['m']()").equals("null");
+		code_v5_("class A { private m() { return 'pm' } } var a = new A() return a['m']()").logsError(Error.PRIVATE_METHOD);
+		code_v5_("class A { protected m() { return 'pm' } } var a = new A() return a['m']()").logsError(Error.PROTECTED_METHOD);
+		code_v5_("class A { public m() { return 'pm' } } var a = new A() return a['m']()").equals("\"pm\"");
+		code_v5_("class A { private m() { return 42 } public call() { return this['m']() } } return new A().call()").equals("42");
+		code_v5_("class A { protected m() { return 42 } } class B extends A { public call() { return this['m']() } } return new B().call()").equals("42");
+
+		// Méthode lue comme valeur (crochets, ou point sur un receveur `any`)
+		code_v5_("class A { private m() { return 'pm' } } var a = new A() return a['m']").logsError(Error.PRIVATE_METHOD);
+		code_v5_("class A { private m() { return 'pm' } } any a = new A() var f = a.m return f").logsError(Error.PRIVATE_METHOD);
+		code_v5_("class A { protected m() { return 'pm' } } var a = new A() return a['m']").logsError(Error.PROTECTED_METHOD);
+		code_v5_("class A { public m() { return 'pm' } } var a = new A() var f = a['m'] return f()").equals("\"pm\"");
+		code_v5_("class A { private m() { return 42 } public get() { var f = this['m'] return f() } } return new A().get()").equals("42");
+		// Une surcharge publique suffit
+		code_v5_("class A { private m(x) { return x } public m() { return 1 } } var a = new A() var f = a['m'] return f()").equals("1");
+
+		// Jusqu'à la v4 les crochets passent (des IA en dépendent)
+		code_v2_4("class A { private m() { return 'pm' } } var a = new A() return a['m']()").equals("\"pm\"");
+		code_v2_4("class A { private static s = 7 } return A['s']").equals("7");
+		code_v2_4("class A { private m() { return 'pm' } } var a = new A() var f = a['m'] return f()").equals("\"pm\"");
+	}
+
+	@Test
 	public void testMethod_call_via_array_access_typed_param() throws Exception {
 		section("Issue #3719 - Array-access method call with typed parameter");
-		// Untyped parameter — works
-		code_v2_("class Test { private integer test_fct(a) { return 5 + a } } Test t = new Test(); return t['test_fct'](15)").equals("20");
+		// Untyped parameter — works (méthode privée : jusqu'à la v4 les crochets ne vérifient pas les droits)
+		code_v2_4("class Test { private integer test_fct(a) { return 5 + a } } Test t = new Test(); return t['test_fct'](15)").equals("20");
+		code_v2_("class Test { public integer test_fct(a) { return 5 + a } } Test t = new Test(); return t['test_fct'](15)").equals("20");
 		// Typed parameter — should also work
-		code_v2_("class Test { private integer test_fct(integer a) { return 5 + a } } Test t = new Test(); return t['test_fct'](15)").equals("20");
+		code_v2_4("class Test { private integer test_fct(integer a) { return 5 + a } } Test t = new Test(); return t['test_fct'](15)").equals("20");
+		code_v2_("class Test { public integer test_fct(integer a) { return 5 + a } } Test t = new Test(); return t['test_fct'](15)").equals("20");
 		// Multiple typed parameters
 		code_v2_("class Test { public real f(integer a, real b) { return a + b } } return new Test()['f'](2, 3.5)").equals("5.5");
 		// Typed string parameter

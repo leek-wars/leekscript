@@ -111,6 +111,7 @@ public class ObjectLeekValue implements LeekValue {
 		// avec les seuls arguments de la méthode (#5133). La recherche remonte la hiérarchie,
 		// une méthode héritée n'étant pas recopiée dans la sous-classe.
 		var method = clazz.getBoundMethod(this, field);
+		if (method != null && !clazz.canReadMethod(field, fromClass)) return null;
 		if (method == null) method = clazz.genericMethods.get(field);
 		if (method != null) return method;
 

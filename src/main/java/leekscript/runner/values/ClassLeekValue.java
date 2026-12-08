@@ -194,6 +194,39 @@ public class ClassLeekValue extends FunctionLeekValue<Object> {
 	}
 
 	/**
+	 * Lecture d'une méthode comme valeur (`o.m`, `o['m']`) depuis `fromClass` : permise si une de ses
+	 * surcharges est accessible, avec les règles de {@link #getMethod}. Sinon l'erreur est loguée (v5).
+	 */
+	public boolean canReadMethod(String method, ClassLeekValue fromClass) throws LeekRunException {
+		// Jusqu'à la v4 une méthode privée se lit comme valeur (des IA en dépendent)
+		if (ai.getVersion() < 5) return true;
+		final String prefix = method + "_";
+		AccessLevel refused = null;
+		for (var current = this; current != null; current = current.parent) {
+			for (var entry : current.methods.entrySet()) {
+				var key = entry.getKey();
+				if (!key.startsWith(prefix) || !isArity(key, prefix.length())) continue;
+				var level = entry.getValue().level;
+				if (fromClass == current || level == AccessLevel.PUBLIC || (level == AccessLevel.PROTECTED && fromClass != null && fromClass.descendsFrom(current))) {
+					return true;
+				}
+				if (refused == null || level == AccessLevel.PROTECTED) refused = level;
+			}
+		}
+		if (refused == null) return true;
+		ai.addSystemLog(AILog.ERROR, refused == AccessLevel.PROTECTED ? Error.PROTECTED_METHOD : Error.PRIVATE_METHOD, new String[] { name, method });
+		return false;
+	}
+
+	private static boolean isArity(String key, int from) {
+		if (from == key.length()) return false;
+		for (int i = from; i < key.length(); i++) {
+			if (!Character.isDigit(key.charAt(i))) return false;
+		}
+		return true;
+	}
+
+	/**
 	 * Méthode LIÉE à un objet : `t.m` capture son receveur comme une fermeture et s'appelle
 	 * donc avec les seuls arguments de la méthode, `f(5, 6)` et non `f(t, 5, 6)` (#5133).
 	 * C'est ce que dit déjà le TYPE de `t.m` (la signature de la méthode, sans receveur) ;

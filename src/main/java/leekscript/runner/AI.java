@@ -2523,6 +2523,7 @@ public abstract class AI {
 					var clazz = userClass(valueClass);
 					// Méthode utilisée comme valeur (`obj.m`) : liée à son receveur (#5133)
 					var method = clazz.getBoundMethod(value, field);
+					if (method != null && !clazz.canReadMethod(field, fromClass)) return null;
 					if (method == null) method = clazz.genericMethods.get(field);
 					if (method != null) return method;
 				} catch (IllegalArgumentException | IllegalAccessException | NoSuchFieldException | SecurityException e1) {
@@ -3828,7 +3829,8 @@ public abstract class AI {
 		}
 		if (value instanceof ClassLeekValue) {
 			ops(1);
-			return ((ClassLeekValue) value).getField(string(index));
+			// v5 : droits de l'appelant, `A['s']` comme `A.s`. Jusqu'à la v4 les crochets passent (des IA en dépendent)
+			return ((ClassLeekValue) value).getField(string(index), version >= 5 ? fromClass : (ClassLeekValue) value);
 		}
 		if (value instanceof NativeObjectLeekValue) {
 			ops(1);
@@ -3845,6 +3847,7 @@ public abstract class AI {
 					var clazz = userClass(valueClass);
 					// Méthode utilisée comme valeur (`obj["m"]`) : liée à son receveur (#5133)
 					var method = clazz.getBoundMethod(value, fieldName);
+					if (method != null && !clazz.canReadMethod(fieldName, fromClass)) return null;
 					if (method == null) method = clazz.genericMethods.get(fieldName);
 					if (method != null) return method;
 				} catch (IllegalArgumentException | IllegalAccessException | NoSuchFieldException | SecurityException e1) {
