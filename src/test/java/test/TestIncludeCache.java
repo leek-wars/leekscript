@@ -1020,6 +1020,21 @@ public class TestIncludeCache {
 	}
 
 	@Test
+	public void requestDeadlinePassed_othersNotCompiled() throws Exception {
+		// Une requête qui borne ses analyses (withDeadline) : passé l'échéance, aucun includer n'est commencé
+		write("shared.leek", "function helper() { return 42; }\n");
+		write("Main1_" + uniqueId + ".leek", "// @version:4\n// @strict\ninclude(\"shared\");\nreturn 0;");
+		write("Main2_" + uniqueId + ".leek", "// @version:4\n// @strict\ninclude(\"shared\");\nreturn 0;");
+		var shared = fs.getRoot(0).resolve("shared");
+
+		var result = IACompiler.withDeadline(System.currentTimeMillis() - 1, () -> IACompiler.analyzeWithIncludes(shared));
+
+		assertTrue(result.perEntrypoint.isEmpty());
+		assertFalse(collectErrors(result.merged).contains(Error.UNUSED_FUNCTION), "aucun includer lu : pas d'UNUSED_*");
+		assertEquals(2, IACompiler.analyzeWithIncludes(shared).perEntrypoint.size(), "échéance levée après la requête");
+	}
+
+	@Test
 	public void compilationLockIsPerOwner() throws Exception {
 		write("a.leek", "return 1;");
 		write("b.leek", "return 2;");

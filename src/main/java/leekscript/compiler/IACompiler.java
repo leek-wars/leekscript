@@ -83,7 +83,8 @@ public class IACompiler {
 	 * fichiers le garde en cache) : son flux de jetons, qui porte un curseur, et sa liste d'erreurs
 	 * servent à chaque compilation qui le lit. Deux lectures du code d'un même propriétaire ne se
 	 * font donc pas en même temps : seule la lecture, javac compile hors du verrou. Le délai d'une
-	 * analyse (TIMEOUT_MS) part du verrou obtenu, l'attente n'y compte pas. Un fichier sans dossier
+	 * analyse (TIMEOUT_MS) part du verrou obtenu, l'attente n'y compte pas, sauf échéance commune à
+	 * plusieurs (cf analyzeWithIncludes) qui court déjà pendant l'attente. Un fichier sans dossier
 	 * (extrait de code) n'importe rien : rien à attendre. Un verrou par propriétaire, jamais partagé
 	 * avec un autre : la longue analyse de l'un ne fait attendre personne d'autre. Il n'est gardé
 	 * que tant qu'une compilation le tient ou l'attend (référence faible), puis retiré de la table.
@@ -142,7 +143,8 @@ public class IACompiler {
 		var includers = fs.getIncluders(ai);
 		var perEntrypoint = new LinkedHashMap<AIFile, AnalyzeResult>();
 		var others = new LinkedHashSet<AIFile>(includers);
-		long deadline = 0;
+		var bound = requestDeadline.get();
+		long deadline = bound != null ? bound : 0;
 		// Un fichier équipé sur un poireau est compilé SEUL par le worker, quelle que soit la
 		// façon dont d'autres IA l'incluent : c'est sa propre compilation qui dit s'il est
 		// valide. Il est donc traité en racine même s'il a des includers ; ceux-ci deviennent
@@ -153,20 +155,25 @@ public class IACompiler {
 			// s'applique aux avertissements sur les fichiers inclus.
 			fs.loadDependencies(ai);
 			var compiler = new IACompiler();
+			compiler.deadline = deadline;
 			var result = compiler.analyze(ai);
-			deadline = compiler.analyzeStart + TIMEOUT_MS;
+			if (deadline == 0) deadline = compiler.analyzeStart + TIMEOUT_MS;
 			perEntrypoint.put(ai, result);
 			for (var sibling : fs.getIncluders(includesWithUnusedWarnings(ai, result))) {
 				// Une compilation non stricte n'émet aucun UNUSED_* et mergeResults l'écarte du dénominateur
 				if (sibling != ai && !others.contains(sibling) && PragmaParser.declaresStrict(sibling)) others.add(sibling);
 			}
 		}
-		var skipped = analyzeOthers(fs, others, perEntrypoint, deadline);
+		var incomplete = analyzeOthers(fs, others, perEntrypoint, deadline);
+		// Les compilations coupées restent dans perEntrypoint (l'appelant garde ce qu'elles ont lu) mais
+		// pas dans la fusion : elles n'ont pas tout lu
+		var complete = new LinkedHashMap<>(perEntrypoint);
+		complete.keySet().removeAll(incomplete);
 		// `ai` absent de perEntrypoint = fichier inclus : chaque includer est une lecture
 		// légitime du fichier édité, on ne filtre pas — sauf ceux qui le lisent dans une autre
 		// version que celle qu'il déclare (cf. compatibleIncluders).
 		boolean isEntrypoint = perEntrypoint.containsKey(ai);
-		var mergeInput = isEntrypoint ? perEntrypoint : compatibleIncluders(ai, perEntrypoint);
+		var mergeInput = isEntrypoint ? complete : compatibleIncluders(ai, complete);
 		// Un fichier inclus passe toujours par mergeResults, même avec un seul includer retenu :
 		// rendre le résultat brut de l'includer ferait porter ses includedAIs (le fichier lui-même
 		// compris) aux stats total_lines/total_chars du fichier inclus.
@@ -182,52 +189,62 @@ public class IACompiler {
 			var ownResult = perEntrypoint.get(ai);
 			if (ownResult != null) merged.includedAIs = ownResult.includedAIs;
 		}
-		if (!skipped.isEmpty()) {
-			// Un fichier que lit une compilation sautée n'a pas tout son dénominateur : un UNUSED_* y
-			// serait peut-être faux (symbole utilisé par elle seule), il n'est pas rendu
-			var unchecked = new HashSet<String>();
-			for (var file : skipped) unchecked.add(file.getPath());
+		// Un fichier que lit une compilation stricte sautée ou coupée n'a pas tout son dénominateur : un
+		// UNUSED_* y serait peut-être faux (symbole utilisé par elle seule), il n'est pas rendu
+		var unchecked = new HashSet<String>();
+		for (var file : incomplete) if (PragmaParser.declaresStrict(file)) unchecked.add(file.getPath());
+		if (!unchecked.isEmpty()) {
 			unchecked.addAll(fs.getTransitivelyIncluded(ai.getOwner(), unchecked));
 			merged = withoutUnusedWarnings(merged, unchecked);
 		}
 		return new MultiAnalyzeResult(merged, perEntrypoint);
 	}
 
+	private static final ThreadLocal<Long> requestDeadline = new ThreadLocal<>();
+
 	/**
-	 * Compile les {@code others} (au plus {@link #MAX_OTHER_ENTRYPOINTS} : les équipés, puis les plus récents)
-	 * jusqu'à l'échéance {@code deadline} (0 : celle de la première), et rend ceux qui ne l'ont pas été.
-	 * Une compilation coupée par l'échéance n'a pas tout lu : elle est sautée elle aussi.
+	 * {@code body}, ses {@link #analyzeWithIncludes} sur ce fil finies à {@code deadline} (epoch ms) :
+	 * une requête qui en lance plusieurs les borne ensemble. Une compilation commencée après est coupée.
+	 */
+	public static <T> T withDeadline(long deadline, java.util.function.Supplier<T> body) {
+		var previous = requestDeadline.get();
+		requestDeadline.set(previous != null ? Math.min(previous, deadline) : deadline);
+		try {
+			return body.get();
+		} finally {
+			if (previous != null) requestDeadline.set(previous);
+			else requestDeadline.remove();
+		}
+	}
+
+	/**
+	 * Compile les {@code others} dans {@code perEntrypoint} : au plus {@link #MAX_OTHER_ENTRYPOINTS}, les
+	 * équipés d'abord puis les plus récents, jusqu'à l'échéance {@code deadline} (0 : TIMEOUT_MS après le
+	 * début du premier). Rend ceux qui n'ont pas été compilés ou que l'échéance a coupés.
 	 */
 	private static List<AIFile> analyzeOthers(FileSystem fs, Collection<AIFile> others, Map<AIFile, AnalyzeResult> perEntrypoint, long deadline) {
+		var equipped = new HashSet<AIFile>();
+		for (var file : others) if (fs.isEquipped(file)) equipped.add(file);
 		var ordered = new ArrayList<>(others);
-		if (ordered.size() > MAX_OTHER_ENTRYPOINTS) {
-			var equipped = new HashSet<AIFile>();
-			for (var file : ordered) if (fs.isEquipped(file)) equipped.add(file);
-			ordered.sort(Comparator.comparing((AIFile file) -> !equipped.contains(file))
-					.thenComparing(Comparator.comparingLong(AIFile::getTimestamp).reversed())
-					.thenComparing(AIFile::getPath));
-		}
-		var skipped = new ArrayList<AIFile>();
+		ordered.sort(Comparator.comparing((AIFile file) -> !equipped.contains(file))
+				.thenComparing(Comparator.comparingLong(AIFile::getTimestamp).reversed())
+				.thenComparing(AIFile::getPath));
+		var incomplete = new ArrayList<AIFile>();
 		int compiled = 0;
 		for (var ep : ordered) {
 			if (compiled >= MAX_OTHER_ENTRYPOINTS || deadline != 0 && System.currentTimeMillis() >= deadline) {
-				skipped.add(ep);
+				incomplete.add(ep);
 				continue;
 			}
 			fs.loadDependencies(ep);
 			var compiler = new IACompiler();
 			compiler.deadline = deadline;
-			var result = compiler.analyze(ep);
-			if (deadline == 0) {
-				deadline = compiler.analyzeStart + TIMEOUT_MS;
-			} else if (System.currentTimeMillis() >= deadline) {
-				skipped.add(ep);
-				continue;
-			}
-			perEntrypoint.put(ep, result);
+			perEntrypoint.put(ep, compiler.analyze(ep));
 			compiled++;
+			if (deadline == 0) deadline = compiler.analyzeStart + TIMEOUT_MS;
+			else if (System.currentTimeMillis() >= deadline) incomplete.add(ep);
 		}
-		return skipped;
+		return incomplete;
 	}
 
 	/** {@code result} sans ses UNUSED_* sur les fichiers {@code paths} (une copie s'il en avait). */
@@ -249,8 +266,9 @@ public class IACompiler {
 	/**
 	 * Fichiers inclus par {@code ai} où sa compilation signale un UNUSED_*. Les frères ne servent
 	 * qu'à l'intersection de ces avertissements (mergeResults ne rend que ceux de la compilation
-	 * principale) : seuls ceux qui incluent l'un de ces fichiers sont compilés, et tous le sont,
-	 * pour que le dénominateur du fichier compte chacun de ses includers.
+	 * principale) : seuls ceux qui incluent l'un de ces fichiers sont compilés, et tous le sont dans la
+	 * limite de MAX_OTHER_ENTRYPOINTS et du délai (au-delà, cf analyzeWithIncludes), pour que le
+	 * dénominateur du fichier compte chacun de ses includers.
 	 */
 	static Set<AIFile> includesWithUnusedWarnings(AIFile ai, AnalyzeResult result) {
 		if (result.includedAIs == null || result.informations == null) return Set.of();
