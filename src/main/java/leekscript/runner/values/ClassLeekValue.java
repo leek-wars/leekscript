@@ -174,56 +174,48 @@ public class ClassLeekValue extends FunctionLeekValue<Object> {
 		return null;
 	}
 
-	// Plus grande arité déclarée pour ce nom de méthode, hiérarchie comprise, ou -1 si
-	// aucune méthode ne porte ce nom.
-	private int getMaxArity(String method) {
-		final String prefix = method + "_";
-		int max = -1;
-		var current = this;
-		while (current != null) {
-			for (var key : current.methods.keySet()) {
-				if (key.startsWith(prefix)) {
-					try {
-						max = Math.max(max, Integer.parseInt(key.substring(prefix.length())));
-					} catch (NumberFormatException e) {}
-				}
-			}
-			current = current.parent;
-		}
-		return max;
+	/** Règles de {@link #getMethod} : une méthode de `owner` de niveau `level` est-elle accessible depuis `fromClass` ? */
+	private static boolean canAccess(ClassLeekValue owner, AccessLevel level, ClassLeekValue fromClass) {
+		return fromClass == owner || level == AccessLevel.PUBLIC || (level == AccessLevel.PROTECTED && fromClass != null && fromClass.descendsFrom(owner));
 	}
 
+	private void logMethodAccess(AccessLevel level, String method) throws LeekRunException {
+		ai.addSystemLog(AILog.ERROR, level == AccessLevel.PROTECTED ? Error.PROTECTED_METHOD : Error.PRIVATE_METHOD, new String[] { name, method });
+	}
+
+	// Lecture d'une méthode comme valeur refusée par readMethod (erreur déjà loguée)
+	public static final Object ACCESS_DENIED = new Object();
+	private static final int DENIED = -2;
+
 	/**
-	 * Lecture d'une méthode comme valeur (`o.m`, `o['m']`) depuis `fromClass` : permise si une de ses
-	 * surcharges est accessible, avec les règles de {@link #getMethod}. Sinon l'erreur est loguée (v5).
+	 * Plus grande arité déclarée pour ce nom de méthode, hiérarchie comprise, ou -1 si aucune
+	 * méthode ne porte ce nom. `checked` (v5) : DENIED, erreur loguée, si aucune surcharge n'est
+	 * accessible depuis `fromClass` (jusqu'à la v4 une méthode privée se lit comme valeur, des IA
+	 * en dépendent).
 	 */
-	public boolean canReadMethod(String method, ClassLeekValue fromClass) throws LeekRunException {
-		// Jusqu'à la v4 une méthode privée se lit comme valeur (des IA en dépendent)
-		if (ai.getVersion() < 5) return true;
+	private int readableArity(String method, ClassLeekValue fromClass, boolean checked) throws LeekRunException {
 		final String prefix = method + "_";
+		int max = -1;
+		boolean accessible = !checked;
 		AccessLevel refused = null;
 		for (var current = this; current != null; current = current.parent) {
 			for (var entry : current.methods.entrySet()) {
 				var key = entry.getKey();
-				if (!key.startsWith(prefix) || !isArity(key, prefix.length())) continue;
-				var level = entry.getValue().level;
-				if (fromClass == current || level == AccessLevel.PUBLIC || (level == AccessLevel.PROTECTED && fromClass != null && fromClass.descendsFrom(current))) {
-					return true;
+				if (!key.startsWith(prefix)) continue;
+				try {
+					max = Math.max(max, Integer.parseInt(key.substring(prefix.length())));
+				} catch (NumberFormatException e) {
+					continue;
 				}
-				if (refused == null || level == AccessLevel.PROTECTED) refused = level;
+				if (accessible) continue;
+				var level = entry.getValue().level;
+				if (canAccess(current, level, fromClass)) accessible = true;
+				else if (refused == null || level == AccessLevel.PROTECTED) refused = level;
 			}
 		}
-		if (refused == null) return true;
-		ai.addSystemLog(AILog.ERROR, refused == AccessLevel.PROTECTED ? Error.PROTECTED_METHOD : Error.PRIVATE_METHOD, new String[] { name, method });
-		return false;
-	}
-
-	private static boolean isArity(String key, int from) {
-		if (from == key.length()) return false;
-		for (int i = from; i < key.length(); i++) {
-			if (!Character.isDigit(key.charAt(i))) return false;
-		}
-		return true;
+		if (max < 0 || accessible) return max;
+		logMethodAccess(refused, method);
+		return DENIED;
 	}
 
 	/**
@@ -232,12 +224,15 @@ public class ClassLeekValue extends FunctionLeekValue<Object> {
 	 * C'est ce que dit déjà le TYPE de `t.m` (la signature de la méthode, sans receveur) ;
 	 * la valeur renvoyée, elle, était la méthode générique non liée, d'où l'incohérence.
 	 * La forme non liée reste accessible par la classe : `A.m(objet, 5, 6)`.
-	 * Renvoie null si aucune méthode de ce nom n'existe.
+	 * Renvoie null si aucune méthode de ce nom n'existe, ACCESS_DENIED si `fromClass` n'a droit à
+	 * aucune (v5). En v5 la méthode liée garde `fromClass` et vérifie la surcharge de chaque appel.
 	 */
-	public Object getBoundMethod(Object object, String method) {
-		final int maxArity = getMaxArity(method);
+	public Object readMethod(Object object, String method, ClassLeekValue fromClass) throws LeekRunException {
+		boolean checked = ai.getVersion() >= 5;
+		int maxArity = readableArity(method, fromClass, checked);
+		if (maxArity == DENIED) return ACCESS_DENIED;
 		if (maxArity < 0) return null;
-		return new BoundMethod(object, method, maxArity);
+		return new BoundMethod(object, method, maxArity, fromClass, checked);
 	}
 
 	/**
@@ -251,36 +246,43 @@ public class ClassLeekValue extends FunctionLeekValue<Object> {
 
 		private final Object object;
 		private final String method;
+		private final ClassLeekValue fromClass;
+		private final boolean checked;
 
-		BoundMethod(Object object, String method, int maxArity) {
+		BoundMethod(Object object, String method, int maxArity, ClassLeekValue fromClass, boolean checked) {
 			super(maxArity, "#Function " + ClassLeekValue.this.name + "." + method);
 			this.object = object;
 			this.method = method;
+			this.fromClass = fromClass;
+			this.checked = checked;
 		}
 
 		public Object run(AI ai, Object thiz, Object... arguments) throws LeekRunException {
 			// Surcharge exacte
-			var m = findMethod(method + "_" + arguments.length);
-			if (m != null) {
-				return m.value.run(ai, object, arguments);
-			}
-			// Référence passée à une fonction d'ordre supérieur (arrayMap, etc.) qui appelle
-			// le callback avec (élément, index, tableau) : on choisit la surcharge la plus
-			// proche et on ajuste les arguments, comme pour les méthodes statiques (#11714).
-			int target = -1;
-			for (int n = arguments.length - 1; n >= 0; --n) {
-				if (findMethod(method + "_" + n) != null) { target = n; break; }
-			}
-			if (target < 0) {
-				for (int n = arguments.length + 1; n <= getArgumentsCount(); ++n) {
+			int target = arguments.length;
+			if (findMethod(method + "_" + target) == null) {
+				// Référence passée à une fonction d'ordre supérieur (arrayMap, etc.) qui appelle
+				// le callback avec (élément, index, tableau) : on choisit la surcharge la plus
+				// proche et on ajuste les arguments, comme pour les méthodes statiques (#11714).
+				target = -1;
+				for (int n = arguments.length - 1; n >= 0; --n) {
 					if (findMethod(method + "_" + n) != null) { target = n; break; }
 				}
+				if (target < 0) {
+					for (int n = arguments.length + 1; n <= getArgumentsCount(); ++n) {
+						if (findMethod(method + "_" + n) != null) { target = n; break; }
+					}
+				}
+				if (target < 0) {
+					ai.addSystemLog(leekscript.AILog.ERROR, Error.UNKNOWN_METHOD, new String[] { name, createMethodError(method + "_" + arguments.length) });
+					return null;
+				}
+				arguments = Arrays.copyOf(arguments, target);
 			}
-			if (target >= 0) {
-				return findMethod(method + "_" + target).value.run(ai, object, Arrays.copyOf(arguments, target));
-			}
-			ai.addSystemLog(leekscript.AILog.ERROR, Error.UNKNOWN_METHOD, new String[] { name, createMethodError(method + "_" + arguments.length) });
-			return null;
+			var methodCode = method + "_" + target;
+			// v5 : droits de la classe qui a lu la méthode sur la surcharge choisie
+			var function = checked ? getMethod(ai, methodCode, fromClass) : findMethod(methodCode).value;
+			return function == null ? null : function.run(ai, object, arguments);
 		}
 
 		@Override
@@ -365,7 +367,7 @@ public class ClassLeekValue extends FunctionLeekValue<Object> {
 			return result.get();
 		}
 		var generic = genericMethods.get(field);
-		if (generic != null) return generic;
+		if (generic != null) return readableArity(field, fromClass, ai.getVersion() >= 5) == DENIED ? null : generic;
 		generic = genericStaticMethods.get(field);
 		if (generic != null) return generic;
 
@@ -691,26 +693,10 @@ public class ClassLeekValue extends FunctionLeekValue<Object> {
 	public FunctionLeekValue getMethod(AI ai, String method, ClassLeekValue fromClass) throws LeekRunException {
 		var m = methods.get(method);
 		if (m != null) {
-			// Private : Access from same class
-			if (fromClass == this) {
-				return m.value;
-			} else {
-				// Protected : Access from descendant
-				if (fromClass != null && fromClass.descendsFrom(this)) {
-					if (m.level == AccessLevel.PRIVATE) {
-						ai.addSystemLog(AILog.ERROR, Error.PRIVATE_METHOD, new String[] { this.name, method });
-						return null;
-					}
-					return m.value;
-				} else {
-					// Public : Access from outside
-					if (m.level != AccessLevel.PUBLIC) {
-						ai.addSystemLog(AILog.ERROR, m.level == AccessLevel.PROTECTED ? Error.PROTECTED_METHOD : Error.PRIVATE_METHOD, new String[] { this.name, method });
-						return null;
-					}
-					return m.value;
-				}
-			}
+			// Private : depuis la classe ; Protected : depuis une descendante ; Public : de partout
+			if (canAccess(this, m.level, fromClass)) return m.value;
+			logMethodAccess(m.level, method);
+			return null;
 		}
 		if (parent instanceof ClassLeekValue) {
 			return ((ClassLeekValue) parent).getMethod(ai, method, fromClass);

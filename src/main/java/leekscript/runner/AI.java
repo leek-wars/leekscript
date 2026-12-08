@@ -91,7 +91,7 @@ public abstract class AI {
 	protected long mOperations = 0;
 	public final static int MAX_OPERATIONS = 20_000_000;
 	public long maxOperations = MAX_OPERATIONS;
-	// Console : ligne passée d'une session, dont les opérations sont prises sur le plafond de la ligne courante
+	// Console : ligne d'une session dont les opérations sont prises sur le plafond de la ligne courante
 	Session operationsPool;
 
 	// Pas volatile : lu et écrit par le seul fil de l'IA (pollFreedRAM y rend les RamUsage ramassés) ;
@@ -473,7 +473,8 @@ public abstract class AI {
 	}
 
 	public long getMaxOperations() {
-		return maxOperations;
+		// Console : le plafond partagé de la session, pas la tranche de la ligne
+		return operationsPool != null ? operationsPool.getMaxOperations() : maxOperations;
 	}
 
 	public long getUsedRAM() {
@@ -707,10 +708,27 @@ public abstract class AI {
 		if (n > 0) ops(n);
 	}
 
+	/** Opérations d'une égalité de chaînes : seules deux chaînes distinctes de même longueur sont comparées. */
+	private static int stringEqualsCost(String a, String b) {
+		return a != b && a.length() == b.length() ? a.length() / STRING_CHARS_PER_OPERATION : 0;
+	}
+
+	/** Opérations d'une comparaison de big_integer : à la taille du plus petit. */
+	private static int bigCompareCost(java.math.BigInteger a, java.math.BigInteger b) {
+		return Math.min(a.bitLength(), b.bitLength()) / BIG_BITS_PER_OPERATION;
+	}
+
 	/** Égalité de chaînes facturée au contenu réellement comparé (même longueur, objets distincts). */
 	public final boolean stringEquals(String a, String b) throws LeekRunException {
-		if (a != b && a.length() == b.length()) stringOps(a.length());
+		int n = stringEqualsCost(a, b);
+		if (n > 0) ops(n);
 		return a.equals(b);
+	}
+
+	/** Comparaison de deux big_integer facturée à la taille du plus petit. */
+	public final void bigCompareOps(java.math.BigInteger a, java.math.BigInteger b) throws LeekRunException {
+		int n = bigCompareCost(a, b);
+		if (n > 0) ops(n);
 	}
 
 	/**
@@ -726,22 +744,16 @@ public abstract class AI {
 		}
 	}
 
-	/** `a.equals(b)` de Java (search, removeAll, contains) facturé comme `==` : longues chaînes et grands big_integer. */
+	/** `a.equals(b)` de Java (search, removeAll, contains) facturé comme `==`, sans contrôle de la limite. */
 	public final boolean valueEquals(Object a, Object b) {
 		if (a == b) return true;
 		if (a == null || b == null) return false;
 		if (a instanceof String sa && b instanceof String sb) {
-			if (sa.length() == sb.length()) opsNoCheck(sa.length() / STRING_CHARS_PER_OPERATION);
+			opsNoCheck(stringEqualsCost(sa, sb));
 		} else if (a instanceof BigIntegerValue x && b instanceof BigIntegerValue y) {
-			opsNoCheck((int) (Math.min(x.bitLength(), y.bitLength()) / BIG_BITS_PER_OPERATION));
+			opsNoCheck(bigCompareCost(x.getValue(), y.getValue()));
 		}
 		return a.equals(b);
-	}
-
-	/** Comparaison de deux big_integer facturée à la taille du plus petit. */
-	public final void bigCompareOps(java.math.BigInteger a, java.math.BigInteger b) throws LeekRunException {
-		int n = Math.min(a.bitLength(), b.bitLength()) / BIG_BITS_PER_OPERATION;
-		if (n > 0) ops(n);
 	}
 
 	/** Chaîne fabriquée par un join, un string ou un export : facturée à sa longueur. */
@@ -2522,8 +2534,8 @@ public abstract class AI {
 				try {
 					var clazz = userClass(valueClass);
 					// Méthode utilisée comme valeur (`obj.m`) : liée à son receveur (#5133)
-					var method = clazz.getBoundMethod(value, field);
-					if (method != null && !clazz.canReadMethod(field, fromClass)) return null;
+					var method = clazz.readMethod(value, field, fromClass);
+					if (method == ClassLeekValue.ACCESS_DENIED) return null;
 					if (method == null) method = clazz.genericMethods.get(field);
 					if (method != null) return method;
 				} catch (IllegalArgumentException | IllegalAccessException | NoSuchFieldException | SecurityException e1) {
@@ -3846,8 +3858,8 @@ public abstract class AI {
 				try {
 					var clazz = userClass(valueClass);
 					// Méthode utilisée comme valeur (`obj["m"]`) : liée à son receveur (#5133)
-					var method = clazz.getBoundMethod(value, fieldName);
-					if (method != null && !clazz.canReadMethod(fieldName, fromClass)) return null;
+					var method = clazz.readMethod(value, fieldName, fromClass);
+					if (method == ClassLeekValue.ACCESS_DENIED) return null;
 					if (method == null) method = clazz.genericMethods.get(fieldName);
 					if (method != null) return method;
 				} catch (IllegalArgumentException | IllegalAccessException | NoSuchFieldException | SecurityException e1) {
@@ -4166,17 +4178,18 @@ public abstract class AI {
 	}
 
 	/**
-	 * Contrôle @Private/@Protected d'une méthode de classe utilisateur appelée par son nom (point,
-	 * crochets, callMethod) : false, erreur loguée, si l'appelant n'y a pas droit.
+	 * Contrôle @Private/@Protected d'une méthode de classe utilisateur appelée par son nom : false,
+	 * erreur loguée, si l'appelant n'y a pas droit. Les droits sont jugés par rapport à `owner` : la
+	 * classe du receveur pour le point (règle historique), celle qui déclare la méthode pour les crochets.
 	 */
-	boolean canCallMethod(Class<?> valueClass, Method m, String name, ClassLeekValue fromClass) throws LeekRunException {
-		var level = methodAccessCache.get(valueClass).computeIfAbsent(m, method ->
+	boolean canCallMethod(Class<?> valueClass, Class<?> owner, Method m, String name, ClassLeekValue fromClass) throws LeekRunException {
+		var level = methodAccessCache.get(m.getDeclaringClass()).computeIfAbsent(m, method ->
 			method.isAnnotationPresent(Private.class) ? AccessLevel.PRIVATE : method.isAnnotationPresent(Protected.class) ? AccessLevel.PROTECTED : AccessLevel.PUBLIC);
-		if (level == AccessLevel.PRIVATE && (fromClass == null || valueClass != fromClass.clazz)) {
+		if (level == AccessLevel.PRIVATE && (fromClass == null || owner != fromClass.clazz)) {
 			addSystemLog(AILog.ERROR, Error.PRIVATE_METHOD, new Object[] { userClassName(valueClass), name });
 			return false;
 		}
-		if (level == AccessLevel.PROTECTED && (fromClass == null || !valueClass.isAssignableFrom(fromClass.clazz))) {
+		if (level == AccessLevel.PROTECTED && (fromClass == null || !owner.isAssignableFrom(fromClass.clazz))) {
 			addSystemLog(AILog.ERROR, Error.PROTECTED_METHOD, new Object[] { userClassName(valueClass), name });
 			return false;
 		}
@@ -4190,7 +4203,7 @@ public abstract class AI {
 		Class<?> valueClass = value.getClass();
 		try {
 			Method m = findMethod(valueClass, "u_" + method, args.length);
-			if (m == null || !canCallMethod(valueClass, m, method, fromClass)) return null;
+			if (m == null || !canCallMethod(valueClass, valueClass, m, method, fromClass)) return null;
 			return m.invoke(value, args);
 		} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException | SecurityException e) {
 			rethrowInvocation(e);
@@ -4223,7 +4236,7 @@ public abstract class AI {
 						addSystemLog(AILog.ERROR, e1);
 					}
 				} else {
-					if (!canCallMethod(valueClass, m, field, fromClass)) return null;
+					if (!canCallMethod(valueClass, valueClass, m, field, fromClass)) return null;
 					return m.invoke(value, args);
 				}
 			} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException | SecurityException e) {

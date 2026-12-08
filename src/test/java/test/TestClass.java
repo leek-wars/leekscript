@@ -199,13 +199,25 @@ public class TestClass extends TestCommon {
 		code_v5_("class A { protected m() { return 'pm' } } var a = new A() return a['m']").logsError(Error.PROTECTED_METHOD);
 		code_v5_("class A { public m() { return 'pm' } } var a = new A() var f = a['m'] return f()").equals("\"pm\"");
 		code_v5_("class A { private m() { return 42 } public get() { var f = this['m'] return f() } } return new A().get()").equals("42");
-		// Une surcharge publique suffit
+		// Une surcharge publique suffit à la lire, chaque appel vérifie la surcharge choisie
 		code_v5_("class A { private m(x) { return x } public m() { return 1 } } var a = new A() var f = a['m'] return f()").equals("1");
+		code_v5_("class A { private m(x) { return x } public m() { return 1 } } var a = new A() var f = a['m'] return f(5)").equals("null");
+		code_v5_("class A { private m(x) { return x } public m() { return 1 } } var a = new A() var f = a['m'] return f(5)").logsError(Error.PRIVATE_METHOD);
+		code_v5_("class A { private m(x) { return x } public m() { return 1 } public get() { return this['m'] } } var f = new A().get() return f(5)").equals("5");
+		// Méthode non liée lue par la classe
+		code_v5_("class A { private m() { return 'pm' } } var f = A['m'] return f").logsError(Error.PRIVATE_METHOD);
+		code_v5_("class A { public m() { return 'pm' } } var f = A['m'] return f(new A())").equals("\"pm\"");
+		// Droits jugés sur la classe qui déclare la méthode, le receveur pouvant être une sous-classe
+		code_v5_("class A { private m() { return 1 } run() { return this['m']() } } class B extends A {} return new B().run()").equals("1");
+		code_v5_("class A { protected m() { return 1 } run() { return this['m']() } } class B extends A {} return new B().run()").equals("1");
+		code_v5_("class A { protected m() { return 1 } } class B extends A { run() { return this['m']() } } class C extends B {} return new C().run()").equals("1");
 
 		// Jusqu'à la v4 les crochets passent (des IA en dépendent)
 		code_v2_4("class A { private m() { return 'pm' } } var a = new A() return a['m']()").equals("\"pm\"");
 		code_v2_4("class A { private static s = 7 } return A['s']").equals("7");
 		code_v2_4("class A { private m() { return 'pm' } } var a = new A() var f = a['m'] return f()").equals("\"pm\"");
+		code_v2_4("class A { private m(x) { return x } public m() { return 1 } } var a = new A() var f = a['m'] return f(5)").equals("5");
+		code_v4_("class A { private m() { return 'pm' } } var f = A['m'] return f(new A())").maxVersion(4).equals("\"pm\"");
 	}
 
 	@Test

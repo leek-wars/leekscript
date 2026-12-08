@@ -124,10 +124,18 @@ public class TestNativeCosts extends TestCommon {
 		var calls = new StringBuilder();
 		for (int i = 0; i < lines; i++) calls.append("f").append(i).append("() ");
 		// 6 × 400 000 > 1 000 000 : le plafond de la ligne courante est atteint
-		var ai = run(session, calls.toString());
-		assertEquals(Error.TOO_MUCH_OPERATIONS, ai);
+		assertEquals(Error.TOO_MUCH_OPERATIONS, run(session, calls.toString()));
 		// Deux appels tiennent dans le plafond : rien ne change
 		assertEquals(null, run(session, "f0() f1()"));
+	}
+
+	@Test
+	public void testConsoleMaxOperations() throws Exception {
+		section("Console : getMaxOperations() d'une ligne passée");
+		var session = new Session(LeekScript.MAX_VERSION, false);
+		run(session, "var g = function() { return getMaxOperations() }");
+		assertEquals(null, run(session, "var r = [getMaxOperations(), g()]"));
+		assertEquals("[1000000, 1000000]", session.getVariable("r").get().toString());
 	}
 
 	/** Joue une ligne de console (plafond 1 M) : l'erreur levée, ou null. */

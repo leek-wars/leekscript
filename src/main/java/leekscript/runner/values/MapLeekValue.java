@@ -166,7 +166,8 @@ public class MapLeekValue extends LinkedHashMap<Object, Object> implements Itera
 
 	@Override
 	public void putAll(java.util.Map<? extends Object, ? extends Object> map) {
-		for (var entry : map.entrySet()) put(entry.getKey(), entry.getValue());
+		for (var key : map.keySet()) ai.keyOps(key);
+		super.putAll(map);
 	}
 
 	@Override
@@ -491,9 +492,7 @@ public class MapLeekValue extends LinkedHashMap<Object, Object> implements Itera
 	public Object mapRemoveAll(AI ai, Object value) throws LeekRunException {
 		ai.ops(1 + 2 * size());
 		var sizeBefore = size();
-		entrySet().removeIf(entry -> {
-			return ai.valueEquals(entry.getValue(), value);
-		});
+		entrySet().removeIf(entry -> ai.valueEquals(entry.getValue(), value));
 		ai.decreaseRAM(ram, 2 * (sizeBefore - size()));
 		return null;
 	}

@@ -22,10 +22,13 @@ public class Session {
 	// la ligne courante. Références faibles : une ligne dont plus rien n'est appelable s'en va.
 	private final ArrayList<WeakReference<AI>> previous = new ArrayList<>();
 	private AI current;
-	private long currentMaxOperations;
-	// Opérations accordées d'un coup à une ligne passée : ce qu'elle en consomme n'est retiré du
-	// plafond de la ligne courante qu'à la tranche suivante, d'où une tranche courte
-	private static final long OPERATIONS_SLICE = 10_000;
+	// Plafond d'opérations de la ligne courante, partagé avec les lignes passées (cf grantOperations)
+	private long maxOperations;
+	// Opérations réservées aux lignes passées (somme de leurs plafonds) : déjà retirées de la ligne courante
+	private long granted;
+	// Réservées d'un coup à une ligne passée qui appelle ; une tranche inutilisée reste réservée
+	// jusqu'à la ligne suivante, d'où une tranche courte
+	private static final long OPERATIONS_SLICE = 1_000;
 
 	public void rebindAll(AI ai) {
 		var visited = LeekOperations.newVisitedSet();
@@ -36,31 +39,44 @@ public class Session {
 			previous.add(new WeakReference<>(current));
 		}
 		current = ai;
-		currentMaxOperations = ai.maxOperations;
+		maxOperations = ai.maxOperations;
+		granted = 0;
+		ai.operationsPool = this;
 		previous.removeIf(ref -> ref.get() == null);
 		for (var ref : previous) {
 			var line = ref.get();
 			if (line != null) {
 				line.resetCounter();
-				// Plus de plafond propre : chaque tranche est prise sur celui de la ligne courante
+				// Plus de plafond propre : chaque tranche est réservée sur celui de la ligne courante
 				line.maxOperations = 0;
 				line.operationsPool = this;
 			}
 		}
 	}
 
+	/** Le plafond partagé de la session, que getMaxOperations() rend aux lignes passées et courante. */
+	long getMaxOperations() {
+		return maxOperations;
+	}
+
 	/**
-	 * Une ligne passée a épuisé sa tranche d'opérations : la ligne courante et les lignes passées
-	 * se partagent un seul plafond, celui de la ligne courante. Ce que les lignes passées ont déjà
-	 * consommé est retiré du plafond de la ligne courante, et la ligne passée reçoit une nouvelle
-	 * tranche s'il en reste. Faux si le plafond est atteint.
+	 * `line` a atteint son plafond. Une ligne passée reçoit une nouvelle tranche, réservée sur le
+	 * plafond de la ligne courante : ensemble, elles ne dépassent pas `maxOperations`. Faux si le
+	 * plafond est atteint (et toujours pour la ligne courante).
 	 */
 	boolean grantOperations(AI line) {
-		if (current == null) return false;
-		current.maxOperations = currentMaxOperations - previousOperations();
-		long remaining = current.maxOperations - current.operations();
-		if (remaining <= 0) return false;
-		line.maxOperations = line.operations() + Math.min(remaining, OPERATIONS_SLICE);
+		if (line == current || current == null) return false;
+		// Sa réservation rendue, seul ce qu'elle a consommé reste pris
+		granted -= line.maxOperations - line.operations();
+		long available = maxOperations - current.operations() - granted;
+		if (available <= 0) {
+			line.maxOperations = line.operations();
+			return false;
+		}
+		long slice = Math.min(available, OPERATIONS_SLICE);
+		line.maxOperations = line.operations() + slice;
+		granted += slice;
+		current.maxOperations = maxOperations - granted;
 		return true;
 	}
 

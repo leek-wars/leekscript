@@ -197,7 +197,7 @@ public class LeekValueManager {
 				return null;
 			}
 			// v5 : mêmes droits que `obj.name(args)`. Jusqu'à la v4 les crochets passent (des IA en dépendent)
-			if (ai.getVersion() >= 5 && !ai.canCallMethod(array.getClass(), m, methodName, fromClass)) return null;
+			if (ai.getVersion() >= 5 && !ai.canCallMethod(array.getClass(), m.getDeclaringClass(), m, methodName, fromClass)) return null;
 			try {
 				return m.invoke(array, arguments);
 			} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException | SecurityException e) {
