@@ -306,7 +306,7 @@ public class LeekFunctions {
 		method("setPutAll", "Set", Type.VOID, new Type[] { Type.SET, Type.SET }).alias("putAll");
 		method("setRemove", "Set", 2, Type.BOOL, new Type[] { Type.SET, Type.ANY }).alias("remove");
 		method("setClear", "Set", 1, Type.SET, new Type[] { Type.SET }).alias("clear");
-		// 1 op comme l'opérateur `in`, qui fait exactement la même recherche par hachage (#2613)
+		// 1 op comme l'opérateur `in`, qui fait exactement la même recherche par hachage
 		method("setContains", "Set", 1, Type.BOOL, new Type[] { Type.SET, Type.ANY }).alias("contains");
 		method("setSize", "Set", 1, Type.INT, new Type[] { Type.SET }).alias("size");
 		// Lecture de champ : ne peut pas coûter plus que setContains, qui hache et compare

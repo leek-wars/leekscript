@@ -120,7 +120,7 @@ public class LeekGlobalDeclarationInstruction extends LeekInstruction implements
 			}
 		} else {
 			// Même type que la déclaration du champ (MainLeekBlock) : en strict, celui inféré de la
-			// valeur, que la variable perd à sa première affectation (#5324)
+			// valeur, que la variable perd à sa première affectation
 			writer.addCode("g_" + name + " = new Box<" + type.getJavaName(mainblock.getVersion()) + ">(" + writer.getAIThis() + ", ");
 			if (mValue != null) mValue.compileL(mainblock, writer, false);
 			else writer.addCode("null");

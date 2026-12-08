@@ -85,7 +85,7 @@ public class FunctionBlock extends AbstractLeekBlock implements Annotatable, Tes
 	// Suffixe de profil pour le nom Java d'une variante (`$i`, `$r`…). Vide = fonction
 	// générique. Le `$` n'est pas un caractère d'identifiant LeekScript → anti-collision.
 	private String variantSuffix = "";
-	// #4243 : suffixe de surcharge (`$ov1`, `$ov2`…). La 1ʳᵉ fonction d'un nom garde un suffixe
+	// suffixe de surcharge (`$ov1`, `$ov2`…). La 1ʳᵉ fonction d'un nom garde un suffixe
 	// vide (byte-identique au cas non surchargé) ; les suivantes sont distinguées dans le nom Java.
 	private String overloadSuffix = "";
 	// Variantes spécialisées de cette fonction (générique), indexées par clé de profil.
@@ -132,7 +132,7 @@ public class FunctionBlock extends AbstractLeekBlock implements Annotatable, Tes
 		return (module == null ? "" : module.prefix()) + getInternalName();
 	}
 
-	/** Nom interne SANS suffixe (préfixe module + nom brut) : clé de regroupement des surcharges (#4243). */
+	/** Nom interne SANS suffixe (préfixe module + nom brut) : clé de regroupement des surcharges. */
 	public String publicInternalName() {
 		return (module == null ? "" : module.prefix()) + token.getWord();
 	}
@@ -413,7 +413,7 @@ public class FunctionBlock extends AbstractLeekBlock implements Annotatable, Tes
 		// Un paramètre par référence (@) est implémenté par une Box (objet mutable
 		// partagé avec l'appelant) : son type Java ne peut donc pas être un primitif.
 		// La signature ferait `long p_x` alors que le corps fait `p_x instanceof Box`
-		// et `(Box) p_x`, ce qui ne compile pas (cf. #3991). On force le type à ANY.
+		// et `(Box) p_x`, ce qui ne compile pas. On force le type à ANY.
 		var type = is_reference ? Type.ANY : parameterType(leekType != null ? leekType.getType() : Type.ANY, defaultValue);
 		mParameters.add(token.getWord());
 		mParametersTypes.add(leekType);
@@ -441,7 +441,7 @@ public class FunctionBlock extends AbstractLeekBlock implements Annotatable, Tes
 	/**
 	 * Type effectif d'un paramètre déclaré `declared` avec la valeur par défaut `defaultValue`.
 	 *
-	 * Une valeur par défaut n'est jamais rejetée pour son type (cf. #4703 ; un défaut incompatible
+	 * Une valeur par défaut n'est jamais rejetée pour son type (un défaut incompatible
 	 * n'est qu'un warning, cf. checkDefaultValueType) ; un défaut `null` sur un type primitif (`integer to = null`) donnait `long u_to = null`, qui
 	 * ne compile pas en Java : l'IA plantait à chaque combat (erreur prod #11872155). Le paramètre
 	 * devient non typé, `null` garde sa sémantique dynamique ; les types référence (`A a = null`)
@@ -683,7 +683,7 @@ public class FunctionBlock extends AbstractLeekBlock implements Annotatable, Tes
 						// Object et un accès indexé sur un paramètre `Array x` (`x[i]`)
 						// génère `u_x.get().get(i)` = « cannot find symbol method get(long)
 						// on class Object ». Cf. la déclaration des locales typées et des
-						// paramètres capturés, déjà en `Box<Type>`. (#4510)
+						// paramètres capturés, déjà en `Box<Type>`.
 						sb.append("new Box<" + declaration.getType().getJavaName(mainblock.getVersion()) + ">(" + writer.getAIThis() + ", copy(p_").append(parameter).append("));");
 					} else {
 						sb.append("p_").append(parameter).append(";");
@@ -700,7 +700,7 @@ public class FunctionBlock extends AbstractLeekBlock implements Annotatable, Tes
 			var parameter = mParameters.get(i);
 			if (declaration.isCaptured()) {
 				// v1 : un Wrapper, comme l'arité qui reçoit l'argument : le corps, commun aux arités,
-				// y passe par getVariable() (cf LeekVariable.isWrapper) (#5325)
+				// y passe par getVariable() (cf LeekVariable.isWrapper)
 				var javaType = declaration.getType().getJavaName(mainblock.getVersion());
 				writer.addCode("final var u_" + parameter + " = " + (v1 ? "new Wrapper<" + javaType + ">(new Box(" : "new Box<" + javaType + ">(") + writer.getAIThis() + ", ");
 				writer.compileDefaultValue(mainblock, i, defaultValue, declaration.getType());
@@ -865,7 +865,7 @@ public class FunctionBlock extends AbstractLeekBlock implements Annotatable, Tes
 
 	public void compileAnonymousFunction(MainLeekBlock mainblock, JavaWriter writer) {
 		// Une fonction déclarée a un nom : on le transmet à la valeur fonction pour que
-		// `string(f)` affiche `#Function f` et non `#Anonymous Function` (#5042).
+		// `string(f)` affiche `#Function f` et non `#Anonymous Function`.
 		writer.addCode("new FunctionLeekValue(" + this.countParameters() + ", \"#Function " + this.getName() + "\") { public Object run(AI ai, Object thiz, Object... values) throws LeekRunException {");
 		writer.addCode("return f_" + getInternalName() + "(");
 		for (int a = 0; a < this.countParameters(); ++a) {

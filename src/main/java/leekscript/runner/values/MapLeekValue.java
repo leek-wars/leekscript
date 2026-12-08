@@ -115,7 +115,7 @@ public class MapLeekValue extends LinkedHashMap<Object, Object> implements Itera
 	}
 
 	public Object mapPut(AI ai, Object key, Object value) throws LeekRunException {
-		// LS5 (#3726) : mapPut/put renvoie la valeur PRÉCÉDENTE à cette clé (null si absente),
+		// LS5 : mapPut/put renvoie la valeur PRÉCÉDENTE à cette clé (null si absente),
 		// comme Map.put en Java. v1-4 (gelé) : renvoie la valeur insérée.
 		if (ai.getVersion() >= 5) {
 			ai.opsNoCheck(MapLeekValue.WRITE_OPERATIONS);

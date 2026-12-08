@@ -56,7 +56,7 @@ public class TestObject extends TestCommon {
 		code_v2_("class A { a = 10 m() { return 13 } } var a = new A(); return a['m']()").equals("13");
 		code_v2_("class A { a = 10 m() { return 13 } } var a = new A(); var m = 'm' return a[m]()").equals("13");
 		// `a.m` est une méthode LIÉE à `a` : elle s'appelle avec les seuls arguments de la
-		// méthode (#5133). L'objet en premier argument n'est plus nécessaire ; il est encore
+		// méthode. L'objet en premier argument n'est plus nécessaire ; il est encore
 		// toléré comme n'importe quel argument en trop d'une fonction LeekScript (ignoré).
 		code_v2_("class A { a = 10 m() { return a } } var a = new A(); var array = [a.m] return array[0]()").equals("10");
 		code_v2_("class A { a = 10 m() { return a } } var a = new A(); var array = [a.m] return array[0](a)").equals("10");
@@ -304,7 +304,7 @@ public class TestObject extends TestCommon {
 		code_v3_("Real.MAX_VALUE <<= 10").error(Error.CANNOT_ASSIGN_FINAL_FIELD);
 		code_v3_("Real.MAX_VALUE >>>= 10").error(Error.CANNOT_ASSIGN_FINAL_FIELD);
 
-		// #5176 : un champ static final assigné sous son nom NU (depuis un membre de la
+		// un champ static final assigné sous son nom NU (depuis un membre de la
 		// classe) n'était refusé qu'au runtime, alors qu'un champ d'instance l'est à
 		// l'analyse. compileError() vérifie bien le diagnostic de compilation : error()
 		// accepte aussi l'erreur runtime, et ne distinguait donc pas les deux.
@@ -401,7 +401,7 @@ public class TestObject extends TestCommon {
 		code_v2_("class A { static m(x, x) {} }").error(Error.DUPLICATED_ARGUMENT);
 		code_v2_("class A { constructor(x, x) {} }").error(Error.DUPLICATED_ARGUMENT);
 
-		section("Overloaded instance method with typed params (issue #3869)");
+		section("Overloaded instance method with typed params");
 		code_v2_("class B { integer x = 0 } class A { m(B b, B c) { return 1 } m(any a, any b, any c) { return 2 } } var a = new A() var b = new B() return a.m(b, b)").equals("1");
 
 		section("Field access by array access");
@@ -494,7 +494,7 @@ public class TestObject extends TestCommon {
 		code_v2_("class A { m(null|Array<integer> x) { return x } } class B extends A { m(null|Array<integer> x) { return super.m(x) } } return new B().m([1, 2])").equals("[1, 2]");
 		code_v2_4("class A { m(null|Array<integer> x) { return x == null ? 'none' : count(x) } } class B extends A { m(null|Array<integer> x) { return super.m(null) } } return new B().m([1])").equals("\"none\"");
 
-		// Issue #4010: super.method() vers une méthode inexistante sur les ancêtres
+		// Super.method() vers une méthode inexistante sur les ancêtres
 		// générait du Java invalide (super.u_method) qui plantait à la compilation Java
 		// côté worker. On doit lever une erreur d'analyse propre.
 		code_v2_("class A {} class B extends A { m() { return super.foo() } } return new B().m()").error(Error.UNKNOWN_METHOD);
@@ -507,7 +507,7 @@ public class TestObject extends TestCommon {
 		code_v2_("class A { foo() { return 'ok' } } class B extends A { foo() { return super.foo() } } return new B().foo()").equals("\"ok\"");
 		code_v2_("class A { foo() { return 'ok' } } class B extends A {} class C extends B { foo() { return super.foo() } } return new C().foo()").equals("\"ok\"");
 
-		// Issue #2770 : accès à un champ hérité via `super`. Un champ n'est ni
+		// Accès à un champ hérité via `super`. Un champ n'est ni
 		// polymorphe ni shadowable, `super.champ` = `this.champ` ; le receveur SUPER
 		// s'émettait en valeur de classe parente → UNKNOWN_FIELD / IMPOSSIBLE_CAST
 		// au runtime (lecture, écriture, composés, incréments).
@@ -535,7 +535,7 @@ public class TestObject extends TestCommon {
 		// et fonctionnel, pas de régression (super.u_keys() existe sur NativeObjectLeekValue).
 		code_v2_("class A { x = 1 } class B extends A { m() { return super.keys() } } return new B().m()").equals("[\"x\"]");
 
-		// Issue #4070: super.method() dans une fonction anonyme générait un `super` Java
+		// Super.method() dans une fonction anonyme générait un `super` Java
 		// non qualifié qui désignait la classe de base de la closure (FunctionLeekValue)
 		// au lieu du parent de la classe utilisateur → erreur javac "cannot find symbol".
 		code_v2_("class A { foo() { return 'ok' } } class B extends A { m() { var f = function() { return super.foo() } return f() } } return new B().m()").equals("\"ok\"");
@@ -570,7 +570,7 @@ public class TestObject extends TestCommon {
 		code_v2_("class A {} class B extends A { static s() { super() } } return 1").compileError(Error.SUPER_NOT_AVAILABLE_PARENT);
 		code_v2_("class A {} class B extends A { static s() { var f = function() { super() } } } return 1").compileError(Error.SUPER_NOT_AVAILABLE_PARENT);
 
-		// Issue #3159: StackOverflowError quand parent et fille ont une valeur
+		// StackOverflowError quand parent et fille ont une valeur
 		// par défaut sur leur constructeur. Le `return init(...)` du fall-through
 		// dispatchait virtuellement vers la sous-classe, créant une boucle via
 		// le super.init() auto-injecté.
@@ -605,7 +605,7 @@ public class TestObject extends TestCommon {
 		code_v2_4("class A { protected static x = 10 } class B extends A {} return B.x").equals("null");
 		code_v2_("class A { protected static x = 10 } class B extends A { static m() { return x } } return B.m()").equals("10");
 		code_v2_("class A { private static x = 10 static m() { return A.x } } return A.m()").equals("10");
-		// #4967 : accès hors classe à un statique privé/protégé, en lecture comme en écriture
+		// accès hors classe à un statique privé/protégé, en lecture comme en écriture
 		code_strict_v2_("class A { private static x = 10 } return A.x").error(Error.PRIVATE_STATIC_FIELD);
 		code_strict_v2_("class A { protected static x = 10 } return A.x").error(Error.PROTECTED_STATIC_FIELD);
 		code_strict_v2_("class A { private static x = 10 } A.x = 12 return 0").error(Error.PRIVATE_STATIC_FIELD);
@@ -619,7 +619,7 @@ public class TestObject extends TestCommon {
 		code_strict_v2_("class A { private static x = 10 static m() { A.x = 12 return A.x } } return A.m()").equals("12");
 		code_strict_v2_("class A { public static x = 10 } A.x = 12 return A.x").equals("12");
 		// Hors strict jusqu'à la v4 : avertissement seulement, une IA qui compilait doit continuer à
-		// compiler ; erreur en v5 (#2904)
+		// compiler ; erreur en v5
 		code_v2_4("class A { private static x = 10 } A.x = 12 return 0").warning(Error.PRIVATE_STATIC_FIELD);
 		code_v2_4("class A { protected static x = 10 } return A.x").warning(Error.PROTECTED_STATIC_FIELD);
 		code_v5_("class A { private static x = 10 } A.x = 12 return 0").error(Error.PRIVATE_STATIC_FIELD);
@@ -638,14 +638,14 @@ public class TestObject extends TestCommon {
 		code_v2_("class A { private m() { return 10 } } class B extends A {} var a = new B() return a.m()").equals("null");
 		code_v2_("class A { protected m() { return 10 } } class B extends A { m() { return super.m() } } var a = new B() return a.m()").equals("10");
 		code_v2_("class A { private m() { return 5 } public n() { var x = this return x.m() } } return new A().n()").equals("5");
-		// Issue #2709: typed instance call without `new`
+		// Typed instance call without `new`
 		code_v2_("class A { protected m() { return 10 } } A a = A() return a.m()").error(Error.PROTECTED_METHOD);
 		code_v2_("class A { private m() { return 10 } } A a = A() return a.m()").error(Error.PRIVATE_METHOD);
 		// Implicit method call inside a subclass: private from parent must be rejected, protected must be allowed
 		code_v2_("class A { protected m() { return 10 } } class B extends A { public r() { return m() } } return new B().r()").equals("10");
 		code_v2_("class A { private m() { return 10 } } class B extends A { public r() { return m() } } return new B().r()").error(Error.PRIVATE_METHOD);
 		code_v2_("class A { private m() { return 10 } public r() { return m() } } return new A().r()").equals("10");
-		// Issue #2709/#3781: une override ne peut pas réduire la visibilité (warning en v1-4, erreur dure en LS5)
+		// Une override ne peut pas réduire la visibilité (warning en v1-4, erreur dure en LS5)
 		code_v2_4("class A { public m() { return 1 } } class B extends A { private m() { return 2 } } return 0").warning(Error.OVERRIDDEN_METHOD_NARROWER_VISIBILITY);
 		code_v2_4("class A { public m() { return 1 } } class B extends A { protected m() { return 2 } } return 0").warning(Error.OVERRIDDEN_METHOD_NARROWER_VISIBILITY);
 		code_v2_4("class A { protected m() { return 1 } } class B extends A { private m() { return 2 } } return 0").warning(Error.OVERRIDDEN_METHOD_NARROWER_VISIBILITY);
@@ -654,7 +654,7 @@ public class TestObject extends TestCommon {
 		code_v5("class A { protected m() { return 1 } } class B extends A { private m() { return 2 } } return 0").error(Error.OVERRIDDEN_METHOD_NARROWER_VISIBILITY);
 		// Le widening (protected -> public) reste légal en toute version
 		code_v2_("class A { protected m() { return 1 } } class B extends A { public m() { return 2 } } return new B().m()").equals("2");
-		// Issue #2709: méthode héritée accédant à un champ protected du parent
+		// Méthode héritée accédant à un champ protected du parent
 		code_v2_("class A { protected value = 0 public increment() { this.value += 1 return this.value } } class B extends A {} return B().increment()").equals("1");
 		code_v2_("class A { protected value = 0 public increment() { this.value += 1 return this.value } } class B extends A {} return new B().increment()").equals("1");
 
@@ -666,11 +666,11 @@ public class TestObject extends TestCommon {
 		code_v2_("class A { public constructor() { } } class B extends A {} return new B()").equals("B {}");
 		code_v2_("class A { x protected constructor() { x = 10 } } class B extends A { constructor() { super() } } return new B().x").equals("10");
 		code_v2_("class A { x private constructor() { x = 10 } } class B extends A { constructor() { super() } } return new B().x").error(Error.PRIVATE_CONSTRUCTOR);
-		// Issue #2709: B(args) doit accepter le constructeur hérité de A
+		// B(args) doit accepter le constructeur hérité de A
 		code_v2_("class A { public x; constructor(integer v) { this.x = v } } class B extends A {} return B(7).x").equals("7");
 		code_v2_("class A { public x; constructor(integer v) { this.x = v } } class B extends A {} return new B(7).x").equals("7");
 		code_v2_("class A { constructor(integer v) {} } class B extends A {} class C extends B {} return new C(7) != null").equals("true");
-		// #2760 : le `super.init()` implicite d'une fille appelait le constructeur privé du parent
+		// le `super.init()` implicite d'une fille appelait le constructeur privé du parent
 		// sans un mot. Erreur en strict, avertissement sinon (des IA compilaient avec).
 		code_v2_("class A { private constructor() { } } class B extends A {} return new B()").warning(Error.PRIVATE_CONSTRUCTOR);
 		code_strict_v2_("class A { private constructor() { } } class B extends A {} return new B()").error(Error.PRIVATE_CONSTRUCTOR);
@@ -754,7 +754,7 @@ public class TestObject extends TestCommon {
 		code_v2_("class A { m(x, y) { return x * y } } var f = A.m return f(new A(), 5)").equals("null");
 
 		// Méthode LIÉE : prise sur un OBJET, `o.m` capture son receveur et s'appelle avec les
-		// seuls arguments de la méthode (#5133). La forme non liée reste celle de la CLASSE.
+		// seuls arguments de la méthode. La forme non liée reste celle de la CLASSE.
 		code_v2_("class A { m(x, y) { return x * y } } var f = new A().m return f(5, 12)").equals("60");
 		code_v2_("class A { x = 12 m() { return x } } var o = new A() var f = o.m return f()").equals("12");
 		code_v2_("class A { x = 12 m() { return x } } var o = new A() return o['m']()").equals("12");
@@ -781,7 +781,7 @@ public class TestObject extends TestCommon {
 		code_v2_("class A { static s() {} } return string(A.s)").equals("\"#Function A.s\"");
 
 		// Chaque accès `o.m` crée une nouvelle méthode liée, mais c'est la même VALEUR : même
-		// méthode sur le même objet. Un Set, une Map ou `==` doivent la retrouver (#5242).
+		// méthode sur le même objet. Un Set, une Map ou `==` doivent la retrouver.
 		code_v4("class A { m() {} } Set<Function> set; A a = new A(); setPut(set, a.m); setPut(set, a.m); var n = setSize(set); setRemove(set, a.m); return [n, setSize(set)]").equals("[1, 0]");
 		code_strict_v4("class A { m() {} } Set<Function> set; A a = new A(); setPut(set, a.m); setPut(set, a.m); var n = setSize(set); setRemove(set, a.m); return [n, setSize(set)]").equals("[1, 0]");
 		code_v4("class A { m() {} } var a = new A() var m = [:] m[a.m] = 1 m[a.m] = 2 return [mapSize(m), m[a.m]]").equals("[1, 2]");

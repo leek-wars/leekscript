@@ -127,7 +127,7 @@ public class Type {
 			if (type == INT) {
 				// integer -> real : élargissement vers le sur-type, sûr (pas de
 				// perte conceptuelle). UPCAST => pas de warning "conversion
-				// dangereuse" sur ex. sqrt(integer). Cf #2428.
+				// dangereuse" sur ex. sqrt(integer).
 				return CastType.UPCAST;
 			}
 		}

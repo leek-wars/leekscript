@@ -65,7 +65,7 @@ public class TestEdgeCases extends TestCommon {
 
 	@Test
 	public void testCoalesce_left_evaluated_once() throws Exception {
-		section("Coalesce evaluates its left operand once (#5300)");
+		section("Coalesce evaluates its left operand once");
 		// `a ?? b` wrote `a` twice (null test, then value): a call or a write in `a` ran twice,
 		// and so did its side effects and its operations.
 		var call = "global n = 0; function f() { n++; return n } var r = f() ?? 0; return [r, n]";
@@ -91,7 +91,7 @@ public class TestEdgeCases extends TestCommon {
 
 	@Test
 	public void testCoalesce_element_read_charged_once() throws Exception {
-		section("Coalesce reads an element once, and charges it once (#5300)");
+		section("Coalesce reads an element once, and charges it once");
 		// `m[k] ?? d` read the element twice when it was not null: one more operation for an
 		// array, two for a map. The difference with a plain read is now the `??` alone.
 		var cost = "var a = getOperations(); var r = {E} ?? 0; var b = getOperations(); var s = {E}; var c = getOperations(); return [r, (b - a) - (c - b)]";
@@ -103,7 +103,7 @@ public class TestEdgeCases extends TestCommon {
 
 	@Test
 	public void testCoalesceAssign_value_evaluated_only_if_null() throws Exception {
-		section("Coalesce-assign evaluates its value only if the target is null (#5300)");
+		section("Coalesce-assign evaluates its value only if the target is null");
 		// `t[k] ??= v`, `o.f ??= v`, `A.S ??= v` and the variables in a Box (v1) evaluated `v`
 		// even when the target was already set: a call in `v` ran for nothing.
 		var f = "global n = 0; function f() { n++; return n } ";
@@ -125,7 +125,7 @@ public class TestEdgeCases extends TestCommon {
 
 	@Test
 	public void testCoalesceAssign_variable_in_a_box() throws Exception {
-		section("Coalesce-assign on a variable captured by a closure, or an argument in a Box (#5300)");
+		section("Coalesce-assign on a variable captured by a closure, or an argument in a Box");
 		// A captured local lives in a Wrapper, which had no coalesce_eq; an argument captured or
 		// in v1 lives in a Box, and was assigned an Object: COMPILE_JAVA in both cases.
 		var f = "global n = 0; function f() { n++; return n } ";
@@ -138,7 +138,7 @@ public class TestEdgeCases extends TestCommon {
 
 	@Test
 	public void testCoalesceAssign_impure_container_or_key() throws Exception {
-		section("Coalesce-assign on an impure container or key: evaluated once, value only if needed (#5300)");
+		section("Coalesce-assign on an impure container or key: evaluated once, value only if needed");
 		// They are kept in Java locals (switch expression) to test the target before the value
 		var f = "global n = 0; function f() { n++; return n } global k = 0; function key() { k++; return 1 } ";
 		code(f + "var m = [1: 5]; m[key()] ??= f(); return [m, k, n]").equals("[[1 : 5], 1, 0]");
@@ -152,7 +152,7 @@ public class TestEdgeCases extends TestCommon {
 
 	@Test
 	public void testCoalesceAssign_primitive_variable() throws Exception {
-		section("Coalesce-assign on a variable of primitive type, never null (#5300)");
+		section("Coalesce-assign on a variable of primitive type, never null");
 		// `x != null` on a long did not compile (COMPILE_JAVA); the value is not evaluated
 		var f = "global n = 0; function f() { n++; return n } ";
 		code_strict(f + "var x = 5; x ??= f(); return [x, n]").equals("[5, 0]");
@@ -168,7 +168,7 @@ public class TestEdgeCases extends TestCommon {
 
 	@Test
 	public void testCompoundAssign_variable_in_a_box_as_value() throws Exception {
-		section("Compound assignment on a variable in a Box or Wrapper, used as a value (#5300)");
+		section("Compound assignment on a variable in a Box or Wrapper, used as a value");
 		// Box.add_eq, set, increment… return an Object while the variable is typed: a typed use
 		// did not compile (COMPILE_JAVA), and `==` compared two Long by reference
 		var cap = "integer x = 20; var g = function() { return x }; ";
@@ -189,7 +189,7 @@ public class TestEdgeCases extends TestCommon {
 	@Test
 	public void testWrapper_has_every_box_operation() throws Exception {
 		// Une variable capturée vit dans un Wrapper, à qui le code généré demande les mêmes
-		// opérations qu'à un Box : il en manquait (coalesce_eq, intdiv_eq), d'où COMPILE_JAVA (#5300)
+		// opérations qu'à un Box : il en manquait (coalesce_eq, intdiv_eq), d'où COMPILE_JAVA
 		for (var method : leekscript.runner.values.Box.class.getDeclaredMethods()) {
 			var name = method.getName();
 			if (!java.lang.reflect.Modifier.isPublic(method.getModifiers())) continue;
@@ -201,7 +201,7 @@ public class TestEdgeCases extends TestCommon {
 
 	@Test
 	public void testEquals_two_variables_in_a_box() throws Exception {
-		section("== between two variables in a Box or Wrapper (#5300)");
+		section("== between two variables in a Box or Wrapper");
 		// Their Java is a Long: in v4, `==` compared the two references, false above 127
 		code("integer x = 1000; integer z = 1000; var g = function() { return x + z }; return [x == z, (x++) == (z++), (++x) == (++z)]").equals("[true, true, true]");
 		code("function f(integer a, integer b) { var g = function() { return a + b }; return [a == b, (a++) == (b++), (++a) == (++b)] } return f(1000, 1000)").equals("[true, true, true]");
@@ -538,7 +538,7 @@ public class TestEdgeCases extends TestCommon {
 		// as Type.method() - the dot/call must apply to the cast result, not the type
 		code_v4("class G { boolean check() { return true } } var m = ['a': new G()] if (!mapGet(m, 'a', new G()) as G.check()) { return 0 } return 1").equals("1");
 		code_v4("class G { boolean check() { return true } } var m = ['a': new G()] var g = mapGet(m, 'a', new G()) as G if (g.check()) { return 1 } return 0").equals("1");
-		// issue #2874: `test as Test.no()` should behave like `(test as Test).no()`
+		// `test as Test.no()` should behave like `(test as Test).no()`
 		code_v4_("class Test { public boolean no(){ return false } } var test = new Test() if (test as Test.no()) { return 1 } return 0").equals("0");
 		code_v4_("class Test { public boolean no(){ return false } } var test = new Test() return '' + (test as Test.no()) + ',' + ((test as Test).no())").equals("\"false,false\"");
 

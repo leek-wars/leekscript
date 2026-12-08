@@ -47,7 +47,7 @@ public class LeekNumber extends Expression {
 	}
 
 	public boolean isInfinity() {
-		// Les deux signes : -1e999 est un littéral depuis #2623, et une borne infinie d'intervalle
+		// Les deux signes : -1e999 est un littéral, et une borne infinie d'intervalle
 		return Double.isInfinite(doubleValue);
 	}
 
@@ -89,11 +89,11 @@ public class LeekNumber extends Expression {
 			if (doubleValue == Double.POSITIVE_INFINITY) {
 				writer.addCode("Double.POSITIVE_INFINITY");
 			} else if (doubleValue == Double.NEGATIVE_INFINITY) {
-				// Littéral `-1e999` (#2623), ou synthétisé par ConstantFolder : String.valueOf
+				// Littéral `-1e999`, ou synthétisé par ConstantFolder : String.valueOf
 				// donnerait « -Infinity », invalide en Java.
 				writer.addCode("Double.NEGATIVE_INFINITY");
 			} else if (parenthesis && Double.compare(doubleValue, 0.0) < 0) {
-				// -0.0 compris (#2623) : `- -0.0` donnerait `--0.0`, que javac refuse
+				// -0.0 compris : `- -0.0` donnerait `--0.0`, que javac refuse
 				writer.addCode("(" + doubleValue + ")");
 			} else {
 				writer.addCode(String.valueOf(doubleValue));

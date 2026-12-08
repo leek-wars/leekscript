@@ -432,7 +432,7 @@ public class TestFunction extends TestCommon {
 		code_v1_4("return count(unknown([1, 2, 3, 4, 5]))").equals("5");
 		code_v1_4("return count(unknown(12))").equals("0");
 		code("return string(count)").equals("\"#Function count\"");
-		// Une fonction déclarée porte son nom, elle n'est pas anonyme (#5042)
+		// Une fonction déclarée porte son nom, elle n'est pas anonyme
 		code("function f() {} return string(f)").equals("\"#Function f\"");
 		code("function f() {} var g = f return string(g)").equals("\"#Function f\"");
 		code("function f() {} return string([f])").equals("\"[#Function f]\"");
@@ -548,7 +548,7 @@ public class TestFunction extends TestCommon {
 
 	@Test
 	public void testConditional_return_type() throws Exception {
-		section("Conditional return type (#5183)");
+		section("Conditional return type");
 		// `return?` ne renvoie que les valeurs vraies, donc jamais null : le type
 		// vérifié est celui de l'expression privé de null
 		var cache = "global Map<integer, Map<integer, integer>> cache = [:] function a(integer b) => Map<integer, integer> { return? cache[b] return [3: 3] } cache[2] = [1: 1] cache[1] = [2: 2] return [a(1), a(2), a(3), a(0)]";
@@ -636,7 +636,7 @@ public class TestFunction extends TestCommon {
 
 	@Test
 	public void testDefault_parameter_typed_conversion() throws Exception {
-		section("Default parameter typed conversion (#4703)");
+		section("Default parameter typed conversion");
 		// Élargissement sûr int -> real : conversion implicite (comme les variables)
 		code_v4_("function f(real x = 12) { return x } return f()").equals("12.0");
 		// RÉGRESSION à ne jamais réintroduire : défaut `null` sur paramètre typé => null
@@ -647,7 +647,7 @@ public class TestFunction extends TestCommon {
 
 	@Test
 	public void testDefault_parameter_incompatible_type() throws Exception {
-		section("Default parameter of incompatible type (#5053)");
+		section("Default parameter of incompatible type");
 		// Un défaut dont le type est incompatible avec le paramètre émettait
 		// `SetLeekValue u_s = <ArrayLeekValue>` : rejeté par javac, donc COMPILE_JAVA et
 		// l'IA qui plante à chaque combat (erreur prod #11885593). L'IA compile désormais,
@@ -700,7 +700,7 @@ public class TestFunction extends TestCommon {
 
 	@Test
 	public void testConversion_to_boolean() throws Exception {
-		section("Conversion vers boolean (#5053)");
+		section("Conversion vers boolean");
 		// Un cast Java nu `(boolean) <ArrayLeekValue>` est rejeté par javac : la
 		// conversion vers boolean passe par bool(), comme longint()/real()
 		code_v4_("function f(boolean b) { return b } return f([1, 2])").equals("true");
@@ -750,7 +750,7 @@ public class TestFunction extends TestCommon {
 
 	@Test
 	public void testReferenceParameterTyped() throws Exception {
-		section("Reference parameter with primitive type (#3991)");
+		section("Reference parameter with primitive type");
 		// Un paramètre par référence (@) typé primitif générait du Java invalide
 		// (signature `long p_x` + `p_x instanceof Box`). Le type doit rester ANY.
 		code("function getCellGauche(integer @iCell) { return iCell - 18 } var a = 38 return getCellGauche(a)").equals("20");
@@ -791,7 +791,7 @@ public class TestFunction extends TestCommon {
 		code_v4_("function f(integer to = null) { return to == null ? 12 : to + 1 } return f() + f(1)").equals("14");
 		code_v3_("function f(integer from, integer to = null) { return to } return f(1)").equals("null");
 		code_v4_("function f(integer to = (null)) { return to } return f()").equals("null");
-		// Types référence : inchangés (#4703)
+		// Types référence : inchangés
 		code_v4_("function f(Array a = null) { return a } return f()").equals("null");
 		code_v4_("function f(string s = null) { return s } return f()").equals("null");
 		code_v4_("class A {} function f(A a = null) { return a } return f()").equals("null");
@@ -801,9 +801,9 @@ public class TestFunction extends TestCommon {
 
 	@Test
 	public void testV1_typedReturn() throws Exception {
-		// #5323 : en v1, `return a` renvoyait le Box de la variable (et `x += 2` sur une globale
+		// en v1, `return a` renvoyait le Box de la variable (et `x += 2` sur une globale
 		// l'Object de Box.add_eq) là où Java déclare le type de retour : COMPILE_JAVA.
-		section("v1 typed return of a boxed variable (#5323)");
+		section("v1 typed return of a boxed variable");
 		code_v1("function h(a) => integer { return a } return h(5)").equals("5");
 		code_v1("global integer x = 20; function h() => integer { return x += 2 } return h()").equals("22");
 		code_v1("function h(a) => integer { return a++ } return h(5)").equals("5");
@@ -818,10 +818,10 @@ public class TestFunction extends TestCommon {
 
 	@Test
 	public void testV1_untypedBoxVariables() throws Exception {
-		// #5325 : en v1, un itérateur de foreach et un paramètre à valeur par défaut vivent dans un
+		// en v1, un itérateur de foreach et un paramètre à valeur par défaut vivent dans un
 		// Box brut, dont increment() rend un Object : `if (i++)`, `a++ + 1` ne compilaient pas.
 		// Capturé, le paramètre par défaut était un Box là où le corps attend un Wrapper.
-		section("v1 variables in an untyped Box (#5325)");
+		section("v1 variables in an untyped Box");
 		code_v1("for (integer i in [5]) { if (i++) { return 1 } } return 0").equals("1");
 		code_v1("var r = 0; for (var k : var v in [5]) { r = (k++) + (v++) * 2 } return r").equals("10");
 		code_v1("function f(integer a = 5) { return a++ + 1 } return [f(), f(7)]").equals("[6, 8]");
@@ -833,10 +833,10 @@ public class TestFunction extends TestCommon {
 
 	@Test
 	public void testCall_with_cast_as_method_receiver() throws Exception {
-		// #4839 (corrigé par 9178c69) : un appel dynamique casté vers une classe et utilisé comme
+		// Un appel dynamique casté vers une classe et utilisé comme
 		// receveur de méthode s'écrivait `(u_Entity) execute(u_g).u_get_tp()`, que Java lit
 		// `(u_Entity) (execute(u_g).u_get_tp())` : « cannot find symbol ».
-		section("Cast call used as a method receiver (#4839)");
+		section("Cast call used as a method receiver");
 		code_strict_v4_("class Entity { get_tp() { return 10 } } function f1() => Entity { return new Entity() } function f2() => Entity { return new Entity() } var c = true; var g = c ? f1 : f2; return 'x' + g().get_tp()").equals("\"x10\"");
 	}
 

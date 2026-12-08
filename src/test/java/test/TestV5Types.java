@@ -14,7 +14,7 @@ public class TestV5Types extends TestCommon {
 
 	@Test
 	public void nullToNumber() throws Exception {
-		section("v5 : null converti en integer / real = IMPOSSIBLE_CAST (#5389)");
+		section("v5 : null converti en integer / real = IMPOSSIBLE_CAST");
 		// Déclarations
 		code_v5_("Map m = [:] real r = m[0] return r").error(Error.IMPOSSIBLE_CAST);
 		code_v5_("Map m = [:] integer i = m[0] return i").error(Error.IMPOSSIBLE_CAST);
@@ -45,7 +45,7 @@ public class TestV5Types extends TestCommon {
 		code_v5_("var m = [:] return m[0] as integer").error(Error.IMPOSSIBLE_CAST);
 		code_v5_("var m = [:] return m[0] as real").error(Error.IMPOSSIBLE_CAST);
 
-		section("v5 : le reste de la conversion vers integer / real ne change pas (#5389)");
+		section("v5 : le reste de la conversion vers integer / real ne change pas");
 		code_v5_("var x = 2.7 integer i = x return i").equals("2");
 		code_v5_("var x = true integer i = x return i").equals("1");
 		code_v5_("var x = 12 real r = x return r").equals("12.0");
@@ -60,7 +60,7 @@ public class TestV5Types extends TestCommon {
 		code_v5_("integer i = 1 var x = null i += x return i").equals("1");
 		code_v5_("real r = 1.5 var x = null r *= x return r").equals("0.0");
 
-		section("v1-4 : null converti en integer / real vaut toujours 0 / 0.0 (#5389)");
+		section("v1-4 : null converti en integer / real vaut toujours 0 / 0.0");
 		code_v2_4("var m = [:] real r = m[0] return r").equals("0.0");
 		code_v2_4("var m = [:] integer i = m[0] return i").equals("0");
 		code_strict_v4("Map m = [:] real r = m[0] return r").equals("0.0");
@@ -75,7 +75,7 @@ public class TestV5Types extends TestCommon {
 
 	@Test
 	public void fieldTypeDefault() throws Exception {
-		section("v5 : un champ typé sans initialiseur vaut la valeur par défaut de son type (#4635)");
+		section("v5 : un champ typé sans initialiseur vaut la valeur par défaut de son type");
 		code_v5_("class A { static Set<A> aSet } A.aSet.put(new A()) return A.aSet.size()").equals("1");
 		code_v5_("class A { Set<integer> s integer x real r string t boolean b big_integer g Array<integer> a Map<string, integer> m } var a = new A() return [a.s, a.x, a.r, a.t, a.b, a.g, a.a, a.m]").equals("[<>, 0, 0.0, \"\", false, 0, [], [:]]");
 		code_v5_("class A { static Set<integer> s static integer x static real r static string t static boolean b static big_integer g static Array<integer> a static Map<string, integer> m } return [A.s, A.x, A.r, A.t, A.b, A.g, A.a, A.m]").equals("[<>, 0, 0.0, \"\", false, 0, [], [:]]");
@@ -95,7 +95,7 @@ public class TestV5Types extends TestCommon {
 		code_v5_("class A { Array<integer> a } new A() return 0").ops(1);
 		code_v5_("class A { Array<integer> a = [] } new A() return 0").ops(1);
 
-		section("v1-4 : un champ typé sans initialiseur reste null (#4635)");
+		section("v1-4 : un champ typé sans initialiseur reste null");
 		code_v4("class A { static Set<A> s } return A.s").equals("null");
 		code_v4("class A { Set<integer> s integer x real r string t boolean b big_integer g Array<integer> a Map<string, integer> m } var a = new A() return [a.s, a.x, a.r, a.t, a.b, a.g, a.a, a.m]").equals("[null, 0, 0.0, null, false, null, null, null]");
 		code_v4("class A { static Set<integer> s static integer x static string t static Array<integer> a } return [A.s, A.x, A.t, A.a]").equals("[null, 0, null, null]");
@@ -105,7 +105,7 @@ public class TestV5Types extends TestCommon {
 
 	@Test
 	public void nonNullElements() throws Exception {
-		section("v5 : insérer null dans un conteneur typé non nullable = IMPOSSIBLE_CAST (#5349)");
+		section("v5 : insérer null dans un conteneur typé non nullable = IMPOSSIBLE_CAST");
 		// Le cas du forum : `!` ne retire null que du type statique, l'insertion le refuse
 		code_v5_("class Test { public helloWorld() { return 1 } } Array<Test> aTests = [] Test? nullable = null aTests.push(nullable!) return aTests").error(Error.IMPOSSIBLE_CAST);
 		code_v5_("class Test {} Array<Test> a = [] Test? n = null a.unshift(n!) return a").error(Error.IMPOSSIBLE_CAST);
@@ -137,7 +137,7 @@ public class TestV5Types extends TestCommon {
 		code_v5_("Array<integer> a = [] a += [3, 4] return a").equals("[3, 4]");
 		code_v4("Array<integer> a = [] var x = null a += x return a").equals("[null]");
 
-		section("v5 : sans contrôle quand l'élément accepte null ou que la valeur ne l'est pas (#5349)");
+		section("v5 : sans contrôle quand l'élément accepte null ou que la valeur ne l'est pas");
 		code_v5_("Array a = [] a.push(null) return a").equals("[null]");
 		code_v5_("Array<any> a = [] var x = null a.push(x) return a").equals("[null]");
 		code_v5_("class Test {} Array<Test?> a = [] Test? n = null a.push(n) a.push(n!) return a").equals("[null, null]");
@@ -154,7 +154,7 @@ public class TestV5Types extends TestCommon {
 		code_v4("Array<string> a = ['b'] var x = 'a' a[0] = x return a").ops(7);
 		code_v5_("Array<string> a = ['b'] var x = 'a' a[0] = x return a").ops(7);
 
-		section("v1-4 : null entre dans un conteneur typé non nullable (#5349)");
+		section("v1-4 : null entre dans un conteneur typé non nullable");
 		code_v4("class Test { public helloWorld() { return 1 } } Array<Test> aTests = [] Test? nullable = null push(aTests, nullable!) return aTests").equals("[null]");
 		code_v4("class Test {} Array<Test> a = [new Test()] Test? n = null a[0] = n! return a").equals("[null]");
 		code_v4("Array<string> a = [] var x = null push(a, x) return a").equals("[null]");
@@ -164,7 +164,7 @@ public class TestV5Types extends TestCommon {
 
 	@Test
 	public void typedContentCheck() throws Exception {
-		section("v5 : contenu d'un Array / Map / Set typé vérifié à la conversion depuis any (#5384)");
+		section("v5 : contenu d'un Array / Map / Set typé vérifié à la conversion depuis any");
 		// Le cas du forum : l'erreur tombe à l'affectation, plus à la lecture de a[0]
 		code_v5_("Array<integer> a = (=> ['a'])() return 1").error(Error.IMPOSSIBLE_CAST);
 		code_strict_v5_("Array<integer> a = (=> ['a'])() return 1").error(Error.IMPOSSIBLE_CAST);
@@ -191,7 +191,7 @@ public class TestV5Types extends TestCommon {
 		code_v5_("var x = [1, 'b'] return x as Array<integer>").error(Error.IMPOSSIBLE_CAST);
 		code_v5_("var x = [1, 'b'] Array<integer>? a = x return 1").error(Error.IMPOSSIBLE_CAST);
 
-		section("v5 : contenu conforme, ou rien à vérifier (#5384)");
+		section("v5 : contenu conforme, ou rien à vérifier");
 		code_v5_("Array<integer> a = (=> [1, 2])() return a").equals("[1, 2]");
 		code_v5_("Array<real> a = (=> [1, 2.5])() return a").equals("[1, 2.5]");
 		code_v5_("class A {} class B extends A {} Array<A> a = (=> [new A(), new B()])() return a.count()").equals("2");
@@ -212,7 +212,7 @@ public class TestV5Types extends TestCommon {
 		code_v4("Map<string, Array<integer>> a = (=> ['a': [1, 2], 'b': []])() return a").ops(10);
 		code_v5_("Map<string, Array<integer>> a = (=> ['a': [1, 2], 'b': []])() return a").ops(14);
 
-		section("v1-4 : le contenu n'est vérifié qu'à la lecture (#5384)");
+		section("v1-4 : le contenu n'est vérifié qu'à la lecture");
 		code_v4("Array<integer> a = (=> ['a'])() return a").equals("[\"a\"]");
 		code_v4("Array<integer> a = (=> ['a'])() return a[0]").error(Error.IMPOSSIBLE_CAST);
 		code_v4("Map<string, integer> m = (=> ['a': true])() return m").equals("[\"a\" : true]");

@@ -149,7 +149,7 @@ public class ClassLeekValue extends FunctionLeekValue<Object> {
 		private final boolean checked;
 
 		GenericMethod(String method, ClassLeekValue fromClass, boolean checked) {
-			// Nommée pour que `string(a.m)` affiche `#Function A.m` et non `#Anonymous Function` (#5042)
+			// Nommée pour que `string(a.m)` affiche `#Function A.m` et non `#Anonymous Function`
 			super(1, "#Function " + ClassLeekValue.this.name + "." + method);
 			this.method = method;
 			this.fromClass = fromClass;
@@ -252,7 +252,7 @@ public class ClassLeekValue extends FunctionLeekValue<Object> {
 
 	/**
 	 * Méthode LIÉE à un objet : `t.m` capture son receveur comme une fermeture et s'appelle
-	 * donc avec les seuls arguments de la méthode, `f(5, 6)` et non `f(t, 5, 6)` (#5133).
+	 * donc avec les seuls arguments de la méthode, `f(5, 6)` et non `f(t, 5, 6)`.
 	 * C'est ce que dit déjà le TYPE de `t.m` (la signature de la méthode, sans receveur) ;
 	 * la valeur renvoyée, elle, était la méthode générique non liée, d'où l'incohérence.
 	 * La forme non liée reste accessible par la classe : `A.m(objet, 5, 6)`.
@@ -270,7 +270,7 @@ public class ClassLeekValue extends FunctionLeekValue<Object> {
 	/**
 	 * Chaque accès `t.m` crée une NOUVELLE méthode liée : il lui faut une égalité de valeur,
 	 * sans quoi `t.m == t.m` vaut false et un Set ou une Map ne retrouve jamais la méthode
-	 * qu'on y a rangée (#5242). Deux méthodes liées sont égales si elles portent le même nom
+	 * qu'on y a rangée. Deux méthodes liées sont égales si elles portent le même nom
 	 * sur le MÊME objet (identité, comme `==` entre objets). Le hash reprend celui de l'objet,
 	 * son id, déterministe d'un combat à l'autre.
 	 */
@@ -296,7 +296,7 @@ public class ClassLeekValue extends FunctionLeekValue<Object> {
 			if (m == null) {
 				// Référence passée à une fonction d'ordre supérieur (arrayMap, etc.) qui appelle
 				// le callback avec (élément, index, tableau) : on choisit la surcharge la plus
-				// proche et on ajuste les arguments, comme pour les méthodes statiques (#11714).
+				// proche et on ajuste les arguments, comme pour les méthodes statiques.
 				target = nearestOverload(arguments.length, getArgumentsCount(), n -> findMethod(method + "_" + n) != null);
 				if (target < 0) {
 					ai.addSystemLog(leekscript.AILog.ERROR, Error.UNKNOWN_METHOD, new String[] { name, createMethodError(method + "_" + arguments.length) });
@@ -328,7 +328,7 @@ public class ClassLeekValue extends FunctionLeekValue<Object> {
 
 	public void addGenericStaticMethod(String method) {
 		// Toutes les surcharges (u_<method>_<arité>) sont déjà enregistrées ici : on lit les
-		// arités disponibles pour que la référence se comporte comme une vraie fonction (#11714).
+		// arités disponibles pour que la référence se comporte comme une vraie fonction.
 		final String prefix = "u_" + method + "_";
 		int max = -1;
 		for (var key : staticMethods.keySet()) {

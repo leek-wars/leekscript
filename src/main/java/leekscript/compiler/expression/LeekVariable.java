@@ -620,7 +620,7 @@ public class LeekVariable extends Expression {
 	/**
 	 * Lue par `u_x.get()` d'un Box ou d'un Wrapper (cf writeJavaCode) : un Long pour un integer.
 	 * Idem pour un itérateur de foreach, déclaré boxé (cf hasBoxedSlot). Sauf narrowing, que
-	 * writeNarrowed convertit (#5300) ; narrowée depuis `T?` et lue telle quelle (cf
+	 * writeNarrowed convertit ; narrowée depuis `T?` et lue telle quelle (cf
 	 * readsNarrowedRaw), la lecture reste boxée.
 	 */
 	@Override
@@ -687,7 +687,7 @@ public class LeekVariable extends Expression {
 	 * `x <op>= v`, `x = v` ou `x++` sur une variable en Box passe par une méthode du Box (ou du
 	 * Wrapper d'une variable capturée) qui renvoie un Object, quel que soit le type de la variable :
 	 * add_eq, set, coalesce_eq… Sauf `/=` hors v1 (div_eq rend un double, mais pas arithmetic_eq,
-	 * cf compileConvertedArithmetic) et les incréments d'un Box<T>, qui rendent T (#5300).
+	 * cf compileConvertedArithmetic) et les incréments d'un Box<T>, qui rendent T.
 	 */
 	public boolean writesObjectThroughBox(int operator, int version) {
 		if (!isBoxSlot()) return false;
@@ -701,7 +701,7 @@ public class LeekVariable extends Expression {
 	 * Box<T> les rend en T) : locale capturée, argument capturé en v1, argument d'une fonction
 	 * anonyme (en Box, il est capturé ou en v1) (cf FunctionBlock, AnonymousFunctionBlock),
 	 * paramètre par référence ou à valeur par défaut en v1 et itérateur de foreach en v1
-	 * (cf isUntypedBox) (#5325).
+	 * (cf isUntypedBox).
 	 */
 	private boolean inUntypedBox(int version) {
 		if (declaration == null) return false;
@@ -712,7 +712,7 @@ public class LeekVariable extends Expression {
 
 	// Émet le mot-clé `class`. Dans une méthode d'instance (ou un constructeur), il
 	// doit désigner la classe *runtime* de l'objet courant — sinon un `class` hérité
-	// d'une classe parente renverrait toujours la classe parente (bug #2619 :
+	// d'une classe parente renverrait toujours la classe parente (bug :
 	// class.name affichait "A" au lieu de "B"). On le résout donc comme `this.class`
 	// via classOf(...). Dans une méthode statique il n'y a pas de `this` : on garde la
 	// classe englobante (compile-time).
@@ -735,7 +735,7 @@ public class LeekVariable extends Expression {
 			writer.addCode(writer.ref(classDeclaration.getParent().getModule()) + "u_" + classDeclaration.getParent().getInternalName());
 		} else if (type == VariableType.FIELD) {
 			// Le champ Java garde son type déclaré : sans cast, `if (m instanceof B) m.doStuff()`
-			// cherche la méthode de B sur une variable de type A → « cannot find symbol » (#4933).
+			// cherche la méthode de B sur une variable de type A → « cannot find symbol ».
 			writeNarrowed(mainblock, writer, javaField(mainblock));
 		} else if (type == VariableType.STATIC_FIELD && mainblock.getWordCompiler().getCurrentClassVariable() != null) {
 			// Champ static final à initialiseur littéral : inliné, comme les
@@ -750,7 +750,7 @@ public class LeekVariable extends Expression {
 			// Un champ statique est stocké en Object : une valeur rangée par un chemin
 			// dynamique (`/=`, `??=`…) peut être un Long ou un Double. Pour big_integer
 			// on convertit au lieu de caster, sinon la lecture jette une
-			// ClassCastException (IMPOSSIBLE_CAST). (#bigint #4908)
+			// ClassCastException (IMPOSSIBLE_CAST).
 			var read = staticFieldRead(mainblock, writer);
 			if (variableType == Type.BIG_INT) {
 				writer.addCode("BigIntegerValue.valueOf(" + writer.getAIThis() + ", " + read + ")");
@@ -1122,7 +1122,7 @@ public class LeekVariable extends Expression {
 		// (le Java prend rfunction_x même sur une globale du même nom : cas laissé à javac)
 		if (redefined == null && isRedefinedFunction(mainblock)) throw new Unsupported("fonctions redéfinies");
 		if (redefined != null || isBoxSlot()) {
-			// `b` n'est évaluée que si la variable est null (#5300) ; fonction redéfinie : sa boîte rfunction_x
+			// `b` n'est évaluée que si la variable est null ; fonction redéfinie : sa boîte rfunction_x
 			BytecodeWriter.Slot box = redefined != null ? redefined : type == VariableType.GLOBAL ? bytecodeGlobalField(writer) : bytecodeBox(mainblock, writer);
 			if (box == null) throw new Unsupported("??= sur une boîte " + type);
 			boolean lazy = !ConstantFolder.isHarmlessValue(expr, mainblock.getWordCompiler().getCurrentClass());
@@ -1563,7 +1563,7 @@ public class LeekVariable extends Expression {
 	 * BigIntegerValue : sans conversion, `b = 5` y range un Long et la lecture
 	 * suivante, castée en BigIntegerValue par le code généré, jette une
 	 * ClassCastException. Limité à big_integer : les autres types ont toujours été
-	 * stockés tels quels par ce chemin. (#bigint #4908)
+	 * stockés tels quels par ce chemin.
 	 */
 	private void writeStaticFieldValue(MainLeekBlock mainblock, JavaWriter writer, Expression expr) {
 		var fieldType = getJavaDeclarationType();
@@ -1579,8 +1579,8 @@ public class LeekVariable extends Expression {
 	 * nombre primitif : la réaffectation passe par add()/sub(), qui renvoient un Object.
 	 * Sans conversion vers le type déclaré, `integer | real x = 5; x++` émettait
 	 * `u_x = add(u_x, 1l)` sur un `Number u_x`, rejeté par javac (« Object cannot be
-	 * converted to Number ») et donc COMPILE_JAVA : l'IA ne compilait plus du tout
-	 * (issue #5052). On applique la même conversion que `x += 1` (cf compileAddEq).
+	 * converted to Number ») et donc COMPILE_JAVA : l'IA ne compilait plus du tout.
+	 * On applique la même conversion que `x += 1` (cf compileAddEq).
 	 *
 	 * La forme suffixe renvoie l'ancienne valeur en défaisant l'opération à l'extérieur
 	 * de l'affectation, d'où l'opérateur inverse autour. `parenthesis` ne concerne que la
@@ -1619,7 +1619,7 @@ public class LeekVariable extends Expression {
 	 * variante bigOr/bigAnd/bigXor/bigShl/bigShr/bigIntdiv qui renvoie un BigIntegerValue :
 	 * les variantes long (bor/band/bxor/shl/shr/ushr/intdiv) renvoient un long et
 	 * casseraient la réaffectation (« long cannot be converted to
-	 * BigIntegerValue »). (#bigint #4477)
+	 * BigIntegerValue »).
 	 *
 	 * L'emplacement compte autant que la valeur : `big_integer?` est déclaré
 	 * BigIntegerValue en Java (cf CompoundType.getJavaName), sans être BIG_INT.
@@ -1628,9 +1628,9 @@ public class LeekVariable extends Expression {
 		if (this.variableType != Type.BIG_INT && javaSlotType().assertNotNull() != Type.BIG_INT) {
 			// Peut-être un big_integer (any, union) : la promotion se décide au runtime,
 			// sinon un big_integer rangé dans une globale ou un champ `any` est tronqué
-			// à 64 bits par longint(). (#bigint #4908) Pas sur un champ Java integer ou real,
+			// à 64 bits par longint(). Pas sur un champ Java integer ou real,
 			// qui ne recevrait pas l'Object rendu : en strict, la référence à une globale non
-			// typée analysée avant l'inférence de son type, ou après une affectation, est any (#5321).
+			// typée analysée avant l'inférence de son type, ou après une affectation, est any.
 			var slot = type == VariableType.GLOBAL && this.variable != null ? slotType() : javaSlotType();
 			return mayBeBigInt(this.variableType) && !slot.isPrimitiveNumber() ? longMethod + "Any" : longMethod;
 		}
@@ -1647,7 +1647,7 @@ public class LeekVariable extends Expression {
 
 	/**
 	 * Plus large que la règle des opérateurs simples (LeekExpression.bitResultType) : `x |= v`
-	 * sur un any passe par la variante any depuis #4908, `x | v` reste sur 64 bits.
+	 * sur un any passe par la variante any désormais, `x | v` reste sur 64 bits.
 	 */
 	private static boolean mayBeBigInt(Type type) {
 		return type == Type.ANY || type instanceof CompoundType ct && ct.getTypes().contains(Type.BIG_INT);
@@ -1660,7 +1660,7 @@ public class LeekVariable extends Expression {
 	 * analysées avant les globales). Le champ Java de la globale est pourtant
 	 * déclaré avec le type inféré : on lit le type canonique (`this.variable`)
 	 * pour rester cohérent et éviter un COMPILE_JAVA "Object cannot be converted
-	 * to long". (#4339)
+	 * to long".
 	 */
 	private Type globalCastType() {
 		return this.variable != null ? this.variable.getType() : this.variableType;
@@ -1675,7 +1675,7 @@ public class LeekVariable extends Expression {
 	 * Cible de la conversion de `g = v` (v2+) : le type de la variable de la globale. En strict,
 	 * une globale non typée prend le type de sa valeur, avec lequel son champ Java est déclaré
 	 * (cf slotType), mais une affectation remet sa variable à any (LeekExpression, ASSIGN) : `v`
-	 * s'écrivait alors tel quel, et `g = f()` rangeait un Object dans un `long` (#5322). Le type
+	 * s'écrivait alors tel quel, et `g = f()` rangeait un Object dans un `long`. Le type
 	 * du champ devient la cible quand javac n'y accepterait pas `v` : un Object, un autre
 	 * primitif. Une valeur que le champ reçoit déjà s'écrit comme avant. C'est la règle de javac
 	 * et non celle de JavaWriter (types égaux) : un `long` entre tel quel dans un champ `double`.
@@ -1726,7 +1726,7 @@ public class LeekVariable extends Expression {
 	 * primitif déclaré avec ce type, ou avec son type boîte (`Long`/`Double`), que javac
 	 * incrémente aussi. Une variable narrowée vers integer mais déclarée `Object`
 	 * (`Array | integer`) ne l'accepte pas : `ops(u_x++, 1)` donne « bad operand type
-	 * Object for unary operator '++' », le même COMPILE_JAVA que #5052.
+	 * Object for unary operator '++' », le même COMPILE_JAVA que pour `+=`.
 	 */
 	private boolean hasPrimitiveJavaSlot(int version) {
 		if (!this.variableType.isPrimitiveNumber()) return false;
@@ -2222,7 +2222,7 @@ public class LeekVariable extends Expression {
 		if (operator != null && type != VariableType.FIELD && hasNativeBitSlot(mainblock.getVersion())) {
 			writer.addCode(slot + " " + operator + "= ");
 			// Opérande entier (Long compris, que javac déboxe) ou Object converti : Java inchangé.
-			// Un any, un real… passent par longint() comme sur une locale (#5321).
+			// Un any, un real… passent par longint() comme sur une locale.
 			if (type == VariableType.GLOBAL && (expr.hasObjectJavaResult() || writtenType(mainblock, expr).assertNotNull() == Type.INT)) {
 				writer.compileTyped(mainblock, expr, Type.INT, false);
 			} else {
@@ -2300,13 +2300,13 @@ public class LeekVariable extends Expression {
 	public void compileCoalesceEq(MainLeekBlock mainblock, JavaWriter writer, Expression expr, boolean parenthesis) {
 		// a ??= b  =>  a = (a != null) ? a : b
 		// Variable dans un Box (Wrapper si une closure la capture), argument compris comme pour
-		// `+=` (#5300) : Box.coalesce_eq. Fonction système redéfinie : Box `rfunction_<nom>`,
+		// `+=` : Box.coalesce_eq. Fonction système redéfinie : Box `rfunction_<nom>`,
 		// quel que soit le VariableType (cf. isRedefinedFunction).
 		var box = isRedefinedFunction(mainblock) ? localName(mainblock)
 			: isBoxSlot() ? (type == VariableType.GLOBAL ? globalName(writer) : "u_" + token.getWord())
 			: null;
 		if (box != null) {
-			// `b` n'est évaluée que si la variable est null (#5300)
+			// `b` n'est évaluée que si la variable est null
 			boolean lazy = !ConstantFolder.isHarmlessValue(expr, mainblock.getWordCompiler().getCurrentClass());
 			writer.addCode(box + ".coalesce_eq(" + (lazy ? box + ".get() == null ? " : ""));
 			expr.writeJavaCode(mainblock, writer, false);
@@ -2316,7 +2316,7 @@ public class LeekVariable extends Expression {
 
 		// Un champ statique n'est pas un champ Java de la ClassLeekValue : il faut
 		// passer par getField/setField. Sans ça le Java généré ne compile pas
-		// (« cannot find symbol: variable b »), pour tous les types. (#4908)
+		// (« cannot find symbol: variable b »), pour tous les types.
 		if (type == VariableType.STATIC_FIELD) {
 			var clazz = mainblock.getWordCompiler().getCurrentClassVariable();
 			var read = clazz + ".getField(\"" + token.getWord() + "\")";
@@ -2349,7 +2349,7 @@ public class LeekVariable extends Expression {
 		if (parenthesis) writer.addCode("(");
 		if (javaSlotType().isPrimitive()) {
 			// Emplacement Java primitif (integer, real, boolean) : jamais null, `b` n'est pas
-			// évaluée. `x != null` n'y compilerait pas (#5300) : on garde l'affectation, à l'identique.
+			// évaluée. `x != null` n'y compilerait pas : on garde l'affectation, à l'identique.
 			writer.addCode(varName + " = " + varName);
 		} else {
 			writer.addCode(varName + " = ");

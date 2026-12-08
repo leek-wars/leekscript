@@ -12,7 +12,7 @@ public class TestGlobals extends TestCommon {
 
 		@Test
 	public void testShadowing() throws Exception {
-		section("Variable shadowing (#4237)");
+		section("Variable shadowing");
 		// En v5, une variable locale peut masquer une FONCTION ou une GLOBALE homonyme ; erreur dure en v1-4.
 		code_v5("function foo() { return 1 } if (true) { var foo = 2 return foo } return 0").equals("2");
 		code_v2_4("function foo() { return 1 } if (true) { var foo = 2 return foo } return 0").error(Error.VARIABLE_NAME_UNAVAILABLE);
@@ -68,18 +68,18 @@ public class TestGlobals extends TestCommon {
 
 	@Test
 	public void testGlobals_duplicateName() throws Exception {
-		// #2863 : l'erreur VARIABLE_NAME_UNAVAILABLE partait sans paramètre,
+		// l'erreur VARIABLE_NAME_UNAVAILABLE partait sans paramètre,
 		// l'éditeur affichait le gabarit brut « Ce nom de variable « {0} » est indisponible »
-		section("Duplicate global name (#2863)");
+		section("Duplicate global name");
 		code("global test global test").errorWith(Error.VARIABLE_NAME_UNAVAILABLE, "test");
 		code("global a, a").errorWith(Error.VARIABLE_NAME_UNAVAILABLE, "a");
 	}
 
 	@Test
 	public void testGlobals_typedArrayAssignmentLegacy() throws Exception {
-		// #4465 : en v1-3, l'affectation indexée sur un tableau typé `Array` émettait
+		// en v1-3, l'affectation indexée sur un tableau typé `Array` émettait
 		// `.putv4(...)`, inexistant sur LegacyArrayLeekValue -> COMPILE_JAVA.
-		section("Typed Array assignment in legacy versions (#4465)");
+		section("Typed Array assignment in legacy versions");
 		code_v1_3("global Array t = [] t[0] = 42 return t[0]").equals("42");
 		code_v1_3("global Array t = [] t[5] = 12 return t[5]").equals("12");
 		code_v1_3("global Array t = [] t['a'] = 7 return t['a']").equals("7");
@@ -139,11 +139,11 @@ public class TestGlobals extends TestCommon {
 
 	@Test
 	public void testInferredGlobalCompoundInFunction() throws Exception {
-		// #4339 : une globale à type inféré (strict, sans type explicite) réaffectée
+		// une globale à type inféré (strict, sans type explicite) réaffectée
 		// avec `+=`/`-=`/... dans une FONCTION générait du Java invalide : le champ
 		// était typé `long` mais le site d'usage croyait le type `any` (snapshot figé
 		// avant l'inférence) → `g_x = add(g_x, ...)` sans cast → COMPILE_JAVA.
-		section("Inferred global compound-assign inside a function (#4339)");
+		section("Inferred global compound-assign inside a function");
 		code_strict_v4_("global x = 0; function f(any v) { x += v } f(5) return x").equals("5");
 		code_strict_v4_("global x = 10; function f(any v) { x -= v } f(5) return x").equals("5");
 		code_strict_v4_("global x = 2; function f(any v) { x *= v } f(5) return x").equals("10");
@@ -158,9 +158,9 @@ public class TestGlobals extends TestCommon {
 
 	@Test
 	public void testGlobals_bitAssignNonIntegerOperand() throws Exception {
-		// #5321 : `g |= v` sur une globale integer émettait l'opérateur Java natif sans convertir
+		// `g |= v` sur une globale integer émettait l'opérateur Java natif sans convertir
 		// un opérande any ou real (« bad operand types for binary operator '|' ») : COMPILE_JAVA.
-		section("Bit compound assignment on an integer global with an any or real operand (#5321)");
+		section("Bit compound assignment on an integer global with an any or real operand");
 		code_v2_("global integer gb = 7; var r = 3; gb |= r; return gb").equals("7");
 		code_v2_("global integer gb = 12; var r = 10; gb &= r; return gb").equals("8");
 		code_v2_("global integer gb = 12; var r = 10; gb ^= r; return gb").equals("6");
@@ -181,11 +181,11 @@ public class TestGlobals extends TestCommon {
 
 	@Test
 	public void testGlobals_strictInferredAssignment() throws Exception {
-		// #5322 : en strict, `global g = 9` déclare un champ `long`, mais `g = f()` le traitait
+		// en strict, `global g = 9` déclare un champ `long`, mais `g = f()` le traitait
 		// comme any (la variable revient à any à la première affectation) : `g_g = f_f()` rangeait
-		// un Object dans un long, COMPILE_JAVA. #5324 : en v1, l'initialisation construisait un
+		// un Object dans un long, COMPILE_JAVA. En v1, l'initialisation construisait un
 		// `Box<Object>` pour un champ `Box<Long>`.
-		section("Strict inferred global reassigned (#5322, #5324)");
+		section("Strict inferred global reassigned");
 		code_strict("global n = 0; function f() { n++; return n } global g = 9; g = f(); return g").equals("1");
 		code_strict_v2_("global n = 0; function f() { n++; return n } global g = 9; var r = (g = f()); return [g, r]").equals("[1, 1]");
 		code_strict_v2_("global n = 0; function f() { n++; return n } global g = 9; integer r = (g = f()); return r").equals("1");

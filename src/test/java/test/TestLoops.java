@@ -75,7 +75,7 @@ public class TestLoops extends TestCommon {
 		code("var t = 0; do { t++; return t; } while (t < 5);").equals("1");
 		// Le corps s'exécute au moins une fois et retourne : la suite est du code mort
 		code("var t = 0; do { t++; return t;} while (t < 5); return 2;").error(Error.CANT_ADD_INSTRUCTION_AFTER_BREAK);
-		// #2891 : un corps sans accolades qui est lui-même un bloc sans accolades (`if`, `while`,
+		// un corps sans accolades qui est lui-même un bloc sans accolades (`if`, `while`,
 		// `for`…) fermait le do avant son `while (…)`, lu ensuite comme une nouvelle boucle
 		code("do if (true) debug('test'); while (false); return 1").equals("1");
 		code("var n = 0 do if (true) n++; while (n < 3); return n").equals("3");
@@ -94,7 +94,7 @@ public class TestLoops extends TestCommon {
 
 	@Test
 	public void testForeachIteratorMustBeLocal() throws Exception {
-		section("foreach : variable de boucle non-locale → erreur claire, pas un crash (#3101)");
+		section("foreach : variable de boucle non-locale → erreur claire, pas un crash");
 		// Un champ statique ou d'instance comme variable de boucle (sans `var`) : erreur claire,
 		// comme `for (T.champ in …)`. Avec une clé, il faisait planter le compilateur (NPE).
 		code_v4_("class T { static s = 0 static go() { for (s in [1, 2, 3]) {} return s } } return T.go()").compileError(Error.VARIABLE_NAME_EXPECTED);
@@ -151,7 +151,7 @@ public class TestLoops extends TestCommon {
 	public void testDo_while_missing_condition() throws Exception {
 		section("Do while without closing condition");
 		// Un do sans accolade dont le corps absorbe le while de fermeture laissait
-		// la condition nulle et faisait planter la génération de code (NPE #4375).
+		// la condition nulle et faisait planter la génération de code (NPE).
 		// On attend désormais une erreur de compilation propre.
 		code("do while (true);").error(Error.WHILE_EXPECTED_AFTER_DO);
 		code("var i = 0 do while (i < 10);").error(Error.WHILE_EXPECTED_AFTER_DO);
@@ -335,8 +335,8 @@ public class TestLoops extends TestCommon {
 		code("var x = 'test' for (var x in [1]) {} return x;").errorWith(Error.VARIABLE_NAME_UNAVAILABLE, "x");
 		code("var k = 0 for (var k : var v in [1]) {} return k;").errorWith(Error.VARIABLE_NAME_UNAVAILABLE, "k");
 		// code("var y = '' for k, x in { var x = <> x.insert(4) x } { y += k + ':' + x } y").equals("'0:4'");
-		// DISABLED_code("var fs = [] fs.push(s -> {var sum = 0 for v in s {sum += v} sum}) fs[0](<1, 2>)").equals("3"); // TODO issue #243
-		// DISABLED_code("var fs = [] fs.push(s -> {[for v in s {v}]}) fs[0](<2,1>)").equals("[1, 2]"); // TODO issue #243
+		// DISABLED_code("var fs = [] fs.push(s -> {var sum = 0 for v in s {sum += v} sum}) fs[0](<1, 2>)").equals("3"); // TODO
+		// DISABLED_code("var fs = [] fs.push(s -> {[for v in s {v}]}) fs[0](<2,1>)").equals("[1, 2]"); // TODO
 		// code("var s = 0l for i in [0..1000] { s += i ** 2 } s").equals("333833500");
 		// code("var S = 'salut' var N = [] for var s in S.split('') { N += String.code(s) } N").equals("[115, 97, 108, 117, 116]");
 		code("var tab = [0,1,2,3]; for(var i in tab){ return i; }").equals("0");
@@ -353,7 +353,7 @@ public class TestLoops extends TestCommon {
 
 	@Test
 	public void testFor_implicit_it() throws Exception {
-		section("For implicit it (#358)");
+		section("For implicit it");
 		// Forme courte `for <collection> { ... }` avec variable de boucle implicite `it`, en v5
 		code_v5("var s = 0 for [1, 2, 3] { s += it } return s").equals("6");
 		code_v5("var a = [1, 2, 3, 4] var s = 0 for a { s += it } return s").equals("10");

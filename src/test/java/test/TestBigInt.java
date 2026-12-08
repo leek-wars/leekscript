@@ -171,7 +171,7 @@ public class TestBigInt extends TestCommon {
 
 	@Test
 	public void testBitwiseAssign() throws Exception {
-		section("Assignations composées binaires big_integer (#4477)");
+		section("Assignations composées binaires big_integer");
 		// Variable locale
 		code_v4_("big_integer x = 12L x &= 10 return x").equals("8");
 		code_v4_("big_integer x = 12L x |= 1 return x").equals("13");
@@ -372,14 +372,14 @@ public class TestBigInt extends TestCommon {
 	}
 
 	/**
-	 * #5038 : deux écritures du MÊME décalage doivent coûter le même nombre
+	 * deux écritures du MÊME décalage doivent coûter le même nombre
 	 * d'opérations. Le coût se calculait sur le montant signé, si bien qu'un montant
 	 * négatif — qui décale dans l'autre sens — tombait dans la branche « petit
 	 * décalage » et se facturait 1 op quelle que soit son amplitude.
 	 */
 	@Test
 	public void testShiftCostSymmetry() throws Exception {
-		section("Coût symétrique des décalages (#5038)");
+		section("Coût symétrique des décalages");
 		// `x >> -n` fait le travail de `x << n` : même résultat, même coût
 		// (le montant négatif est préparé hors mesure : le moins unaire est lui-même
 		// une opération, il coûterait 1 op de plus sans rapport avec le décalage)
@@ -409,14 +409,14 @@ public class TestBigInt extends TestCommon {
 	}
 
 	/**
-	 * #4908 : un big_integer rangé dans un emplacement non typé en Java (champ
+	 * un big_integer rangé dans un emplacement non typé en Java (champ
 	 * statique, champ d'objet dynamique, case de tableau, valeur de map, globale,
 	 * box) était tronqué à 64 bits par les opérations binaires composées, ce qui
 	 * faisait ensuite planter la lecture du champ (castée en BigIntegerValue).
 	 */
 	@Test
 	public void testCompoundAssignOnUntypedSlots() throws Exception {
-		section("Opérations composées sur des emplacements non typés (#4908)");
+		section("Opérations composées sur des emplacements non typés");
 
 		// Le repro du rapport
 		code_v4_("class Z { private static BigInteger bigInt = 0L; public static BigInteger t() { debug(Z.bigInt); Z.bigInt |= 1; debug(Z.bigInt); return Z.bigInt; } } return Z.t();").equals("1");
@@ -622,10 +622,10 @@ public class TestBigInt extends TestCommon {
 		code_v4_("function f(real x) { return x; } Array<big_integer> a = [10L]; return [f(a[0] /= 4), a[0]];").equals("[2.5, 2]");
 	}
 
-	/** #4908 : affectations dans un champ statique big_integer (stocké en Object). */
+	/** affectations dans un champ statique big_integer (stocké en Object). */
 	@Test
 	public void testStaticFieldAssign() throws Exception {
-		section("Affectation d'un champ statique big_integer (#4908)");
+		section("Affectation d'un champ statique big_integer");
 		code_v4_("class Z { public static BigInteger b = 0L; } Z.b = 5; return Z.b;").equals("5");
 		code_v4_("class Z { public static BigInteger b = 0L; public static void t() { b = 5; } } Z.t(); return Z.b;").equals("5");
 		code_v4_("class Z { public BigInteger b = 0L; } var z = new Z(); z.b = 5; return z.b;").equals("5");
@@ -642,10 +642,10 @@ public class TestBigInt extends TestCommon {
 		code_v4_("class Z { public static BigInteger b = 10L; } Z.b /= 4; return Z.b + 1;").equals("3");
 	}
 
-	/** #4908 : `??=` sur un champ statique ne compilait pas, quel que soit le type. */
+	/** `??=` sur un champ statique ne compilait pas, quel que soit le type. */
 	@Test
 	public void testCoalesceAssignStaticField() throws Exception {
-		section("`??=` sur un champ statique (#4908)");
+		section("`??=` sur un champ statique");
 		// Un champ statique numérique vaut 0 (pas null) : `??=` ne le remplace donc pas
 		code_v4_("class Z { public static BigInteger b; public static BigInteger t() { b ??= 5; return b; } } return Z.t();").equals("0");
 		code_v4_("class Z { public static BigInteger b = 7L; public static BigInteger t() { b ??= 5; return b; } } return Z.t();").equals("7");
@@ -653,7 +653,7 @@ public class TestBigInt extends TestCommon {
 		code_v4_("class Z { public static integer b = 3; public static integer t() { b ??= 5; return b; } } return Z.t();").equals("3");
 		code_v4_("class Z { public static integer b; } Z.b ??= 5; return Z.b;").equals("0");
 		code_v4("class Z { public static string s; public static string t() { s ??= 'x'; return s; } } return Z.t();").equals("\"x\"");
-		// v5 : un champ string ou Array non initialisé vaut "" / [] et non null (#4635)
+		// v5 : un champ string ou Array non initialisé vaut "" / [] et non null
 		code_v5_("class Z { public static string s; public static string t() { s ??= 'x'; return s; } } return Z.t();").equals("\"\"");
 		code_v4_("class Z { public static b; public static t() { b ??= 5; return b; } } return Z.t();").equals("5");
 		code_v4("class Z { public static Array a; public static Array t() { a ??= [1]; return a; } } return Z.t();").equals("[1]");

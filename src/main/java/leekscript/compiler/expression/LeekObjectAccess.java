@@ -33,10 +33,10 @@ public class LeekObjectAccess extends Expression {
 	private Type warningType = null; // cf getWarningType
 	private boolean isFinal = false;
 	private boolean isLeftValue = true;
-	private boolean optional = false; // accès optionnel `obj?.field` (#2272)
+	private boolean optional = false; // accès optionnel `obj?.field`
 	private LeekVariable variable;
 	private ClassType resolvedOnClassType; // ClassType used for field resolution during analysis
-	private boolean calledAsMethod = false; // cet accès est la cible d'un appel `obj.field(...)` (#2861)
+	private boolean calledAsMethod = false; // cet accès est la cible d'un appel `obj.field(...)`
 
 	// Signalé par LeekFunctionCall avant l'analyse : quand l'accès est appelé, un nom
 	// partagé entre un champ et une méthode doit se résoudre sur la méthode.
@@ -187,7 +187,7 @@ public class LeekObjectAccess extends Expression {
 		boolean isSuper = object instanceof LeekVariable v && v.getVariableType() == VariableType.SUPER;
 		var objectType = object.getType();
 		ClassType objectClassType = objectType instanceof ClassType ct ? ct : null;
-		// #2861 : si un champ et une méthode portent le même nom, getMember privilégie
+		// si un champ et une méthode portent le même nom, getMember privilégie
 		// le champ. Quand cet accès est la cible d'un appel (`obj.nom()`), il doit viser
 		// la méthode, sinon la résolution sur le champ (ex. `private integer`) émet des
 		// erreurs trompeuses (« champ privé », « valeur non appelable »). On ne bascule
@@ -238,12 +238,12 @@ public class LeekObjectAccess extends Expression {
 			if (this.variable != null) {
 				this.type = this.variable.getType();
 				this.isFinal = this.variable.isFinal();
-				// Visibilité de `A.champ` (#4967) : avertissement hors strict pour ne pas refuser
+				// Visibilité de `A.champ` : avertissement hors strict pour ne pas refuser
 				// des IA qui compilaient ; l'appel `A.champ()` est déjà contrôlé par LeekFunctionCall.
 				if (this.variable.getVariableType() == VariableType.STATIC_FIELD && !this.calledAsMethod) {
 					var error = clazz.canAccessStaticField(field.getWord(), compiler.getCurrentClass());
 					if (error != null) {
-						// v5 : erreur dans tous les modes (#2904), l'exécution refuse aussi l'écriture
+						// v5 : erreur dans tous les modes, l'exécution refuse aussi l'écriture
 						var level = compiler.getMainBlock().isStrict() || LanguageFeature.STATIC_FIELD_VISIBILITY.enabledIn(compiler.getVersion()) ? AnalyzeErrorLevel.ERROR : AnalyzeErrorLevel.WARNING;
 						compiler.addError(new AnalyzeError(this.getLocation(), level, error, new String[] { clazz.getName(), field.getWord() }));
 					}
@@ -279,7 +279,7 @@ public class LeekObjectAccess extends Expression {
 		}
 
 		// get type of member
-		// #2861 : quand on a basculé sur la méthode homonyme (appel), on conserve le
+		// quand on a basculé sur la méthode homonyme (appel), on conserve le
 		// type de la méthode déjà posé plus haut ; objectType.member() renverrait le
 		// type du champ (priorité au champ) et rendrait this.type/this.variable
 		// incohérents (type scalaire pour une méthode → faux « non appelable »).
@@ -335,7 +335,7 @@ public class LeekObjectAccess extends Expression {
 		// le résultat est donc explicitement typé `membre | null` (cohérent avec
 		// l'accès indexé optionnel `a?[b]`, cf. LeekArrayAccess). On conserve le type
 		// du membre au lieu de retomber sur ANY, pour que `obj?.methode()` se résolve
-		// correctement en mode strict (#4204) ; l'expression passe par le chemin
+		// correctement en mode strict ; l'expression passe par le chemin
 		// dynamique null-safe et n'est pas assignable.
 		if (optional) {
 			this.type = Type.compound(this.type, Type.NULL);
@@ -351,7 +351,7 @@ public class LeekObjectAccess extends Expression {
 		return field;
 	}
 
-	// #2770 : un champ n'est ni polymorphe ni shadowable (FIELD_ALREADY_EXISTS),
+	// un champ n'est ni polymorphe ni shadowable (FIELD_ALREADY_EXISTS),
 	// donc `super.champ` désigne le même stockage que `this.champ`. `super` seul
 	// s'émet en valeur de classe parente (u_Parent, pour le dispatch de méthodes) :
 	// l'utiliser comme receveur d'un accès CHAMP D'INSTANCE plantait au runtime
@@ -496,7 +496,7 @@ public class LeekObjectAccess extends Expression {
 			writer.addCode(")");
 		} else {
 			// Méthode utilisée comme VALEUR (`obj.m`, `this.m`) : elle passe par le chemin
-			// dynamique ci-dessous, seul à savoir la lier à son receveur (#5133). L'ancien
+			// dynamique ci-dessous, seul à savoir la lier à son receveur. L'ancien
 			// code émettait ici `<classe courante>.getField("m")`, qui ignorait le receveur :
 			// depuis une autre classe, `t.m` cherchait `m` dans la mauvaise classe (null).
 			boolean methodValue = this.variable != null && this.variable.getVariableType() == VariableType.METHOD;
@@ -505,7 +505,7 @@ public class LeekObjectAccess extends Expression {
 					|| (object.getType() instanceof ClassType && !(type instanceof FunctionType)))) {
 				// Accès direct au champ Java, qui garde son type déclaré : si l'analyse a narrowé
 				// le type (instanceof), il faut caster le résultat. Vaut pour `this.champ` comme
-				// pour `obj.champ` (#4933) — seul le receveur diffère.
+				// pour `obj.champ` — seul le receveur diffère.
 				boolean needResultCast = needsNarrowedResultCast();
 				// Champ d'une classe générique instanciée (receveur `Box<integer>`, champ
 				// déclaré `T` -> effacé `Object` en Java) : on caste vers le type concret
@@ -531,14 +531,14 @@ public class LeekObjectAccess extends Expression {
 			} else if (type == Type.BIG_INT) {
 				// Champ lu par le chemin dynamique (Object) : une valeur rangée par
 				// `/=` ou `??=` peut être un Long ou un Double. On convertit au lieu
-				// de caster, sinon ClassCastException. (#bigint #4908)
+				// de caster, sinon ClassCastException.
 				writer.addCode("BigIntegerValue.valueOf(" + writer.getAIThis() + ", ");
 				writeDynamicRead(mainblock, writer);
 				writer.addCode(")");
 			} else if (type == Type.INT || type == Type.REAL) {
 				// Idem pour les champs numériques : `Z.b /= 4` range un Double dans un
 				// champ integer, `Z.r \= 2` un Long dans un champ real. On convertit
-				// plutôt que de caster. (#4908)
+				// plutôt que de caster.
 				writer.addCode("((Number) ");
 				writeDynamicRead(mainblock, writer);
 				writer.addCode(")." + (type == Type.INT ? "longValue()" : "doubleValue()"));
@@ -961,7 +961,7 @@ public class LeekObjectAccess extends Expression {
 	@Override
 	public void compileCoalesceEq(MainLeekBlock mainblock, JavaWriter writer, Expression expr, boolean parenthesis) {
 		var fromClass = mainblock.getWordCompiler().getCurrentClass();
-		// `b` n'est évaluée que si le champ est null (#5300), sauf si l'évaluer ne se voit pas. Le test
+		// `b` n'est évaluée que si le champ est null, sauf si l'évaluer ne se voit pas. Le test
 		// relit l'objet ; s'il ne se relit pas sans effet, sa valeur est gardée dans une locale Java,
 		// celle d'une expression switch
 		boolean lazy = !ConstantFolder.isHarmlessValue(expr, fromClass);

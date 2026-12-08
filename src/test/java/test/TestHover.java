@@ -16,7 +16,7 @@ import leekscript.compiler.exceptions.LeekCompilerException;
  * une erreur du code compte comme analysée (`AIFile.hasBeenAnalyzed()`), avec un arbre
  * à moitié renseigné ; une analyse coupée (AI_TIMEOUT sur une grosse IA) laisse ses
  * tokens posés sans expression typée. Le survol doit tenir dans cet état — pas planter
- * le thread websocket du démon (#3968).
+ * le thread websocket du démon.
  */
 public class TestHover {
 
@@ -59,7 +59,7 @@ public class TestHover {
 
 	@Test
 	public void hoverOnUnanalyzedCode() throws Exception {
-		// Le cas de #3968 : l'objet est un accès indexé, dont le type n'existe qu'après analyse.
+		// Le cas rapporté : l'objet est un accès indexé, dont le type n'existe qu'après analyse.
 		hoverUnanalyzed("array_access_field", "var tab = [[1]]\ntab[0].foo\n");
 		hoverUnanalyzed("array_access_chain", "var a = [1]\na[0].b.c\n");
 		hoverUnanalyzed("call_field", "var x = getLeek()\nx.life\n");

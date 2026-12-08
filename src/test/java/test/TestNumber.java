@@ -396,7 +396,7 @@ public class TestNumber extends TestCommon {
 		section("Number.operator unary -");
 		code("var a = [12, ''] var b = a[0]; return -b;").equals("-12");
 		code("return -(12 ** 2);").equals("-144");
-		// Un moins collé à un nombre fait partie du littéral : même valeur, sans opération (#2623)
+		// Un moins collé à un nombre fait partie du littéral : même valeur, sans opération
 		code("return -5").equals("-5");
 		code("return -5").ops(0);
 		code("return -2.5").ops(0);
@@ -1341,7 +1341,7 @@ public class TestNumber extends TestCommon {
 		code_v2_4("return sqrt(16)").equals("4.0");
 		code_v1("return sqrt(25)").equals("5");
 		code_v2_4("return sqrt(25)").equals("5.0");
-		// #2428 : integer -> real est un élargissement sûr (UPCAST), pas une
+		// integer -> real est un élargissement sûr (UPCAST), pas une
 		// conversion dangereuse. sqrt(integer) ne doit pas warner en strict.
 		code_strict_v4("return sqrt(4)").noWarning();
 		code_strict_v4("var x = 4; return sqrt(x)").noWarning();

@@ -9,7 +9,7 @@ import leekscript.compiler.exceptions.LeekCompilerException;
 
 /**
  * v5 : valeur ajoutée par `a += x` à un tableau ou un ensemble typé d'élément non nullable,
- * écrite via nonNullElement() comme pour push (#5349). Déjà analysée : ne fait que l'envelopper.
+ * écrite via nonNullElement() comme pour push. Déjà analysée : ne fait que l'envelopper.
  */
 public class NonNullElement extends Expression {
 

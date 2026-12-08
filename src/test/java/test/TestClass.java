@@ -18,7 +18,7 @@ public class TestClass extends TestCommon {
 
 		@Test
 	public void staticFieldVisibilityV5() throws Exception {
-		// #2904 : jusqu'à la v4, écrire un statique privé de l'extérieur passe (avertissement
+		// jusqu'à la v4, écrire un statique privé de l'extérieur passe (avertissement
 		// hors strict). En v5 : erreur à l'analyse, et refus journalisé à l'exécution (valeur inchangée).
 		code_v4("class A { private static d = 1 static get() { return d } } A.d = 8 return A.get()").equals("8");
 		code_v5_("class A { private static d = 1 static get() { return d } } A.d = 8 return A.get()").error(Error.PRIVATE_STATIC_FIELD);
@@ -108,11 +108,11 @@ public class TestClass extends TestCommon {
 
 	@Test
 	public void testClass_typed_global_defined_after() throws Exception {
-		section("Class - typed global with class defined after (#2853)");
+		section("Class - typed global with class defined after");
 		// Une globale typée d'une classe définie plus loin : doit compiler
 		code_v4_("global MyClass var1 = new MyClass(); class MyClass {} return var1 != null").equals("true");
 		// Deux globales typées de la même classe définie plus loin : ne doit plus
-		// faussement déclencher VARIABLE_NAME_UNAVAILABLE (#2853)
+		// faussement déclencher VARIABLE_NAME_UNAVAILABLE
 		code_v4_("global MyClass var1 = new MyClass(); global MyClass var2 = new MyClass(); class MyClass {} return var1 != null && var2 != null").equals("true");
 		// Idem en déclarations séparées avec valeurs ensuite
 		code_v4_("global MyClass a = new MyClass() global MyClass b = new MyClass() class MyClass { public integer x = 7 } return a.x + b.x").equals("14");
@@ -125,7 +125,7 @@ public class TestClass extends TestCommon {
 		code_v2_("class A { public m() { return class.name }} return new A().m()").equals("\"A\"");
 		code_v2_("class A { public static m() { return name }} return A.m()").error(Error.UNKNOWN_VARIABLE_OR_FUNCTION);
 		code_v2_("class A { public static m() { return class.name }} return A.m()").equals("\"A\"");
-		// #2619 : dans une méthode d'instance héritée, `class` doit désigner la classe
+		// dans une méthode d'instance héritée, `class` doit désigner la classe
 		// runtime de l'objet (late static binding), pas la classe où la méthode est définie.
 		code_v2_("class A { public m() { return class.name }} class B extends A {} return new B().m()").equals("\"B\"");
 		code_v2_("class A { public m() { return class }} class B extends A {} return new B().m() == B").equals("true");
@@ -134,7 +134,7 @@ public class TestClass extends TestCommon {
 
 	@Test
 	public void testStaticMethodReference_higherOrder() throws Exception {
-		section("Static method reference passed to higher-order function (#11714)");
+		section("Static method reference passed to higher-order function");
 		// arrayMap appelle le callback avec (élément, index, tableau) : comme une fonction
 		// classique ou un built-in (cos, atan2), une référence de méthode statique doit
 		// ignorer les arguments en trop et retomber sur la surcharge de plus grande arité.
@@ -264,7 +264,7 @@ public class TestClass extends TestCommon {
 
 	@Test
 	public void testMethod_call_via_array_access_typed_param() throws Exception {
-		section("Issue #3719 - Array-access method call with typed parameter");
+		section("Array-access method call with typed parameter");
 		// Untyped parameter — works (méthode privée : jusqu'à la v4 les crochets ne vérifient pas les droits)
 		code_v2_4("class Test { private integer test_fct(a) { return 5 + a } } Test t = new Test(); return t['test_fct'](15)").equals("20");
 		code_v2_("class Test { public integer test_fct(a) { return 5 + a } } Test t = new Test(); return t['test_fct'](15)").equals("20");
@@ -290,7 +290,7 @@ public class TestClass extends TestCommon {
 
 	@Test
 	public void testMethod_default_parameter_conversion() throws Exception {
-		section("Method default parameter type conversion (#4703)");
+		section("Method default parameter type conversion");
 
 		// Élargissement sûr int -> real : un littéral entier comme défaut d'un paramètre
 		// `real` produisait `Double u_x = 12l` (Java non compilable) => crash en combat.
@@ -328,7 +328,7 @@ public class TestClass extends TestCommon {
 
 	@Test
 	public void testField_method_same_name() throws Exception {
-		section("Issue #2861 - champ et méthode homonymes");
+		section("Champ et méthode homonymes");
 		// Appel : `t.monNom()` vise la méthode, sans erreur trompeuse « champ privé /
 		// non appelable » (le champ privé integer ne doit plus intercepter l'appel).
 		code_strict_v2_("class Test { private integer monNom; public integer monNom() { return 7; } } Test t = new Test(); return t.monNom()").equals("7");
@@ -359,15 +359,15 @@ public class TestClass extends TestCommon {
 	}
 
 	/**
-	 * #4268 : foreach sans `var` dont l'itérateur porte le nom d'un champ de classe
+	 * foreach sans `var` dont l'itérateur porte le nom d'un champ de classe
 	 * (ici hérité). preAnalyze trouvait le champ (includeClassMembers=true) et ne
 	 * signalait pas d'erreur, mais analyze résout avec false → iteratorVariable=null
 	 * → NPE dans ForeachBlock.writeJavaCode. Doit produire une erreur propre, pas crasher :
-	 * VARIABLE_NAME_EXPECTED, comme `for (T.champ in …)` (#3101).
+	 * VARIABLE_NAME_EXPECTED, comme `for (T.champ in …)`.
 	 */
 	@Test
 	public void testForeach_iterator_shadows_class_field() throws Exception {
-		section("Issue #4268 - foreach iterator named like a class field (no var)");
+		section("Foreach iterator named like a class field (no var)");
 		// Champ direct
 		code_v2_4("class A { public field = [1, 2, 3] public m() { for (field in field) {} } } return new A().m()").compileError(Error.VARIABLE_NAME_EXPECTED);
 		// Champ hérité (cas exact du rapport : Enemy extends Leek, `cell` défini dans Leek)
@@ -389,7 +389,7 @@ public class TestClass extends TestCommon {
 	}
 
 	/**
-	 * Optional chaining `obj?.field` / `obj?.method()` (#2272) : court-circuite à null
+	 * Optional chaining `obj?.field` / `obj?.method()` : court-circuite à null
 	 * si l'objet est null, sinon accès/appel normal.
 	 */
 	@Test
@@ -421,19 +421,19 @@ public class TestClass extends TestCommon {
 		// Accès optionnel non assignable
 		code_v4_("class A { public x = 1 } var a = new A() a?.x = 5 return a.x").error(Error.CANT_ASSIGN_VALUE);
 		// Appel de méthode optionnel en mode strict : pas de faux warning "may not be
-		// callable" (l'accès optionnel passe par le chemin dynamique null-safe) (#4204)
+		// callable" (l'accès optionnel passe par le chemin dynamique null-safe)
 		code_strict_v4_("class A { a(b) { return b } compute() { return this?.a(5) } } var x = new A() return x.compute()").equals("5");
 		code_strict_v4_("class A { method m() { return 7 } } var a = new A() return a?.m()").noWarning();
 		code_strict_v4_("class A { method add(a, b) { return a + b } } var a = new A() return a?.add(3, 4)").noWarning();
 		// `obj?.field` est typé `membre | null` (et non ANY) : le type du membre est
-		// conservé, exploitable en mode strict, sans faux warning (#4204).
+		// conservé, exploitable en mode strict, sans faux warning.
 		code_strict_v4_("class A { public integer x = 10 } var a = new A() return a?.x + 5").equals("15");
 		code_strict_v4_("class A { public integer x = 10 } var a = new A() return a?.x + 5").noWarning();
 	}
 
 	@Test
 	public void testOptional_call_arguments_short_circuit() throws Exception {
-		section("Optional call: arguments not evaluated when the object is null (#5300)");
+		section("Optional call: arguments not evaluated when the object is null");
 		var a = "global n = 0; function f() { n++; return n } class A { m(p) { return p } } ";
 		code_v2_(a + "var o = null; var r = o?.m(f()); return [r, n]").equals("[null, 0]");
 		code_v2_(a + "var o = new A(); var r = o?.m(f()); return [r, n]").equals("[1, 1]");
@@ -509,13 +509,13 @@ public class TestClass extends TestCommon {
 	}
 
 	/**
-	 * #4908 : un champ statique vit dans une Box (Object), pas dans un champ Java typé.
+	 * un champ statique vit dans une Box (Object), pas dans un champ Java typé.
 	 * Sans valeur initiale il valait donc null même pour un integer/real/boolean, et la
 	 * lecture — qui déballe un long — plantait en IMPOSSIBLE_CAST.
 	 */
 	@Test
 	public void testClass_static_field_defaults() throws Exception {
-		section("Valeur par défaut d'un champ statique typé (#4908)");
+		section("Valeur par défaut d'un champ statique typé");
 		code_v4_("class Z { public static integer b; } return Z.b;").equals("0");
 		code_v4_("class Z { public static real r; } return Z.r;").equals("0.0");
 		code_v4_("class Z { public static boolean f; } return Z.f;").equals("false");
@@ -530,7 +530,7 @@ public class TestClass extends TestCommon {
 		code_v4("class Z { public static Array a; } return Z.a;").equals("null");
 		code_v4("class Z { public static string s; } Z.s ??= 'x'; return Z.s;").equals("\"x\"");
 		code_v4("class Z { public static Array a; } Z.a ??= [1]; return Z.a;").equals("[1]");
-		// v5 : ils reçoivent la valeur par défaut d'une locale, que `??=` ne remplace pas (#4635)
+		// v5 : ils reçoivent la valeur par défaut d'une locale, que `??=` ne remplace pas
 		code_v5_("class Z { public static string s; } return Z.s;").equals("\"\"");
 		code_v5_("class Z { public static Array a; } return Z.a;").equals("[]");
 		code_v5_("class Z { public static string s; } Z.s ??= 'x'; return Z.s;").equals("\"\"");
@@ -573,13 +573,13 @@ public class TestClass extends TestCommon {
 	}
 
 	/**
-	 * #4908 : une opération composée range dans la Box le type que renvoie l'opérateur
+	 * une opération composée range dans la Box le type que renvoie l'opérateur
 	 * (`/=` un real, `\\=` un integer), pas le type déclaré du champ. La lecture doit
 	 * donc convertir au lieu de caster, sinon ClassCastException / IMPOSSIBLE_CAST.
 	 */
 	@Test
 	public void testClass_static_field_numeric_compound() throws Exception {
-		section("Opérations composées sur un champ numérique statique (#4908)");
+		section("Opérations composées sur un champ numérique statique");
 		code_v4_("class Z { public static integer b = 10; } Z.b /= 4; return Z.b;").equals("2");
 		code_v4_("class Z { public static integer b = 10; } Z.b += 1.5; return Z.b;").equals("11");
 		code_v4_("class Z { public static integer b = 10; } Z.b *= 1.5; return Z.b;").equals("15");
@@ -655,24 +655,24 @@ public class TestClass extends TestCommon {
 		code_v4_("class M { public f(integer to = (null)) { return to } } return new M().f()").equals("null");
 		code_v4_("class M { public x constructor(integer x = null) { this.x = x } } return new M().x").equals("null");
 		code_v4_("class M { public x constructor(integer x = null) { this.x = x } } return new M(5).x").equals("5");
-		// Types référence : inchangés (#4703)
+		// Types référence : inchangés
 		code_v4_("class A {} class M { public f(A a = null) { return a } } return new M().f()").equals("null");
 	}
 
 	@Test
 	public void testNew_builtin_and_class_value() throws Exception {
-		// #5041 : `new Function()` émettait new_functionClass(), absent du runtime (idem Class, Value,
+		// `new Function()` émettait new_functionClass(), absent du runtime (idem Class, Value,
 		// JSON, System, String) : COMPILE_JAVA. Ces classes n'ont pas de constructeur au runtime
 		// (UNKNOWN_CONSTRUCTOR), String rend "". Et une classe portée par une valeur (`var x = A`
 		// en strict, `class` dans une méthode d'instance, `(A)`) émettait new_u_x() ou new_(u_A).
-		section("new on a built-in class without constructor (#5041)");
+		section("new on a built-in class without constructor");
 		code_v3_("Function f = new Function(); return f").compileError(Error.UNKNOWN_CONSTRUCTOR);
 		code_v3_("return new Class()").compileError(Error.UNKNOWN_CONSTRUCTOR);
 		code_v3_("return new JSON()").compileError(Error.UNKNOWN_CONSTRUCTOR);
 		code_v3_("return new System()").compileError(Error.UNKNOWN_CONSTRUCTOR);
 		code_v3_("return new Value()").compileError(Error.UNKNOWN_CONSTRUCTOR);
 		code_v3_("return new String()").equals("\"\"");
-		section("new on a class value (#5041)");
+		section("new on a class value");
 		code_strict_v4_("class A {} var x = A; return new x()").equals("A {}");
 		code_strict_v4_("class A { constructor(a) {} } var x = A; return new x(1)").equals("A {}");
 		code_strict_v4_("var x = Array; return new x()").equals("[]");
@@ -689,24 +689,24 @@ public class TestClass extends TestCommon {
 	 */
 	@Test
 	public void testOld_reports_now_handled() throws Exception {
-		section("Old reports (#1452, #2934, #2932, #2937, #2920, #2011, #1323, #1986, #2756)");
-		// #1452 : affecter une classe
+		section("Old reports");
+		// affecter une classe
 		code_v2_("class A {} A = 12").compileError(Error.CANT_ASSIGN_VALUE);
-		// #2934 : paramètre optionnel suivi d'un obligatoire dans une méthode
+		// paramètre optionnel suivi d'un obligatoire dans une méthode
 		code_v2_("class A { test(a = null, b, c) {} }").compileError(Error.DEFAULT_ARGUMENT_NOT_END);
-		// #2932 : surcharges d'une méthode, une seule typée
+		// surcharges d'une méthode, une seule typée
 		code_v2_("class A { public a(b) { return this.a(b, 1) } public a(integer b, integer c) { return b + c } } return new A().a(5)").equals("6");
-		// #2937 : appel non qualifié d'une méthode statique typée depuis une méthode statique
+		// appel non qualifié d'une méthode statique typée depuis une méthode statique
 		code_v2_("class A { static test() { integer dummy = getInt(); return dummy } static integer getInt() { return 7 } } return A.test()").equals("7");
-		// #2920 : champ statique privé écrit depuis une fonction anonyme définie dans la classe
+		// champ statique privé écrit depuis une fonction anonyme définie dans la classe
 		code_v2_("class C { static call(callback) { return id => callback(id) } } class A { public static a = C.call(id => { A.b = id }) private static b; static getB() { return A.b } } A.a(1) return A.getB()").equals("1");
-		// #2011 : `this` comme nom de paramètre
+		// `this` comme nom de paramètre
 		code_v2_("class A { m(this) { return 1 } } return new A().m(5)").compileError(Error.PARAMETER_NAME_EXPECTED);
-		// #1323 : `new Effect()` dans une méthode statique de la classe Effect
+		// `new Effect()` dans une méthode statique de la classe Effect
 		code_v2_("class Effect { static make() { return new Effect() } } return Effect.make()").equals("Effect {}");
-		// #1986 : `or` est un mot réservé (opérateur), pas un nom de méthode
+		// `or` est un mot réservé (opérateur), pas un nom de méthode
 		code_v2_("class A { or(x) { return x } } return new A().or(5)").compileError(Error.VARIABLE_NAME_EXPECTED);
-		// #2756 (2014) : un ternaire entre parenthèses en instruction plantait le poireau
+		// Un ternaire entre parenthèses en instruction plantait le poireau
 		code("(true ? 2 + 2 : 2 + 2); return 1").equals("1");
 		code("var a = 0; (a == 0 ? a++ : a--); return a").equals("1");
 	}

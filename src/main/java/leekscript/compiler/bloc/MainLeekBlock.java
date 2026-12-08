@@ -64,7 +64,7 @@ public class MainLeekBlock extends AbstractLeekBlock {
 	private final Map<String, leekscript.compiler.expression.LeekVariable> mGlobalVars = new HashMap<>();
 	private final HashSet<String> mRedefinedFunctions = new HashSet<String>();
 	private final HashMap<String, FunctionBlock> mFunctions = new HashMap<>();
-	// #4243 : surcharges de fonctions utilisateur (v5), regroupées par nom interne SANS suffixe
+	// surcharges de fonctions utilisateur (v5), regroupées par nom interne SANS suffixe
 	// (préfixe module + nom brut). Une entrée à >1 élément = nom surchargé → dispatch au site d'appel.
 	private final HashMap<String, ArrayList<FunctionBlock>> mOverloadSets = new HashMap<>();
 	private final ArrayList<AnonymousFunctionBlock> mAnonymousFunctions = new ArrayList<AnonymousFunctionBlock>();
@@ -922,7 +922,7 @@ public class MainLeekBlock extends AbstractLeekBlock {
 	public void addFunction(FunctionBlock block) {
 		block.setId(mFunctionId);
 		mFunctionId++;
-		// #4243 : regroupement des surcharges par nom public. La 1ʳᵉ fonction d'un nom garde un suffixe
+		// regroupement des surcharges par nom public. La 1ʳᵉ fonction d'un nom garde un suffixe
 		// vide (nom interne inchangé) ; les suivantes reçoivent `$ov<n>` pour un nom Java unique.
 		var set = mOverloadSets.get(block.publicInternalName());
 		if (set == null) {

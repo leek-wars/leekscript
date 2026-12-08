@@ -40,7 +40,7 @@ import leekscript.runner.AI;
 /**
  * Couverture exhaustive du cache d'inclusions LeekScript et de son invalidation.
  *
- * Issue #3597 : modifier un fichier inclus sans toucher l'entrypoint doit faire
+ * Modifier un fichier inclus sans toucher l'entrypoint doit faire
  * recompiler l'entrypoint au prochain run. Cas courants à couvrir : éditeur web
  * (mtime poussé par le daemon), git pull (mtimes simultanés ou non-monotones),
  * includes transitifs, structures en diamant, etc.
@@ -198,7 +198,7 @@ public class TestIncludeCache {
 		assertEquals("2", run(main));
 	}
 
-	/** Issue #3597 : sub n'existe pas au moment du premier scan, créé après. */
+	/** sub n'existe pas au moment du premier scan, créé après. */
 	@Test
 	public void includeCreatedAfterFirstScanThenModified() throws Exception {
 		String main = writeMain("include(\"sub\");\nreturn f();");

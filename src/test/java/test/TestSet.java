@@ -24,7 +24,7 @@ public class TestSet extends TestCommon {
 	}
 
 	/**
-	 * Littéral set avec intervalle d'entiers `<a..b>` (#2335).
+	 * Littéral set avec intervalle d'entiers `<a..b>`.
 	 */
 	@Test
 	public void testSetStringCost() throws Exception {

@@ -173,7 +173,7 @@ public class TestMap extends TestCommon {
 		code("var a = [1 : 2] integer b = a[1] return b").equals("2");
 		DISABLED_code_v1("var a = [1 : 2] integer b = a[0] return b").error(Error.IMPOSSIBLE_CAST);
 		code_v2_4("var a = [1 : 2] integer b = a[0] return b").equals("0");
-		code_v5_("var a = [1 : 2] integer b = a[0] return b").error(Error.IMPOSSIBLE_CAST); // #5389
+		code_v5_("var a = [1 : 2] integer b = a[0] return b").error(Error.IMPOSSIBLE_CAST);
 		code_strict_v1("var a = [] a[12] = 5 return a").equals("[12 : 5]");
 	}
 
@@ -188,7 +188,7 @@ public class TestMap extends TestCommon {
 	@Test
 	public void testTyped_map_numeric_coercion() throws Exception {
 		section("Typed map numeric coercion");
-		// issue #2872: storing an int into a Map<_, real> must coerce to real
+		// storing an int into a Map<_, real> must coerce to real
 		code_v4("Map<integer, real> m = new Map() m[1] = round(1.5) return m[1]").equals("2.0");
 		code_v4_("Map<integer, real> m = new Map() m[1] = 5 return m[1]").equals("5.0");
 		// Un entier d'un littéral rangé tel quel dans une Map<K, real> se lit en real
@@ -642,7 +642,7 @@ public class TestMap extends TestCommon {
 
 	@Test
 	public void testMapPut_previousValue() throws Exception {
-		section("mapPut renvoie la valeur précédente en LS5 (#3726)");
+		section("mapPut renvoie la valeur précédente en LS5");
 		// LS5 : put() renvoie la valeur PRÉCÉDENTE (null si la clé était absente).
 		code_v5("var m = [1 : 10] return m.put(1, 20)").equals("10");
 		code_v5("var m = [1 : 10] return m.put(2, 30)").equals("null");

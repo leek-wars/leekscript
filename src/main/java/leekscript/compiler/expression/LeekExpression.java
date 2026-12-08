@@ -875,7 +875,7 @@ public class LeekExpression extends Expression {
 			}
 			if (mainblock.getWordCompiler().getVersion() >= 4) {
 				// Deux Long (variables en Box) : le `==` de Java comparerait les références, ils passent
-				// par equals_equals comme deux valeurs any (#5300)
+				// par equals_equals comme deux valeurs any
 				if (mExpression1.getType() == Type.INT && mExpression2.getType() == Type.INT && !(mExpression1.hasBoxedJavaResult() && mExpression2.hasBoxedJavaResult())) {
 					if (parenthesis) writer.addCode("(");
 					writer.getInt(mainblock, mExpression1, true);
@@ -1028,7 +1028,7 @@ public class LeekExpression extends Expression {
 			var left = coalesceLeft();
 			if (left instanceof CoalesceValue) {
 				// `a` peut avoir un effet de bord : évalué une seule fois, sa valeur est liée par le
-				// motif (faux sur null) puis reprise dans la branche (#5300)
+				// motif (faux sur null) puis reprise dans la branche
 				writer.addCode(" instanceof Object " + CoalesceValue.NAME + " ? ");
 			} else {
 				writer.addCode(" != null ? ");
@@ -1131,7 +1131,7 @@ public class LeekExpression extends Expression {
 			mExpression1.compileCoalesceEq(mainblock, writer, mExpression2, parenthesis);
 			return;
 		case Operators.ADDASSIGN: {
-			// v5 : `a += x` sur un Array ou un Set d'élément non nullable refuse null comme push (#5349)
+			// v5 : `a += x` sur un Array ou un Set d'élément non nullable refuse null comme push
 			var target = mExpression1.getType();
 			var value = mExpression2;
 			if ((target instanceof ArrayType || target instanceof SetType) && JavaWriter.checksNullElement(mainblock, target.element(), value)) {
@@ -1336,7 +1336,7 @@ public class LeekExpression extends Expression {
 			if (mExpression2 instanceof LeekExpression e && e.getOperator() == Operators.REFERENCE) return mExpression1.bytecodeAssign(mainblock, writer, mOperator, e.mExpression2);
 			return mExpression1.bytecodeSetCopy(mainblock, writer, mExpression2);
 		case Operators.ADDASSIGN: {
-			// v5 : `a += x` sur un Array ou un Set d'élément non nullable contrôle x comme un push (#5349)
+			// v5 : `a += x` sur un Array ou un Set d'élément non nullable contrôle x comme un push
 			var target = mExpression1.getType();
 			Expression value = mExpression2;
 			if ((target instanceof ArrayType || target instanceof SetType) && JavaWriter.checksNullElement(mainblock, target.element(), value)) value = new NonNullElement(value, target.element());
@@ -1381,7 +1381,7 @@ public class LeekExpression extends Expression {
 			return new JExpr.Cond(test, new JExpr.Read(elvis), otherwise);
 		}
 		case Operators.COALESCE: {
-			// a ?? b == (a != null) ? a : b, `a` lié une seule fois s'il a un effet de bord (#5300)
+			// a ?? b == (a != null) ? a : b, `a` lié une seule fois s'il a un effet de bord
 			if (!mExpression1.getType().canBeNull()) return writer.expr(mainblock, mExpression1);
 			var load = writer.compileLoad(mainblock, mExpression1);
 			var left = coalesceLeft();
@@ -1525,7 +1525,7 @@ public class LeekExpression extends Expression {
 
 		// Short-circuit narrowing: for &&, apply true narrowings from e1 when analyzing e2
 		// e.g., x != null && x.toto() → x is non-null when evaluating x.toto()
-		// Properties too: this.x != null && f(this.x), A.X != null && f(A.X) (#5303)
+		// Properties too: this.x != null && f(this.x), A.X != null && f(A.X)
 		if (mExpression2 != null) {
 			if (mOperator == Operators.AND && mExpression1 != null) {
 				var saved = NarrowingInfo.extract(mExpression1).applyTrue(compiler.getCurrentBlock());
@@ -1553,7 +1553,7 @@ public class LeekExpression extends Expression {
 						compiler.addError(new AnalyzeError(getLocation(), AnalyzeErrorLevel.ERROR, Error.CANNOT_ASSIGN_FINAL_FIELD));
 					}
 				} else if (mExpression1 instanceof LeekVariable variable) {
-					// #5176 : un champ STATIQUE final n'a pas de constructeur où
+					// un champ STATIQUE final n'a pas de constructeur où
 					// s'initialiser (seul son initialiseur de déclaration le peut) :
 					// l'exemption du constructeur, elle, ne vaut que pour un champ
 					// d'instance. Sans ce cas, `S = …` dans une méthode statique ne
@@ -1577,7 +1577,7 @@ public class LeekExpression extends Expression {
 			mExpression2 = withoutNonNullAssertion(mExpression2);
 			if (mExpression2.isFinal()) {
 				// `S++` sur un champ statique final était déjà refusé, mais sous le
-				// libellé « valeur finale » : c'est bien un CHAMP (#5176).
+				// libellé « valeur finale » : c'est bien un CHAMP.
 				if (mExpression2 instanceof LeekObjectAccess || isStaticFieldTarget(mExpression2)) {
 					compiler.addError(new AnalyzeError(getLocation(), AnalyzeErrorLevel.ERROR, Error.CANNOT_ASSIGN_FINAL_FIELD));
 				} else {
@@ -1895,7 +1895,7 @@ public class LeekExpression extends Expression {
 	/**
 	 * Relire l'expression rend la même valeur, sans effet de bord ni coût : variable, littéral, ou
 	 * champ d'une expression elle-même pure. Un appel, une écriture ou un incrément, non ; un
-	 * élément non plus, dont la lecture est facturée (#5300).
+	 * élément non plus, dont la lecture est facturée.
 	 */
 	private static boolean isPureRead(Expression expression) {
 		var e = expression.trim();

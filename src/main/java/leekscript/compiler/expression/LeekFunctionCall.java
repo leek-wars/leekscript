@@ -86,7 +86,7 @@ public class LeekFunctionCall extends Expression {
 	// #43 T3 (monomorphisation) : variante spécialisée vers laquelle ce site d'appel dispatche
 	// (selon le profil de types de ses arguments). null = appel de la fonction générique.
 	private FunctionBlock resolvedVariant = null;
-	// #4243 : surcharge sélectionnée pour ce site (nom Java + types de params utilisés au codegen).
+	// surcharge sélectionnée pour ce site (nom Java + types de params utilisés au codegen).
 	// null = nom non surchargé. Le codegen substitue user_function par cette surcharge.
 	private FunctionBlock resolvedOverload = null;
 	// @tailrec : vrai si cet appel est l'expression directe d'un `return` non
@@ -699,7 +699,7 @@ public class LeekFunctionCall extends Expression {
 					writer.addCode("callObjectAccessNullSafe(");
 					object.writeJavaCode(mainblock, writer, false);
 				} else {
-					// Les arguments ne sont évalués que si l'objet n'est pas null (#5300). L'objet est
+					// Les arguments ne sont évalués que si l'objet n'est pas null. L'objet est
 					// lié par le motif, sous un nom unique : un argument peut contenir un autre `?.`,
 					// et `$` n'entre dans aucun nom LeekScript, donc dans aucun champ qu'il masquerait.
 					var receiver = "$o" + writer.nextId(mainblock);
@@ -715,7 +715,7 @@ public class LeekFunctionCall extends Expression {
 				// Super qualifié (u_Class.super) : dans une fonction anonyme, le code est
 				// généré dans une classe interne Java (FunctionLeekValue) où le `super` nu
 				// désignerait la classe de base de la closure et non le parent de la classe
-				// utilisateur (issue #4070).
+				// utilisateur.
 				writer.addCode(mainblock.getWordCompiler().getCurrentClassVariable() + ".super.u_" + field + "(");
 				addComma = false;
 				typedArguments = true;
@@ -846,7 +846,7 @@ public class LeekFunctionCall extends Expression {
 			// writer.addCode(".callConstructor(u_this");
 
 			// Qualifié pour la même raison que super.method() : valable aussi depuis
-			// une fonction anonyme (classe interne Java) du constructeur (issue #4070).
+			// une fonction anonyme (classe interne Java) du constructeur.
 			writer.addCode(mainblock.getWordCompiler().getCurrentClassVariable() + ".super.init(");
 			addComma = false;
 			typedArguments = true;
@@ -882,7 +882,7 @@ public class LeekFunctionCall extends Expression {
 		} else if (mExpression instanceof LeekVariable && ((LeekVariable) mExpression).getVariableType() == VariableType.FUNCTION) {
 			// Bloc résolu en preAnalyze (module-aware) ; fallback main-context.
 			user_function = ((LeekVariable) mExpression).getResolvedFunction(mainblock);
-			// #4243 : utiliser la surcharge sélectionnée à l'analyse (nom Java + types de params).
+			// utiliser la surcharge sélectionnée à l'analyse (nom Java + types de params).
 			if (resolvedOverload != null) user_function = resolvedOverload;
 			// Fonction générique : la méthode Java est effacée (retour `Object`). On
 			// caste vers le type de retour concret inféré pour que le code appelant
@@ -976,7 +976,7 @@ public class LeekFunctionCall extends Expression {
 						// Paramètre typé (ex. `Array x`) : la signature Java générée utilise le
 						// type concret, donc un argument ANY (`var` -> Box<Object>) doit être
 						// converti comme en V2+, sinon « incompatible types » à la compilation
-						// Java (#2743). Les paramètres non typés gardent le chargement L-value.
+						// Java. Les paramètres non typés gardent le chargement L-value.
 						var argType = functionType.getArgument(mParameters.size(), i);
 						if (argType != Type.ANY) {
 							writer.compileConvertTyped(mainblock, i, parameter, argType, false);
@@ -1137,7 +1137,7 @@ public class LeekFunctionCall extends Expression {
 
 	@Override
 	public void preAnalyze(WordCompiler compiler) throws LeekCompilerException {
-		// #2861 : cet accès est appelé, donc un nom partagé champ/méthode doit viser la
+		// cet accès est appelé, donc un nom partagé champ/méthode doit viser la
 		// méthode (et non le champ, que getMember privilégierait par défaut).
 		if (mExpression instanceof LeekObjectAccess oa) {
 			oa.setCalledAsMethod(true);
@@ -1192,7 +1192,7 @@ public class LeekFunctionCall extends Expression {
 
 		operations = 0;
 
-		// #2861 : cf. preAnalyze — l'accès appelé vise la méthode homonyme, pas le champ.
+		// cf. preAnalyze — l'accès appelé vise la méthode homonyme, pas le champ.
 		if (mExpression instanceof LeekObjectAccess oa) {
 			oa.setCalledAsMethod(true);
 		}
@@ -1208,7 +1208,7 @@ public class LeekFunctionCall extends Expression {
 		// Appel optionnel `obj?.method()` : l'accès optionnel est typé `membre | null`
 		// (résultat nullable) et passe par le chemin dynamique null-safe
 		// (callObjectAccessNullSafe). On ne vérifie donc pas la callabilité, sinon faux
-		// positif "pourrait ne pas être appelable" en mode strict (#4204).
+		// positif "pourrait ne pas être appelable" en mode strict.
 		boolean optionalAccess = mExpression instanceof LeekObjectAccess oa && oa.isOptional();
 		if (!optionalAccess) {
 			if (strict && !exprType.isCallable()) {
@@ -1323,7 +1323,7 @@ public class LeekFunctionCall extends Expression {
 
 				var f = v.getFunctionDeclaration() != null ? v.getFunctionDeclaration() : compiler.getMainBlock().getUserFunction(v.getName());
 				if (f != null) {
-					// #4243 : nom surchargé → sélectionner la meilleure fonction selon le profil des
+					// nom surchargé → sélectionner la meilleure fonction selon le profil des
 					// arguments de CE site (dispatch statique par distance de cast). En v1-4 / nom non
 					// surchargé, f est inchangé (byte-identique).
 					if (LanguageFeature.FUNCTION_OVERLOADING.enabledIn(compiler.getVersion())
@@ -1565,7 +1565,7 @@ public class LeekFunctionCall extends Expression {
 				// Le code généré est `super.u_method(...)`, qui ne compile pas en Java si
 				// la méthode n'existe pas (ou existe avec un autre nombre d'arguments).
 				// Sans cette vérification, l'erreur n'était détectée qu'au moment de la
-				// compilation Java côté worker (issue #4010). On épargne les méthodes
+				// compilation Java côté worker. On épargne les méthodes
 				// natives de la classe de base (ex: super.keys()), dont le `super.u_method()`
 				// compile et fonctionne réellement.
 				if (!resolved && o instanceof LeekVariable sv && sv.getVariableType() == VariableType.SUPER
@@ -1752,7 +1752,7 @@ public class LeekFunctionCall extends Expression {
 		}
 	}
 
-	// #4243 : distance >= cette valeur = incompatible (arité différente ou type incompatible).
+	// distance >= cette valeur = incompatible (arité différente ou type incompatible).
 	private static final int OVERLOAD_INCOMPATIBLE = 100000;
 
 	// Sélectionne la meilleure surcharge pour le profil d'arguments de ce site (plus petite distance
@@ -1907,7 +1907,7 @@ public class LeekFunctionCall extends Expression {
 		var formalJava = formal.getJavaPrimitiveName(version);
 		if (formalJava.equals("Object")) return false;
 		// Un Object vers un paramètre Java typé (long, Number, String…) : l'appel direct ne
-		// trouverait pas sa surcharge, l'appel générique le reçoit comme un any (#5300)
+		// trouverait pas sa surcharge, l'appel générique le reçoit comme un any
 		if (argument.hasObjectJavaResult()) return true;
 		if (cast == CastType.EQUALS) return false;
 		if (formal == Type.REAL && actual == Type.INT) return false;
@@ -1969,7 +1969,7 @@ public class LeekFunctionCall extends Expression {
 		if (type instanceof ArrayType) return "Array";
 		if (type instanceof MapType) return "Map";
 		if (type instanceof SetType) return "Set";
-		// #4243 review : seulement les intervalles CONCRETS (element != any). Le type abstrait
+		// Seulement les intervalles CONCRETS (element != any). Le type abstrait
 		// Interval (element any) se génère en `IntervalLeekValue` (base abstraite) qui ne porte
 		// PAS intervalMin/Max/toArray/toSet/intersection/combine (retours int vs double divergents) :
 		// y dispatcher une méthode produirait du Java non compilable. Receveur abstrait → pas de
@@ -2069,7 +2069,7 @@ public class LeekFunctionCall extends Expression {
 	/**
 	 * Type d'élément (ou de clé) du conteneur receveur dans lequel l'argument n°`parameter` de cet
 	 * appel système est inséré (`a.push(x)`, `m.put(k, v)`, `s.put(x)`…), null s'il n'y est pas
-	 * inséré : JavaWriter.writeElement y refuse null en v5 (#5349). Le receveur est l'objet d'une
+	 * inséré : JavaWriter.writeElement y refuse null en v5. Le receveur est l'objet d'une
 	 * méthode, sinon le premier argument.
 	 */
 	private Type insertedElementType(int parameter) {

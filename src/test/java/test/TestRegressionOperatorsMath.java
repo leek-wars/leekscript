@@ -170,7 +170,7 @@ public class TestRegressionOperatorsMath extends TestCommon {
 	}
 
 	/**
-	 * forum #11415 / issue #2744 — affectation composée sur une variable integer
+	 * forum #11415 / affectation composée sur une variable integer
 	 * avec un opérande boxé (ternaire int/real, any) : le cast Java primitif du
 	 * résultat de add()/mul()/... déboxait au mauvais type (ClassCastException
 	 * Double → Long) et crashait l'IA. Corrigé via longint()/real().

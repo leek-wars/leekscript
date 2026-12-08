@@ -410,7 +410,7 @@ public class TestString extends TestCommon {
 	}
 
 	/**
-	 * Accès indexé sur les chaînes (#3138) : caractère, index négatif, slices, comme
+	 * Accès indexé sur les chaînes : caractère, index négatif, slices, comme
 	 * pour les listes. Fonctionne avec une variable typée `string`, non typée (`var`),
 	 * `any` ou directement sur un littéral.
 	 */
@@ -459,7 +459,7 @@ public class TestString extends TestCommon {
 
 	@Test
 	public void testSplit_defaultLimit() throws Exception {
-		section("split à limite -1 par défaut en LS5 (#3419)");
+		section("split à limite -1 par défaut en LS5");
 		// LS5 : limite par défaut -1 → conserve les chaînes vides en fin.
 		code_v5("return 'a,b,'.split(',')").equals("[\"a\", \"b\", \"\"]");
 		code_v5("return 'a,,b'.split(',')").equals("[\"a\", \"\", \"b\"]");

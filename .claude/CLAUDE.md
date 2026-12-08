@@ -1,4 +1,6 @@
-# LeekScript - Guide pour Claude
+# LeekScript : repères pour contribuer
+
+Guide de contribution : [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 ## Vue d'ensemble
 
@@ -130,7 +132,6 @@ function add(a: integer, b: integer): integer {
 
 ### Build le JAR
 ```bash
-cd leek-wars/generator/leekscript
 gradle clean jar
 # Produit: leekscript.jar
 ```
@@ -142,8 +143,7 @@ java -jar leekscript.jar fichier.leek
 
 ### Lancer les tests
 ```bash
-# IMPORTANT : toujours depuis le dossier leekscript, pas le dossier generator parent
-cd leek-wars/generator/leekscript
+# Depuis le dossier du dépôt leekscript (pas depuis un générateur qui l'inclut en sous-module)
 gradle test
 # Un seul test :
 gradle test --tests "test.TestClass"
@@ -190,7 +190,7 @@ La méthode `AI.throwableToError(Throwable)` convertit les exceptions Java en er
 Quand on utilise `Collections.sort()` avec un Comparator custom (ex: `arraySort` avec fonction utilisateur), les exceptions doivent être wrappées dans `RuntimeException` car le Comparator ne peut pas déclarer `throws`. Le système de gestion d'erreurs (`throwableToError`) déroule la cause des `RuntimeException` pour trouver l'erreur originale.
 
 ### Code généré
-Les IAs compilées héritent de `AI.java` et s'appellent `AI_XXXXX` où XXXXX est l'ID de l'IA. Exemple dans `ai/AI_6750.java`.
+Les IAs compilées héritent de `AI.java` et s'appellent `AI_XXXXX` où XXXXX est l'ID de l'IA.
 
 ### Versions
 - Version actuelle: 4.x
@@ -215,11 +215,6 @@ Les IAs compilées héritent de `AI.java` et s'appellent `AI_XXXXX` où XXXXX es
 LeekScript est un sous-module du projet Generator. Le Generator l'utilise pour :
 - Compiler les IAs des joueurs
 - Exécuter les combats
-
-### Worker (server)
-Le Worker utilise le Generator (et donc LeekScript) pour :
-- Générer les combats en arrière-plan
-- Exécuter le code des joueurs de manière sandboxée
 
 ### Client
 Le client affiche les erreurs LeekScript aux joueurs avec des messages localisés basés sur les codes d'erreur.

@@ -368,7 +368,7 @@ public class TestOperators extends TestCommon {
 		section("Increment on a location Java does not declare as a primitive number");
 		// Regression: `x++` passe par add()/sub(), qui renvoient un Object. Sans conversion
 		// vers le type déclaré, `integer | real x = 5; x++` émettait `u_x = add(u_x, 1l)` sur
-		// un `Number u_x`, rejeté par javac : COMPILE_JAVA et l'IA ne compilait plus (#5052).
+		// un `Number u_x`, rejeté par javac : COMPILE_JAVA et l'IA ne compilait plus.
 		code_v4_("integer | real x = 5; x++; return x;").equals("6");
 		code_v4_("integer | real x = 5; x--; return x;").equals("4");
 		code_v4_("integer | real x = 5; ++x; return x;").equals("6");
@@ -413,7 +413,7 @@ public class TestOperators extends TestCommon {
 		section("Increment on a narrowed variable");
 		// Narrowée vers integer/real mais déclarée `Object` en Java : le chemin rapide
 		// `u_x++` donnait « bad operand type Object for unary operator '++' », soit le
-		// même COMPILE_JAVA que #5052. Même garde que compileAddEq.
+		// même COMPILE_JAVA que pour `+=`. Même garde que compileAddEq.
 		code_v4_("Array | integer x = 5; if (x instanceof Array) { return 0 } else { x++; return x }").equals("6");
 		code_v4_("Array | integer x = 5; if (x instanceof Array) { return 0 } else { x--; return x }").equals("4");
 		code_v4_("Array | integer x = 5; if (x instanceof Array) { return 0 } else { return ++x }").equals("6");

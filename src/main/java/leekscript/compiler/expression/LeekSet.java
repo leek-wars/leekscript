@@ -21,7 +21,7 @@ public class LeekSet extends Expression {
 
 	/**
 	 * Un élément d'un littéral set : soit une valeur simple (`end == null`), soit
-	 * un intervalle d'entiers `start..end` (#2335) expansé au runtime.
+	 * un intervalle d'entiers `start..end` expansé au runtime.
 	 */
 	private static class SetElement {
 		final Expression start;

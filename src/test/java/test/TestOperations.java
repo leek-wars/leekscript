@@ -177,7 +177,7 @@ public class TestOperations extends TestCommon {
 	}
 
 	/**
-	 * #5226 : une variable de session garde son type déclaré d'une ligne à l'autre. Relue en `any`,
+	 * une variable de session garde son type déclaré d'une ligne à l'autre. Relue en `any`,
 	 * `BigInteger a = 1` puis `a << 64` décalait un long 64 bits et rendait 1.
 	 */
 	@Test

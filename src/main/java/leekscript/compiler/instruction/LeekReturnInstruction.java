@@ -90,7 +90,7 @@ public class LeekReturnInstruction extends LeekInstruction {
 		var actualType = expression == null ? Type.VOID : expression.getType();
 
 		var cast = returnType.accepts(actualType);
-		// `return?` ne renvoie que si la valeur est vraie, donc jamais null (#5183). Le type privé
+		// `return?` ne renvoie que si la valeur est vraie, donc jamais null. Le type privé
 		// de null ne sert qu'à retirer un diagnostic, jamais à l'aggraver : un `integer?` renvoyé par
 		// une fonction `string?` passerait de warning à erreur et refuserait une IA qui compilait.
 		// Sauf vers big_integer : sa conversion, faite avant le test, journalise une erreur sur un
@@ -172,7 +172,7 @@ public class LeekReturnInstruction extends LeekInstruction {
 			}
 			if (optional) {
 				// La conversion précède le test : vers un Array/Map/Set, toArray/toMap/toSet planteraient
-				// sur un null que bool() doit simplement écarter (#5183), même sous un type statique non
+				// sur un null que bool() doit simplement écarter, même sous un type statique non
 				// nullable (champ non initialisé, défaut `= null`). Leur variante OrNull, identique hors
 				// null, reçoit l'expression telle quelle : pas d'écriture brute, que javac refuse pour les
 				// expressions émises en Object (`a?.x`, `m[k] ??= v`…).
@@ -238,7 +238,7 @@ public class LeekReturnInstruction extends LeekInstruction {
 	/**
 	 * v1 : une variable se renvoie par son Box (compileL), une opération sur Box rend un Object.
 	 * Une fonction au type de retour déclaré le déclare aussi en Java, qui n'y accepte ni l'un ni
-	 * l'autre (#5323) : ceux-là sont convertis, toute autre valeur s'écrit comme avant.
+	 * l'autre : ceux-là sont convertis, toute autre valeur s'écrit comme avant.
 	 */
 	private boolean convertsV1Return(Expression expression) {
 		if (!typedJavaReturn || returnType.getJavaPrimitiveName(1).equals("Object")) return false;
@@ -250,7 +250,7 @@ public class LeekReturnInstruction extends LeekInstruction {
 	 * Ouverture de la variante OrNull du convertisseur qu'émettrait compileConvert vers le type de
 	 * retour Array/Map/Set (même forme, `f(0, expression)`), ou null s'il n'en émet aucun. En v5,
 	 * integer et real aussi : longintNotNull()/realNotNull() lèveraient sur le null que bool()
-	 * doit écarter (#5389).
+	 * doit écarter.
 	 */
 	private String orNullConverter(MainLeekBlock mainblock, Type valueType) {
 		if (returnType.accepts(valueType).ordinal() <= CastType.EQUALS.ordinal()) return null;

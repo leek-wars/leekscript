@@ -14,7 +14,7 @@ import leekscript.compiler.bytecode.JExpr;
 import leekscript.compiler.exceptions.LeekCompilerException;
 
 /**
- * Expression `match` (#2404) : pattern matching par valeur, renvoie une valeur.
+ * Expression `match` : pattern matching par valeur, renvoie une valeur.
  *
  * <pre>
  * var label = match (x) {

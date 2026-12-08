@@ -21,7 +21,7 @@ public class TestArray extends TestCommon {
 
 	@Test
 	public void addEqInPlaceEverywhereV5() throws Exception {
-		// #5655 : jusqu'à la v4, `x += y` n'étend un conteneur en place que sur une locale ;
+		// jusqu'à la v4, `x += y` n'étend un conteneur en place que sur une locale ;
 		// ailleurs, une copie. En v5, en place partout.
 		code_v4("var a = [1] var b = a a += 2 return b").equals("[1, 2]");
 		code_v5_("var a = [1] var b = a a += 2 return b").equals("[1, 2]");
@@ -297,7 +297,7 @@ public class TestArray extends TestCommon {
 	@Test
 	public void testTyped_array_numeric_coercion() throws Exception {
 		section("Typed array numeric coercion");
-		// issue #2872: storing an int into Array<real> must coerce to real
+		// storing an int into Array<real> must coerce to real
 		code_v4("Array<real> a = [0.0] a[0] = round(1.5) return a[0]").equals("2.0");
 		code_v4_("Array<real> a = [0.0] a[0] = 5 return a[0]").equals("5.0");
 		code_v4("Array<real> a = [0.0, 0.0] a[0] = round(1.5) a[1] = round(2.5) return a").equals("[2.0, 3.0]");
@@ -924,25 +924,25 @@ public class TestArray extends TestCommon {
 		code_v1_4("var t = [0, 1, 2]; return arraySort(t,function(e, f){return (e>f)?(-1):(e<f)?1:0;})").equals("[2, 1, 0]");
 		code_v1_3("var t = ['test', 't']; return arraySort(t,function(k1, v1, k2, v2){return (k1>k2)?(-1):(k1<k2)?1:0;})").equals("[\"t\", \"test\"]");
 		code_v1_3("var t = [0, 1, 2]; t = arraySort(t, function(e, f){return (e>f)?(-1):(e<f)?1:0;}); return t;").equals("[2, 1, 0]");
-		// #2694 : captured parameter + arraySort assignment
+		// captured parameter + arraySort assignment
 		code_v2_3("function f(t) { var g = function() { return t; }; t = arraySort(t, function(c1, c2) { return c1 - c2; }); return t; } return f([3, 1, 2]);").equals("[1, 2, 3]");
 		// V2+ reference parameter + arraySort (reference param is Box in Java)
 		code_v2("function f(@t, toCell) { t =@ arraySort(t, @function(@c1, @c2) { return c1 - c2; }); return t; } return f([3, 1, 2], 0);").equals("[1, 2, 3]");
 		code_v2_3("function f(t) { t = arraySort(t, function(c1, c2) { return c1 - c2; }); var g = function() { return t; }; return t; } return f([3, 1, 2]);").equals("[1, 2, 3]");
 		code_v2_3("function f(t) { t = arraySort(t, function(c1, c2) { var x = t; return c1 - c2; }); return t; } return f([3, 1, 2]);").equals("[1, 2, 3]");
-		// #2694: explicitly typed Array parameter
+		// explicitly typed Array parameter
 		code_v3("function f(Array t) { t = arraySort(t, function(c1, c2) { var x = t; return c1 - c2; }); return t; } return f([3, 1, 2]);").debug().equals("[1, 2, 3]");
-		// #2694: class static method with captured Array parameter + arraySort
+		// class static method with captured Array parameter + arraySort
 		code_v3("class C { public static Array execute(Array t) { var f = function() { return t; }; t = arraySort(t, function(a, b) { return a - b; }); return t; } } return C.execute([3, 1, 2]);").debug().equals("[1, 2, 3]");
-		// #2694: class static method: local array captured, then reassigned with arraySort
+		// class static method: local array captured, then reassigned with arraySort
 		code_v3("class C { public static Array execute(Array items, integer factor) { var arr = items; var f = function() { return factor; }; arr = arraySort(arr, function(a, b) { return (a - b) * factor; }); return arr; } } return C.execute([3, 1, 2], 1);").debug().equals("[1, 2, 3]");
 	}
 
 	@Test
 	public void testArray_typedParameter_variableArgument() throws Exception {
-		// #2743: passing a variable (typed or var) to an explicitly typed Array
+		// passing a variable (typed or var) to an explicitly typed Array
 		// parameter must not break Java compilation, in every version.
-		section("#2743: typed Array parameter, variable argument");
+		section("typed Array parameter, variable argument");
 		code_v1_4("function doSomeThing(Array someData) { return count(someData); } return doSomeThing([5, 45]);").equals("2");
 		code_v1_4("function doSomeThing(Array someData) { return count(someData); } Array test = [5, 45]; return doSomeThing(test);").equals("2");
 		code_v1_4("function doSomeThing(Array someData) { return count(someData); } var testbis = [5, 45]; return doSomeThing(testbis);").equals("2");
@@ -950,14 +950,14 @@ public class TestArray extends TestCommon {
 
 	@Test
 	public void testArray_typedParameter_indexedAccess() throws Exception {
-		// #4510: indexing a typed Array parameter (`someData[i]`) in the body must
+		// indexing a typed Array parameter (`someData[i]`) in the body must
 		// not break Java compilation. In V1 the parameter was boxed with a raw
 		// `new Box(...)`, so `u_someData.get()` was typed Object and `.get(i)`
 		// (array access) could not resolve (`cannot find symbol method get(long)`).
-		section("#4510: typed Array parameter, indexed access in body");
+		section("typed Array parameter, indexed access in body");
 		code("function doSomeThing(Array someData) { return someData[2]; } return doSomeThing([5, 45, \"poire\", \"pomme\"]);").equals("\"poire\"");
 		code("function doSomeThing(Array someData) { return @someData[2]; } return doSomeThing([5, 45, \"poire\", \"pomme\"]);").equals("\"poire\"");
-		// Cas exact du rapport #4510 : V1, strict, opérateur @ sur paramètre `Array`.
+		// Cas exact rapporté : V1, strict, opérateur @ sur paramètre `Array`.
 		code_strict("function doSomeThing(Array someData) { return @someData[2]; } return doSomeThing([5, 45, \"poire\", \"pomme\"]);").equals("\"poire\"");
 	}
 
@@ -1324,7 +1324,7 @@ public class TestArray extends TestCommon {
 	 * Une écriture composée dans un élément (`t[k] += v`, `t[k]++`, `t[k] ??= v`) passe par
 	 * un helper runtime qui renvoie un Object, même typée integer ou boolean. Lue comme
 	 * condition, elle était écrite `put_add_eq(…) != 0l` ou telle quelle : COMPILE_JAVA
-	 * « bad operand types », et l'IA ne compilait plus du tout (#5300).
+	 * « bad operand types », et l'IA ne compilait plus du tout.
 	 */
 	@Test
 	public void testArray_element_update_as_condition() throws Exception {
@@ -1356,7 +1356,7 @@ public class TestArray extends TestCommon {
 	 * La même écriture composée, utilisée comme valeur : opérande d'un opérateur natif, valeur
 	 * d'une variable, d'un paramètre, d'un retour ou d'un champ typés, argument d'une native,
 	 * sous un `?:`, `??`, `as` ou `!`. L'Object du helper runtime y était écrit tel quel et
-	 * javac le refusait (#5300). `==` (v4) comparait même deux Long par référence, sans
+	 * javac le refusait. `==` (v4) comparait même deux Long par référence, sans
 	 * erreur : vrai jusqu'à 127, faux au-delà.
 	 */
 	@Test

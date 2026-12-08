@@ -12,7 +12,7 @@ public class Session {
 
 	private TreeMap<String, Box<Object>> variables = new TreeMap<>();
 	// Type déclaré des variables (`integer a = 1`), pour qu'une ligne suivante ne les relise pas en `any`
-	// (#5226 : `BigInteger a = 1` puis `a << 64` décalait un long). Seuls les types sans lien avec une
+	// (`BigInteger a = 1` puis `a << 64` décalait un long). Seuls les types sans lien avec une
 	// classe de l'IA compilée sont retenus, cf `keepsType`.
 	private TreeMap<String, Type> types = new TreeMap<>();
 	private int version;

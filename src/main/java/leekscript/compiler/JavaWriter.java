@@ -51,7 +51,7 @@ public class JavaWriter {
 	private final HashSet<String> strictGenericFunctions = new HashSet<>();
 	public HashSet<LeekFunctions> anonymousSystemFunctions = new HashSet<>();
 	public HashSet<FunctionBlock> anonymousUserFunctions = new HashSet<>();
-	// #2404 : champs temporaires des expressions `match` (un par match, déclarés au niveau classe
+	// champs temporaires des expressions `match` (un par match, déclarés au niveau classe
 	// pour permettre l'évaluation unique du sujet via une assignation-expression en position d'expression).
 	private final HashSet<Integer> matchTemps = new HashSet<>();
 	private boolean operationsEnabled = true;
@@ -361,7 +361,7 @@ public class JavaWriter {
 
 	/**
 	 * Le type qui décide du chemin Java d'une expression : le sien, sauf quand son Java est un
-	 * Object (cf hasObjectJavaResult), qui se traite alors comme une valeur any (#5300).
+	 * Object (cf hasObjectJavaResult), qui se traite alors comme une valeur any.
 	 */
 	private static Type codegenType(Expression expression) {
 		return expression.hasObjectJavaResult() ? Type.ANY : expression.getType();
@@ -458,7 +458,7 @@ public class JavaWriter {
 	 * Pour integer/real on passe par longint()/real() et non par un cast Java :
 	 * celui-ci déboxe au type exact et crashe (ClassCastException Double → Long)
 	 * quand l'opération a renvoyé l'autre type numérique, ex.
-	 * `integer a; a *= (b ? 1 : 0.5)` (#2744). Un `big_integer?` aussi, le résultat d'une
+	 * `integer a; a *= (b ? 1 : 0.5)`. Un `big_integer?` aussi, le résultat d'une
 	 * opération n'étant jamais null : `h = null; h += 5` rend un Long, que le cast refuse.
 	 */
 	public String openResultConversion(int version, Type castType) {
@@ -553,7 +553,6 @@ public class JavaWriter {
 		// big_integer : `/` renvoie un double, un cast Java échouerait à la compilation
 		// (« double cannot be converted to BigIntegerValue »). valueOf convertit, et
 		// rend la valeur telle quelle quand l'opérateur a déjà renvoyé un big_integer.
-		// (#bigint #4908)
 		if (castType == Type.BIG_INT) {
 			addCode("BigIntegerValue.valueOf(" + getAIThis() + ", ");
 			return ")";
@@ -565,15 +564,15 @@ public class JavaWriter {
 	 * Écrit la valeur par défaut d'un paramètre typé `type`, à l'initialisation de
 	 * la variable `u_<param>` de l'arité qui ne reçoit pas cet argument.
 	 *
-	 * Les valeurs par défaut ne sont pas type-checkées (cf #4703, elles ne doivent pas
+	 * Les valeurs par défaut ne sont pas type-checkées (elles ne doivent pas
 	 * l'être) : rien n'interdit `Set<integer> s = [1, 2]`, qui émettait
 	 * `SetLeekValue u_s = <ArrayLeekValue>` — rejeté par javac, donc COMPILE_JAVA et
-	 * l'IA qui ne compile plus du tout (issue #5053). Le défaut passe donc par la
+	 * l'IA qui ne compile plus du tout. Le défaut passe donc par la
 	 * conversion commune, qui lui applique le même traitement qu'au même argument passé
 	 * explicitement (cf LeekFunctionCall).
 	 *
 	 * Seul `null` est émis tel quel, avec un cast pour être typé : c'est la RÉGRESSION
-	 * #4703 à ne jamais réintroduire, `Array t = null` doit rester `null` et non devenir
+	 * Régression à ne jamais réintroduire, `Array t = null` doit rester `null` et non devenir
 	 * le tableau vide de `toArray`. Passer par un type cible `T|null` (toArrayOrNull & co)
 	 * rendrait ce cas inutile, mais CompoundType rapporte `Object` comme nom Java : le
 	 * cast émis ne serait plus assignable pour les autres types référence.
@@ -601,7 +600,7 @@ public class JavaWriter {
 	/**
 	 * Comme compileConvert, pour une destination dont le Java a le type de `type` (variable,
 	 * paramètre, retour ou champ typés) : un résultat Java en Object y est converti comme une
-	 * valeur any, là où javac le refuserait (#5300).
+	 * valeur any, là où javac le refuserait.
 	 */
 	public void compileConvertTyped(MainLeekBlock mainblock, int index, Expression value, Type type, boolean parenthesis) {
 		compileConvert(mainblock, index, value, type, parenthesis, true);
@@ -684,7 +683,7 @@ public class JavaWriter {
 			return;
 		}
 		// Types identiques : la valeur s'écrit telle quelle, sauf un résultat Java en Object vers
-		// une destination typée, converti plus bas comme une valeur any (#5300).
+		// une destination typée, converti plus bas comme une valeur any.
 		if (convertsAsIs(value.getType(), type) && !(typed && (value.hasObjectJavaResult() || readsMethodAsObject(mainblock, value, type)))) {
 			value.writeJavaCode(mainblock, this, parenthesis);
 			return;
@@ -812,7 +811,7 @@ public class JavaWriter {
 	/**
 	 * Ouverture de l'appel qui convertit `value` vers integer (`longint`) ou real (`real`). En v5,
 	 * une valeur qui peut être null passe par la variante NotNull, qui lève IMPOSSIBLE_CAST là où
-	 * longint() / real() rendent 0 (#5389) ; les autres gardent l'appel v1-4.
+	 * longint() / real() rendent 0 ; les autres gardent l'appel v1-4.
 	 */
 	private String numberConversion(MainLeekBlock mainblock, Expression value, String function) {
 		if (LanguageFeature.NULL_TO_NUMBER_ERROR.enabledIn(mainblock.getVersion()) && value.getType().canBeNull()) {
@@ -823,7 +822,7 @@ public class JavaWriter {
 
 	/**
 	 * v5 : `value`, insérée dans un conteneur typé d'élément (ou de clé) `elementType`, doit-elle
-	 * passer par nonNullElement() (#5349) ? Oui quand le type exclut null et que la valeur peut
+	 * passer par nonNullElement() ? Oui quand le type exclut null et que la valeur peut
 	 * l'être au runtime. Un type statique non nullable ne le garantit pas (`x!`, conversion
 	 * depuis any) : seuls les littéraux et les primitifs Java sont sûrs. Rien pour `Array`,
 	 * `Array<any>`, `Array<A?>` ni un type générique effacé.
@@ -869,7 +868,7 @@ public class JavaWriter {
 
 	/**
 	 * v5 : le ContentType (code Java) à vérifier sur le contenu de `value` convertie vers le
-	 * conteneur typé `type`, null s'il n'y a rien à vérifier (#5384). Seulement depuis une valeur
+	 * conteneur typé `type`, null s'il n'y a rien à vérifier. Seulement depuis une valeur
 	 * any : le contrôle est O(n), une affectation déjà typée n'en a pas besoin.
 	 */
 	private String contentCheck(MainLeekBlock mainblock, Expression value, Type type) {

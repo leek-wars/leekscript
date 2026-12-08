@@ -12,10 +12,10 @@ import leekscript.runner.values.SetLeekValue;
 
 /**
  * v5 : le type déclaré d'un Array / Map / Set, vérifié sur son contenu quand une valeur any lui
- * est convertie (#5384). Une valeur convient quand le code généré peut la lire sous ce type : la
+ * est convertie. Une valeur convient quand le code généré peut la lire sous ce type : la
  * lecture d'une case `Array<integer>` caste en Long, un réel y échouerait donc plus loin, à la
  * lecture ; il est refusé ici, à la conversion. Un `real` accepte aussi un entier (realBox),
- * null n'est accepté que par un type qui le contient (cf #5349). Construit par le code généré
+ * null n'est accepté que par un type qui le contient. Construit par le code généré
  * (JavaWriter.contentTypeCode) ; les types sans contrôle possible (any, Object, variable de type)
  * y deviennent ANY.
  */

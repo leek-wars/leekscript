@@ -108,7 +108,7 @@ public class ObjectLeekValue implements LeekValue {
 			}
 		}
 		// Méthode utilisée comme valeur (`obj.m`) : elle est LIÉE à cet objet, donc appelée
-		// avec les seuls arguments de la méthode (#5133). La recherche remonte la hiérarchie,
+		// avec les seuls arguments de la méthode. La recherche remonte la hiérarchie,
 		// une méthode héritée n'étant pas recopiée dans la sous-classe.
 		var method = clazz.readMethod(this, field, fromClass);
 		if (method == ClassLeekValue.ACCESS_DENIED) return null;

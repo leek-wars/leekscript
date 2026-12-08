@@ -875,7 +875,7 @@ public abstract class AI {
 				var loc = getErrorLocalisation(element.getClassName(), element.getLineNumber());
 				if (loc.isEmpty()) {
 					// Frame interne synthétique (runIA, helpers stdlib inlinés Array_count_a...) sans
-					// ligne LeekScript : on ne l'expose pas à l'utilisateur (bruit + fuite d'internes) — #11874
+					// ligne LeekScript : on ne l'expose pas à l'utilisateur (bruit + fuite d'internes)
 					continue;
 				}
 				sb.append(loc);
@@ -1776,7 +1776,7 @@ public abstract class AI {
 	// la promotion en big_integer s'y décide au runtime. Les variantes long
 	// tronqueraient le big_integer à 64 bits (longint()), et réécrire ce long dans un
 	// emplacement déclaré big_integer casse la lecture suivante, qui est castée en
-	// BigIntegerValue. (#bigint #4908)
+	// BigIntegerValue.
 	private boolean anyBig(Object x, Object y) {
 		return x instanceof BigIntegerValue || y instanceof BigIntegerValue;
 	}
@@ -2045,7 +2045,7 @@ public abstract class AI {
 		}
 	}
 
-	/** v5 : `x += y` étend un conteneur en place quel que soit l'emplacement (#5655), tranché une fois par IA. */
+	/** v5 : `x += y` étend un conteneur en place quel que soit l'emplacement, tranché une fois par IA. */
 	private boolean inPlaceAddEq;
 
 	/** `x += y` sur un emplacement autre qu'une locale : en place en v5, une copie avant. */
@@ -2169,7 +2169,7 @@ public abstract class AI {
 
 	/**
 	 * v5 : conversion vers integer d'une valeur qui peut être null. null n'est pas un entier :
-	 * IMPOSSIBLE_CAST, là où longint() rend 0 (#5389). Le reste suit longint().
+	 * IMPOSSIBLE_CAST, là où longint() rend 0. Le reste suit longint().
 	 */
 	public long longintNotNull(Object value) throws LeekRunException {
 		if (value instanceof Box<?> box) value = box.get();
@@ -2180,7 +2180,7 @@ public abstract class AI {
 	/**
 	 * v5 : valeur insérée dans un conteneur typé dont l'élément `type` exclut null (`Array<A>`,
 	 * `Set<string>`, valeur ou clé d'une `Map`) : null y est refusé à l'insertion plutôt qu'à la
-	 * lecture, loin de sa cause (#5349). Gratuit en opérations, comme les autres conversions.
+	 * lecture, loin de sa cause. Gratuit en opérations, comme les autres conversions.
 	 */
 	public Object nonNullElement(Object value, String type) throws LeekRunException {
 		if (value == null) throw new LeekRunException(Error.IMPOSSIBLE_CAST, new String[] { "null", type });
@@ -2190,7 +2190,7 @@ public abstract class AI {
 	/**
 	 * v5 : une valeur any convertie en Array / Map / Set typés (`Array<integer> a = f()`) : son
 	 * contenu doit avoir le type déclaré, sinon IMPOSSIBLE_CAST ici plutôt qu'à la lecture de
-	 * l'élément fautif (#5384). Une opération par élément parcouru (cf ContentType).
+	 * l'élément fautif. Une opération par élément parcouru (cf ContentType).
 	 */
 	public <T> T checkContent(T value, ContentType type) throws LeekRunException {
 		if (value != null) type.check(this, value);
@@ -2228,7 +2228,7 @@ public abstract class AI {
 		public synchronized Throwable fillInStackTrace() { return this; }
 	};
 
-	/** v5 : comme {@link #longintNotNull}, vers real (#5389). */
+	/** v5 : comme {@link #longintNotNull}, vers real. */
 	public double realNotNull(Object value) throws LeekRunException {
 		if (value instanceof Box<?> box) value = box.get();
 		if (value == null) throw new LeekRunException(Error.IMPOSSIBLE_CAST, new String[] { "null", "real" });
@@ -2537,7 +2537,7 @@ public abstract class AI {
 	}
 
 	/**
-	 * Accès optionnel `obj?.field` (#2272) : retourne null si l'objet est null,
+	 * Accès optionnel `obj?.field` : retourne null si l'objet est null,
 	 * sinon délègue à {@link #getField}. L'objet n'est évalué qu'une fois (argument).
 	 */
 	public Object getFieldNullSafe(Object value, String field, ClassLeekValue fromClass) throws LeekRunException {
@@ -2546,7 +2546,7 @@ public abstract class AI {
 	}
 
 	/**
-	 * Appel de méthode optionnel `obj?.method()` (#2272) : retourne null si l'objet
+	 * Appel de méthode optionnel `obj?.method()` : retourne null si l'objet
 	 * est null, sinon délègue à {@link #callObjectAccess}.
 	 */
 	public Object callObjectAccessNullSafe(Object value, String field, String method, ClassLeekValue fromClass, Object... args) throws LeekRunException {
@@ -2575,7 +2575,7 @@ public abstract class AI {
 				// Method ?
 				try {
 					var clazz = userClass(valueClass);
-					// Méthode utilisée comme valeur (`obj.m`) : liée à son receveur (#5133)
+					// Méthode utilisée comme valeur (`obj.m`) : liée à son receveur
 					var method = clazz.readMethod(value, field, fromClass);
 					if (method == ClassLeekValue.ACCESS_DENIED) return null;
 					if (method == null) method = clazz.genericMethods.get(field);
@@ -2616,7 +2616,7 @@ public abstract class AI {
 	private Object setFieldConverted(Object object, Field f, Object value) throws LeekRunException {
 		var type = f.getType();
 		try {
-			// v5 : null vers un champ integer / real est une erreur, comme sur le chemin statique (#5389)
+			// v5 : null vers un champ integer / real est une erreur, comme sur le chemin statique
 			if (type == long.class) {
 				long v = LanguageFeature.NULL_TO_NUMBER_ERROR.enabledIn(version) ? longintNotNull(value) : longint(value);
 				f.setLong(object, v);
@@ -3817,7 +3817,7 @@ public abstract class AI {
 	}
 
 	/**
-	 * `t[k] ??= v` (#5300) : faux si l'élément que put_coalesce_eq va lire est déjà non null.
+	 * `t[k] ??= v` : faux si l'élément que put_coalesce_eq va lire est déjà non null.
 	 * `v` n'est alors pas évaluée, le Java passe null à sa place. Vrai dans le doute. Ni coût
 	 * ni erreur : put_coalesce_eq, appelé dans tous les cas, garde les siens.
 	 */
@@ -3834,7 +3834,7 @@ public abstract class AI {
 		return !(key instanceof String field) || field_coalesce_needed(array, field);
 	}
 
-	/** `o.f ??= v` (#5300) : idem pour field_coalesce_eq. */
+	/** `o.f ??= v` : idem pour field_coalesce_eq. */
 	public boolean field_coalesce_needed(Object object, String field) {
 		if (object instanceof ObjectLeekValue o) {
 			var box = o.fields.get(field);
@@ -3899,7 +3899,7 @@ public abstract class AI {
 				// Method ?
 				try {
 					var clazz = userClass(valueClass);
-					// Méthode utilisée comme valeur (`obj["m"]`) : liée à son receveur (#5133)
+					// Méthode utilisée comme valeur (`obj["m"]`) : liée à son receveur
 					var method = clazz.readMethod(value, fieldName, fromClass);
 					if (method == ClassLeekValue.ACCESS_DENIED) return null;
 					if (method == null) method = clazz.genericMethods.get(fieldName);
@@ -4100,7 +4100,7 @@ public abstract class AI {
 
 	/**
 	 * Ajoute l'intervalle d'entiers `start..end` (inclus, dans les deux sens) à un
-	 * littéral set en construction et retourne le set (#2335).
+	 * littéral set en construction et retourne le set.
 	 */
 	public SetLeekValue setLiteralRange(SetLeekValue set, Object startObject, Object endObject) throws LeekRunException {
 		long start = longint(startObject);

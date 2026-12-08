@@ -428,7 +428,7 @@ public class LeekArrayAccess extends Expression {
 		if (mTabular.getType() instanceof ArrayType at) {
 			mTabular.writeJavaCode(mainblock, writer, true);
 			// v1-3 : le runtime est LegacyArrayLeekValue, qui n'a que put()
-			// (sémantique legacy : clé associative, croissance). (#4465)
+			// (sémantique legacy : clé associative, croissance).
 			if (mainblock.isStrict() || mainblock.getVersion() <= 3) {
 				writer.addCode(".put(");
 			} else {
@@ -619,7 +619,7 @@ public class LeekArrayAccess extends Expression {
 		}
 		if (mTabular.getType() instanceof ArrayType at) {
 			mTabular.writeJavaCode(mainblock, writer, true);
-			// compileSetCopy n'est appelé qu'en v1 : put() legacy, pas de putv4 (#4465)
+			// compileSetCopy n'est appelé qu'en v1 : put() legacy, pas de putv4
 			writer.addCode(".put(");
 			mCase.writeJavaCode(mainblock, writer, false);
 			writer.addCode(", ");
@@ -627,7 +627,7 @@ public class LeekArrayAccess extends Expression {
 			writer.addCode(")");
 		} else if (mTabular.getType() instanceof MapType mt) {
 			mTabular.writeJavaCode(mainblock, writer, true);
-			// setv4 n'existe sur aucune classe runtime : MapLeekValue n'a que set() (#4465)
+			// setv4 n'existe sur aucune classe runtime : MapLeekValue n'a que set()
 			writer.addCode(".set(");
 			mCase.writeJavaCode(mainblock, writer, false);
 			writer.addCode(", ");
@@ -844,7 +844,7 @@ public class LeekArrayAccess extends Expression {
 	public void compileCoalesceEq(MainLeekBlock mainblock, JavaWriter writer, Expression expr, boolean parenthesis) {
 		// a[index] ??= b
 		var fromClass = mainblock.getWordCompiler().getCurrentClass();
-		// `b` n'est évaluée que si l'élément est null (#5300), sauf si l'évaluer ne se voit pas
+		// `b` n'est évaluée que si l'élément est null, sauf si l'évaluer ne se voit pas
 		boolean lazy = !ConstantFolder.isHarmlessValue(expr, fromClass);
 		// Le test relit le tableau et l'index ; s'ils ne se relisent pas sans effet, leurs valeurs
 		// sont gardées dans des locales Java, celles d'une expression switch

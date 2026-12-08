@@ -10,12 +10,12 @@ public class TestFieldTypeRepro extends TestCommon {
 
 	@Test
 	public void testDynamicSetTypedField() throws Exception {
-		section("Set de champ typé via une variable any (#4595)");
+		section("Set de champ typé via une variable any");
 		// Le chemin dynamique doit appliquer les mêmes conversions que le chemin statique
 		code_v4_("class A { integer x } A a = new A() a.x = 1.5 return a.x").equals("1");
 		code_v4_("class A { integer x } var a = new A() a.x = 1.5 return a.x").equals("1");
 		code_v4("class A { integer x } var a = new A() a.x = null return a.x").equals("0");
-		// v5 : null n'est pas un integer, même par le chemin dynamique (#5389)
+		// v5 : null n'est pas un integer, même par le chemin dynamique
 		code_v5_("class A { integer x } var a = new A() a.x = null return a.x").error(Error.IMPOSSIBLE_CAST);
 		code_v4_("class A { integer x } var a = new A() a.x = 12 return a.x").equals("12");
 		code_v4_("class A { integer x } var a = new A() a.x = true return a.x").equals("1");
@@ -34,7 +34,7 @@ public class TestFieldTypeRepro extends TestCommon {
 
 	@Test
 	public void testDynamicCompoundOpsTypedField() throws Exception {
-		section("Opérations composées sur champ typé via any (#4595)");
+		section("Opérations composées sur champ typé via any");
 		code_v4_("class A { integer x = 3 } var a = new A() a.x += 0.5 return a.x").equals("3");
 		code_v4_("class A { integer x = 3 } var a = new A() a.x /= 2 return a.x").equals("1");
 		code_v4_("class A { integer x = 3 } var a = new A() a.x++ return a.x").equals("4");

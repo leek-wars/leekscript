@@ -78,7 +78,7 @@ public class TestNarrowing extends TestCommon {
 	@Test
 	public void testCase_3b_For_loop_narrowing() throws Exception {
 		section("Case 3b: For loop narrowing");
-		// for (...; a != null; ...) → a is non-null inside loop (issue #5050)
+		// for (...; a != null; ...) → a is non-null inside loop
 		code_v4("integer | null a = 4; var r = 0; for (integer i = 0; i < 10 && a != null; i++) { r = abs(a); a = null } return r").max_ops(1000).noWarning();
 		code_v4("integer | null a = 4; var r = 0; for (integer i = 0; i < 10 && a != null; i++) { r = abs(a); a = null } return r").max_ops(1000).equals("4");
 		// Condition seule, sans opérande supplémentaire
@@ -90,7 +90,7 @@ public class TestNarrowing extends TestCommon {
 	@Test
 	public void testCase_3c_Ternary_narrowing() throws Exception {
 		section("Case 3c: Ternary narrowing");
-		// a != null ? abs(a) : 0 → a is non-null in the true branch (issue #5050)
+		// a != null ? abs(a) : 0 → a is non-null in the true branch
 		code_v4("integer | null a = 4; return a != null ? abs(a) : 0").noWarning();
 		code_v4("integer | null a = 4; return a != null ? abs(a) : 0").equals("4");
 		code_v4("integer | null a = null; return a != null ? abs(a) : 0").equals("0");
@@ -236,7 +236,7 @@ public class TestNarrowing extends TestCommon {
 	}
 
 	/**
-	 * Appel de MÉTHODE sur un champ narrowé (#4933). Le champ Java garde son type déclaré :
+	 * Appel de MÉTHODE sur un champ narrowé. Le champ Java garde son type déclaré :
 	 * sans cast, javac ne trouve pas la méthode du type narrowé et l'IA ne compile plus
 	 * (« Votre IA n'a pas pu être compilée correctement »). Un accès à un CHAMP passait
 	 * déjà, d'où un bug longtemps invisible.
@@ -383,7 +383,7 @@ public class TestNarrowing extends TestCommon {
 
 	@Test
 	public void testAs_real_on_union() throws Exception {
-		section("'as real' on integer|real union must not warn (#2450)");
+		section("'as real' on integer|real union must not warn");
 		// `a` a le type union integer|real ; le caster en real est sûr (upcast),
 		// aucune conversion dangereuse ne doit être signalée.
 		code_strict_v4_("integer|real a = 2; real b = a as real; return b").noWarning();
@@ -557,7 +557,7 @@ public class TestNarrowing extends TestCommon {
 
 	/**
 	 * Narrowing d'une propriété à droite d'un && / || et dans un ternaire, quand l'objet
-	 * est précisé (`this.x`, `A.X`, `class.X`, `a.x`) (#5303). Le narrowing des propriétés
+	 * est précisé (`this.x`, `A.X`, `class.X`, `a.x`). Le narrowing des propriétés
 	 * ne passait que par les blocs (`if (this.x != null) { ... }`).
 	 */
 	@Test
@@ -704,14 +704,14 @@ public class TestNarrowing extends TestCommon {
 	 * Deux variables integer capturées (Wrapper, lues en Long) passées par `?:`, `as`, `!` ou `??`
 	 * restent des Long : `==` comparait leurs références (faux au-delà de 127). Et l'incrément d'un
 	 * champ (`(Long) field_inc`) dans une branche de ternaire comptée rendait le ops englobant
-	 * ambigu en strict. Corrigés par 36f6179, 9b37e5f et 5a6395a (#5326, #5327).
+	 * ambigu en strict. Corrigés par 36f6179, 9b37e5f et 5a6395a.
 	 */
 	@Test
 	public void testCaptured_equality_through_wrappers_and_field_increment_in_ternary() throws Exception {
-		section("Captured integers compared through ?:, as, !, ?? (#5326)");
+		section("Captured integers compared through ?:, as, !, ??");
 		code_v4_("integer x = 1000; integer z = 1000; var g = function() { return x + z }; var c = true; return [(c ? x : x) == (c ? z : z), (x as integer) == (z as integer), x! == z!, (x ?? 0) == (z ?? 0)]").equals("[true, true, true, true]");
 		code_v4_("integer x = 1000; integer z = 1001; var g = function() { return x + z }; var c = true; return [(c ? x : x) == (c ? z : z), (x as integer) == (z as integer), x! == z!, (x ?? 0) == (z ?? 0)]").equals("[false, false, false, false]");
-		section("Field increment in a counted ternary branch, strict (#5327)");
+		section("Field increment in a counted ternary branch, strict");
 		code_strict_v2_("class A { public integer f = 0 } var k = new A(); var c = true; integer y = c ? k.f++ : 0; return y").equals("0");
 		code_strict_v2_("class A { public integer f = 0 } var k = new A(); var c = true; c ? k.f++ : 0; return k.f").equals("1");
 	}
@@ -966,7 +966,7 @@ public class TestNarrowing extends TestCommon {
 
 	@Test
 	public void testInstanceofParameterizedType() throws Exception {
-		section("instanceof avec type paramétré (#3175)");
+		section("instanceof avec type paramétré");
 		// `instanceof Array<X>` parse et s'évalue comme `instanceof Array` (effacement : le
 		// runtime ne porte pas le type d'élément, comme `instanceof List<String>` en Java).
 		code_v5("Array<integer> a = [1, 2] return a instanceof Array<integer>").equals("true");

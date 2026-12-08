@@ -389,8 +389,7 @@ public class TestAnnotations extends TestCommon {
 			""").error(Error.OVERRIDDEN_METHOD_DIFFERENT_TYPE);
 
 		// Covariance also applies to generic container types: Array<integer> is a
-		// subtype of Array<any>, so narrowing the array element type is allowed
-		// (issue #4533).
+		// subtype of Array<any>, so narrowing the array element type is allowed.
 		code_v4_("""
 			class A {
 				public Array<any> get() { return []; }

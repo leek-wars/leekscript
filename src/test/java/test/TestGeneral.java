@@ -15,7 +15,7 @@ public class TestGeneral extends TestCommon {
 
 		@Test
 	public void returnEndsAtNewlineV5() throws Exception {
-		// #4778 : jusqu'à la v4, `return` en fin de ligne prend la ligne suivante pour valeur
+		// jusqu'à la v4, `return` en fin de ligne prend la ligne suivante pour valeur
 		code_v1_4("return\n2").equals("2");
 		code_v1_4("var x = 1 if (true) return\nx = 2 return x").equals("2");
 		code_v1_4("global g = 0 function f() { return\ng = 5 } f() return g").equals("5");
@@ -464,7 +464,7 @@ public class TestGeneral extends TestCommon {
 		// Function called from a nested block inside another function
 		code_strict_v4_("function helper() -> integer { return 1 } function f() -> integer { integer r = 0 for (var i = 0; i < 3; i++) { r += helper() } return r } return f()").noWarning();
 		// Entry-point functions (invoked by the host runtime, e.g. hooks) are never
-		// flagged as unused even though nothing in the script calls them (issue #4165).
+		// flagged as unused even though nothing in the script calls them.
 		leekscript.runner.LeekFunctions.setEntryPointFunctions(java.util.Set.of("beforeFight", "afterFight"));
 		try {
 			code_strict_v4_("function afterFight() { return 0 } return 0").noWarning();

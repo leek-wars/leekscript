@@ -75,7 +75,7 @@ public class WordCompiler {
 	// mPendingExport = firstPass ; mExporting = secondPass (en cours de compileWord).
 	private boolean mPendingExport = false;
 	private boolean mExporting = false;
-	// #2404 : supprime la détection de lambda pour le PROCHAIN readExpression (motif de match :
+	// supprime la détection de lambda pour le PROCHAIN readExpression (motif de match :
 	// `ident -> expr` doit se lire comme un motif, pas comme la lambda `ident => expr`). Consommé
 	// (remis à false) dès l'entrée de readExpression → n'affecte que l'appel de tête, pas les imbriqués.
 	private boolean mSuppressLambda = false;
@@ -305,7 +305,7 @@ public class WordCompiler {
 			// plus loin n'est pas encore enregistrée via defineClass, donc eatType
 			// ne peut pas la résoudre dans une déclaration `global MaClasse v`. On
 			// récupère ces noms ici pour distinguer `global <Type> <nom>` de
-			// `global <nom>` (deux instructions accolées). (#2853)
+			// `global <nom>` (deux instructions accolées).
 			Set<String> classNames = new HashSet<>();
 			while (mTokens.hasMoreTokens()) {
 				if (mTokens.get().getType() == TokenType.CLASS && mTokens.get(1).getType() == TokenType.STRING) {
@@ -353,7 +353,7 @@ public class WordCompiler {
 					// encore enregistré) ni consommé. Si le token courant est un nom de
 					// classe connu suivi d'un autre identifiant (le vrai nom), c'est le
 					// type : on le saute pour ne pas le prendre pour le nom de la
-					// globale (sinon deux globales du même type -> faux doublon). (#2853)
+					// globale (sinon deux globales du même type -> faux doublon).
 					if (mTokens.get().getType() == TokenType.STRING
 							&& classNames.contains(mTokens.get().getWord())
 							&& mTokens.get(1).getType() == TokenType.STRING) {
@@ -1444,7 +1444,7 @@ public class WordCompiler {
 
 	private void forBlock() throws LeekCompilerException {
 		var token = mTokens.eat();
-		// #358 : forme courte `for <collection> { ... }` (v5), variable de boucle implicite `it`.
+		// forme courte `for <collection> { ... }` (v5), variable de boucle implicite `it`.
 		// Ne se déclenche qu'en l'absence de parenthèse ouvrante : `for (...)` garde son chemin v1-4 inchangé.
 		if (LanguageFeature.FOR_IMPLICIT_IT.enabledIn(getVersion()) && mTokens.get().getType() != TokenType.PAR_LEFT) {
 			// On lit la collection dans le scope parent avant d'attacher le bloc.
@@ -2430,7 +2430,7 @@ public class WordCompiler {
 	}
 
 	// Le nombre qui suit le moins courant porte-t-il un accès ou un suffixe (5.x, 5[i], 5(), 5?.x,
-	// 5?[i], 5!, 5++) ? Le moins s'applique alors à tout l'accès, comme avant #2623. Mêmes règles
+	// 5?[i], 5!, 5++) ? Le moins s'applique alors à tout l'accès, comme avant que `-1` soit un littéral. Mêmes règles
 	// que la boucle de readExpression, à suivre si elle en gagne ; dans le doute (`?[` d'un ternaire
 	// compact), on garde l'ancien parsing, qui ne coûte qu'une opération.
 	private boolean numberHasAccess(boolean inInterval) {
@@ -2504,7 +2504,7 @@ public class WordCompiler {
 
 	private Expression readExpressionTokens(boolean inList, boolean inSet, boolean inInterval) throws LeekCompilerException {
 
-		// #2404 : on capture+réarme le drapeau de suppression de lambda pour qu'il ne s'applique
+		// on capture+réarme le drapeau de suppression de lambda pour qu'il ne s'applique
 		// qu'à CET appel (les sous-expressions imbriquées retrouvent la détection de lambda normale).
 		boolean suppressLambda = mSuppressLambda;
 		mSuppressLambda = false;
@@ -2665,7 +2665,7 @@ public class WordCompiler {
 		}
 		} // end if (canBeLambda)
 
-		// #3175 : vrai si on vient de lire l'opérande droite d'un `instanceof` (une classe) et
+		// vrai si on vient de lire l'opérande droite d'un `instanceof` (une classe) et
 		// que d'éventuels paramètres de type `<...>` doivent être consommés et IGNORÉS.
 		boolean instanceofPendingParams = false;
 
@@ -2701,7 +2701,7 @@ public class WordCompiler {
 				checkHeight(binary + maxChain);
 			}
 			if (operatorPosition) {
-				// #3175 : `x instanceof Array<Action>` — les paramètres de type sont EFFACÉS (le
+				// `x instanceof Array<Action>` — les paramètres de type sont EFFACÉS (le
 				// runtime ne porte pas le type d'élément ; `instanceof Array<X>` ≡ `instanceof
 				// Array`, comme `instanceof List<String>` en Java). On consomme le `<...>` apparié
 				// après la classe et on l'ignore.
@@ -2819,7 +2819,7 @@ public class WordCompiler {
 				} else if (word.getType() == TokenType.OPERATOR && word.getWord().equals("?")
 						&& mTokens.get(1).getType() == TokenType.DOT
 						&& mTokens.get(2).getType() == TokenType.STRING) {
-					// Optional chaining `obj?.field` / `obj?.method()` (#2272)
+					// Optional chaining `obj?.field` / `obj?.method()`
 					mTokens.skip(); // ?
 					var dot = mTokens.eat(); // .
 					var name = mTokens.get();
@@ -2867,7 +2867,7 @@ public class WordCompiler {
 
 				} else if (word.getType() == TokenType.OPERATOR && word.getWord().equals("instanceof")) {
 
-					// #3175 : la classe RHS est lue normalement ensuite ; on signale qu'un
+					// la classe RHS est lue normalement ensuite ; on signale qu'un
 					// éventuel `<...>` qui suit est un effacement de type, pas une comparaison.
 					mTokens.skip();
 					retour.addOperator(Operators.INSTANCEOF, word);
@@ -2934,7 +2934,7 @@ public class WordCompiler {
 				} else break;
 			} else {
 				// Un moins qui précède directement un nombre, ∞ et π compris, fait partie du littéral :
-				// même valeur, sans l'opération du moins à l'exécution (#2623). Sauf si le nombre porte
+				// même valeur, sans l'opération du moins à l'exécution. Sauf si le nombre porte
 				// un accès (-12.class, -5[0], -5()…) : le moins s'applique alors à tout l'accès, comme avant.
 				Token sign = null;
 				if (word.getType() == TokenType.OPERATOR && word.getWord().equals("-")
@@ -3180,7 +3180,7 @@ public class WordCompiler {
 		}
 	}
 
-	// #2404 : `match (subject) { v1, v2 -> r, _ -> r }`. Appelé avec le mot-clé `match` déjà
+	// `match (subject) { v1, v2 -> r, _ -> r }`. Appelé avec le mot-clé `match` déjà
 	// consommé ; laisse le curseur sur l'accolade fermante (consommée par la boucle appelante).
 	private Expression readMatch(Token matchToken) throws LeekCompilerException {
 		LeekMatch match = new LeekMatch(matchToken, mMain.getCount());
@@ -3250,7 +3250,7 @@ public class WordCompiler {
 			var value = readExpression(true, true);
 
 			if (mTokens.get().getType() == TokenType.DOT_DOT) {
-				// Intervalle `a..b` : set d'entiers de a à b (#2335)
+				// Intervalle `a..b` : set d'entiers de a à b
 				mTokens.skip();
 				var end = readExpression(true, true);
 				set.addRange(value, end);
@@ -3612,7 +3612,7 @@ public class WordCompiler {
 		return true;
 	}
 
-	// #4243 : disponibilité d'un nom pour DÉCLARER une fonction. En v5, un conflit avec une autre
+	// disponibilité d'un nom pour DÉCLARER une fonction. En v5, un conflit avec une autre
 	// fonction du même nom est autorisé (surcharge) ; les conflits avec un mot-clé, une globale ou
 	// une variable/classe non-fonction restent interdits. v1-4 : comportement identique à isAvailable.
 	private boolean isFunctionNameAvailableForDeclaration(Token word) {

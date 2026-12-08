@@ -335,7 +335,7 @@ public class TestConstantFolding extends TestCommon {
 
 	@Test
 	public void testNegative_literal_arg() throws Exception {
-		section("Littéral négatif en argument : facturé comme un littéral positif (#2623)");
+		section("Littéral négatif en argument : facturé comme un littéral positif");
 		code_v2_("function foo(x) {} foo(-5) return 1").equals("1");
 		code_v2_("function foo(x) {} foo(-5) return 1").ops(0);
 		code_v2_("function foo(x) {} foo(5) return 1").ops(0);
@@ -370,7 +370,7 @@ public class TestConstantFolding extends TestCommon {
 		// Un incrément que Java n'accepte pas seul (`??=` lié en expression switch, `?.` lié) passe par nothing()
 		assertOpsDisabled("global n = 0 function f() { n++ return n } function key() { return 1 } var m = [1: null] for (var i = 0; i < 3; m[key()] ??= f()) { i++ } return [m, n]", "[[1 : 1], 1]");
 		assertOpsDisabled("class A { m(p) { return p } } global n = 0 function f() { n++ return n } var o = null for (var i = 0; i < 2; o?.m(f())) { i++ } return n", "0");
-		// Une instruction que Java n'accepte pas seule (`!bool(x)`, `x != null ? …`, `x`) passe par nothing() (#5328)
+		// Une instruction que Java n'accepte pas seule (`!bool(x)`, `x != null ? …`, `x`) passe par nothing()
 		assertOpsDisabled("var j = null j ?? 2 return 1", "1");
 		assertOpsDisabled("var j = 5 j! return 1", "1");
 		assertOpsDisabled("var j = 5 !j return 1", "1");

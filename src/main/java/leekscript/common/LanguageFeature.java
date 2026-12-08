@@ -33,19 +33,19 @@ public enum LanguageFeature {
 	 *  par profil d'arguments (variantes re-parsées, dispatch statique) (#43, tranche 3). */
 	PARAMETER_TYPE_INFERENCE(5),
 
-	/** Une override ne peut pas réduire la visibilité (LSP) : erreur dure en v5, warning en v1-4 (#3781). */
+	/** Une override ne peut pas réduire la visibilité (LSP) : erreur dure en v5, warning en v1-4. */
 	STRICT_OVERRIDE_VISIBILITY(5),
 
-	/** Une variable locale peut masquer une fonction/globale du même nom dans son scope (#4237). */
+	/** Une variable locale peut masquer une fonction/globale du même nom dans son scope. */
 	VARIABLE_SHADOWING(5),
 
-	/** Boucle courte `for <collection> { ... }` avec variable de boucle implicite `it` (#358). */
+	/** Boucle courte `for <collection> { ... }` avec variable de boucle implicite `it`. */
 	FOR_IMPLICIT_IT(5),
 
-	/** Expression `match (e) { v -> r, _ -> r }` (pattern matching par valeur) (#2404). */
+	/** Expression `match (e) { v -> r, _ -> r }` (pattern matching par valeur). */
 	MATCH(5),
 
-	/** Surcharge de fonctions utilisateur par signature : dispatch statique au site d'appel (#4243). */
+	/** Surcharge de fonctions utilisateur par signature : dispatch statique au site d'appel. */
 	FUNCTION_OVERLOADING(5),
 
 	/** Bloc nu {@code { ... }} comme instruction, avec sa propre portée. */
@@ -66,28 +66,28 @@ public enum LanguageFeature {
 	/** Un {@code !} posé directement en condition (if, while, for, ternaire) ne coûte pas d'opération. */
 	FREE_NEGATION_IN_CONDITION(5),
 
-	/** {@code x += y} étend un conteneur en place quel que soit l'emplacement de {@code x} (globale, champ, élément, locale capturée), comme une locale (#5655). */
+	/** {@code x += y} étend un conteneur en place quel que soit l'emplacement de {@code x} (globale, champ, élément, locale capturée), comme une locale. */
 	IN_PLACE_ADD_EQ(5),
 
 	/** Dans une méthode, un membre de la classe passe devant une globale ou une fonction du programme, comme devant une fonction de Leek Wars. */
 	MEMBERS_BEFORE_OUTER_NAMES(5),
 
-	/** Lire ou écrire un champ statique hors de sa visibilité est une erreur à l'analyse, et l'écriture est refusée à l'exécution (#2904). */
+	/** Lire ou écrire un champ statique hors de sa visibilité est une erreur à l'analyse, et l'écriture est refusée à l'exécution. */
 	STATIC_FIELD_VISIBILITY(5),
 
-	/** Un {@code return} en fin de ligne ne prend pas la ligne suivante pour valeur (#4778). */
+	/** Un {@code return} en fin de ligne ne prend pas la ligne suivante pour valeur. */
 	RETURN_ENDS_AT_NEWLINE(5),
 
-	/** Convertir null vers integer ou real lève IMPOSSIBLE_CAST au lieu de rendre 0 / 0.0 (#5389). */
+	/** Convertir null vers integer ou real lève IMPOSSIBLE_CAST au lieu de rendre 0 / 0.0. */
 	NULL_TO_NUMBER_ERROR(5),
 
-	/** Un champ de classe typé sans initialiseur reçoit la valeur par défaut de son type, comme une locale (#4635). */
+	/** Un champ de classe typé sans initialiseur reçoit la valeur par défaut de son type, comme une locale. */
 	FIELD_TYPE_DEFAULT(5),
 
-	/** Insérer null dans un conteneur typé dont l'élément (ou la clé) exclut null lève IMPOSSIBLE_CAST (#5349). */
+	/** Insérer null dans un conteneur typé dont l'élément (ou la clé) exclut null lève IMPOSSIBLE_CAST. */
 	NON_NULL_ELEMENTS(5),
 
-	/** Une valeur any convertie en Array / Map / Set typés voit son contenu vérifié à la conversion (#5384). */
+	/** Une valeur any convertie en Array / Map / Set typés voit son contenu vérifié à la conversion. */
 	TYPED_CONTENT_CHECK(5),
 
 	/** Null passé à un paramètre integer ou real d'une fonction système ne vaut plus 0 : l'appel rend sa valeur par défaut. */

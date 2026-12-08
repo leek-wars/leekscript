@@ -11,7 +11,7 @@ public class TestOverloading extends TestCommon {
 
 	@Test
 	public void testOverloading() throws Exception {
-		section("Function overloading (#4243)");
+		section("Function overloading");
 		// Surcharge par arité
 		code_v5("function f() { return 0 } function f(x) { return x } return f() + f(5)").equals("5");
 		code_v5("function g(a) { return a } function g(a, b) { return a + b } return g(3) * 10 + g(1, 2)").equals("33");

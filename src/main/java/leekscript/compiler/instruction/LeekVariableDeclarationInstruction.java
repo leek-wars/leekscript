@@ -413,7 +413,7 @@ public class LeekVariableDeclarationInstruction extends LeekInstruction implemen
 		boolean nameTaken = (compiler.getVersion() >= 2 && (global || compiler.getMainBlock().hasUserFunction(name, true)))
 			|| compiler.getCurrentBlock().hasVariable(name);
 		if (!nameTaken || !LanguageFeature.VARIABLE_SHADOWING.enabledIn(compiler.getVersion())) return nameTaken;
-		// #4237 : en v5, une variable locale peut MASQUER une fonction ou une globale homonyme (la résolution en
+		// en v5, une variable locale peut MASQUER une fonction ou une globale homonyme (la résolution en
 		// lecture priorise déjà la locale). Restent interdits : la redéclaration d'une locale (même scope), le
 		// masquage d'une locale parente et le masquage d'une classe.
 		LeekVariable existing = compiler.getCurrentBlock().getVariable(name, false);

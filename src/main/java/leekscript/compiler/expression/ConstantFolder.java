@@ -189,7 +189,7 @@ public final class ConstantFolder {
 	/**
 	 * La relire ne se voit pas : argument pur (cf isPureSimpleArgument), `this`, une classe ou
 	 * un champ déclaré de l'objet courant (`x`, `this.x`). `t[k] ??= v` et `o.f ??= v`
-	 * relisent ainsi leur cible pour n'évaluer `v` qu'au besoin (#5300).
+	 * relisent ainsi leur cible pour n'évaluer `v` qu'au besoin.
 	 */
 	public static boolean isSilentRead(Expression expression, ClassDeclarationInstruction fromClass) {
 		var expr = expression.trim();
@@ -207,8 +207,8 @@ public final class ConstantFolder {
 
 	/**
 	 * L'évaluer pour rien ne se voit pas : lecture silencieuse (cf isSilentRead) ou tableau,
-	 * map, set, objet littéral vide. `t[k] ??= v` et `o?.m(v)` n'évaluent `v` qu'au besoin
-	 * (#5300), sauf une telle valeur : leur Java ne change pas.
+	 * map, set, objet littéral vide. `t[k] ??= v` et `o?.m(v)` n'évaluent `v` qu'au besoin,
+	 * sauf une telle valeur : leur Java ne change pas.
 	 */
 	public static boolean isHarmlessValue(Expression expression, ClassDeclarationInstruction fromClass) {
 		var expr = expression.trim();

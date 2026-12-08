@@ -111,7 +111,7 @@ public class ForeachBlock extends AbstractLeekBlock {
 	/**
 	 * Variable de boucle sans `var` : un local ou une globale, que le codegen affecte comme tel.
 	 * Un champ (statique ou d'instance) n'est pas une cible valide, comme `for (T.champ in …)` :
-	 * erreur claire plutôt qu'une variable inconnue (#3101) ; le contournement reste
+	 * erreur claire plutôt qu'une variable inconnue ; le contournement reste
 	 * `for (var x in …) { champ = x }`.
 	 * Résolue sans les membres de classe (getVariable(…, false)), comme dans analyze() : sinon le codegen resterait sans variable.
 	 * La variable est alors réécrite à chaque tour (LeekVariable.setReassigned).
@@ -183,7 +183,7 @@ public class ForeachBlock extends AbstractLeekBlock {
 		String index = "$k" + block_count;
 		String ar = "$ar" + block_count;
 		String iterator_name = mainblock.hasGlobal(mIterator.getWord()) ? ("g_" + mIterator) : "u_" + mIterator;
-		// Filet defensif : depuis #4268 iteratorVariable ne devrait plus etre null ici
+		// Filet defensif : iteratorVariable ne devrait plus etre null ici
 		// (preAnalyze emet une erreur d'analyse propre), mais on degrade en cast Object
 		// plutot que de crasher le worker a la generation de code si un autre chemin le laissait null.
 		String iterJavaType = iteratorVariable != null ? iteratorVariable.getType().getJavaName(mainblock.getVersion()) : "Object";

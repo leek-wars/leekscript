@@ -131,7 +131,7 @@ public class TestSwitch extends TestCommon {
 
 	@Test
 	public void testSwitch_all_paths_abrupt_with_fallthrough() throws Exception {
-		section("Switch with all paths abrupt through fall-through (#4892)");
+		section("Switch with all paths abrupt through fall-through");
 		// Un case qui fallthrough dans un default qui return : javac prouve que le
 		// switch ne se termine jamais normalement, et le code émis après (le return
 		// implicite de la fonction) doit quand même compiler.

@@ -379,7 +379,7 @@ public class BigIntegerValue extends Number implements LeekValue, Comparable<Big
 	 * Un montant négatif décale dans l'AUTRE sens (`x >> -n` fait exactement le
 	 * travail de `x << n`) : c'est donc ce décalage effectif, et non le montant
 	 * écrit, qui détermine le coût — sinon deux écritures du même calcul se
-	 * facturent différemment (#5038).
+	 * facturent différemment.
 	 *
 	 * Seul un décalage vers la gauche fait grandir le nombre : lui seul est facturé
 	 * à l'amplitude, et lui seul peut dépasser la taille max. Le contrôle a lieu

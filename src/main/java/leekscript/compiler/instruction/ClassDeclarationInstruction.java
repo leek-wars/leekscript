@@ -634,7 +634,7 @@ public class ClassDeclarationInstruction extends LeekInstruction implements leek
 		// Tout constructeur d'une classe fille émet un `super.init()` implicite (cf. codegen),
 		// y compris quand la fille n'en déclare aucun. Si le constructeur sans argument du
 		// parent est privé, cet appel est illégal : `new Fille()` exécutait le constructeur
-		// privé sans un mot, alors que `new Parent()` était bien refusé (#2760). Avertissement
+		// privé sans un mot, alors que `new Parent()` était bien refusé. Avertissement
 		// hors strict pour ne pas refuser des IA qui compilaient.
 		if (parent != null && !parent.internal) {
 			// Lookup NON hérité : le `super.init()` vise l'init du parent direct. Passer par
@@ -717,7 +717,7 @@ public class ClassDeclarationInstruction extends LeekInstruction implements leek
 								}));
 							}
 							// Une override ne peut pas réduire la visibilité (LSP : ce qui est public dans le parent doit le rester).
-							// Erreur dure en LS5 ; warning en v1-4 pour ne pas casser les IAs existantes (#3781).
+							// Erreur dure en LS5 ; warning en v1-4 pour ne pas casser les IAs existantes.
 							if (version.getValue().level.ordinal() > parentVersion.level.ordinal()) {
 								var level = LanguageFeature.STRICT_OVERRIDE_VISIBILITY.enabledIn(compiler.getVersion()) ? AnalyzeErrorLevel.ERROR : AnalyzeErrorLevel.WARNING;
 								compiler.addError(new AnalyzeError(block.getLocation(), level, Error.OVERRIDDEN_METHOD_NARROWER_VISIBILITY, new String[] {
@@ -850,7 +850,7 @@ public class ClassDeclarationInstruction extends LeekInstruction implements leek
 		// Le corps est extrait dans une méthode privée <className>$body_<maxArity>
 		// pour que la délégation depuis init(args) reste non virtuelle : sinon
 		// le fall-through `init(default)` dispatcherait dynamiquement vers une
-		// override en sous-classe et boucle via super.init() (issue #3159).
+		// override en sous-classe et boucle via super.init().
 		for (var ctor : constructorsList) {
 			final var bodyBlock = ctor.block;
 
@@ -925,7 +925,7 @@ public class ClassDeclarationInstruction extends LeekInstruction implements leek
 						if (a >= construct.getKey()) {
 							var defaultValue = block.getDefaultValues().get(a);
 							// Nom primitif (real/int/bool) : `double u_x` et non `Double u_x`, que
-							// l'initialisation par un `long` ferait crasher (#4703).
+							// l'initialisation par un `long` ferait crasher.
 							writer.addCode("final " + arg.getType().getJavaPrimitiveName(mainblock.getVersion()) + " u_" + arg.getName() + " = ");
 							writer.compileDefaultValue(mainblock, a, defaultValue, arg.getType());
 							writer.addLine(";");
@@ -1000,7 +1000,7 @@ public class ClassDeclarationInstruction extends LeekInstruction implements leek
 						if (a >= version.getKey()) {
 							var defaultValue = block.getDefaultValues().get(a);
 							// Nom primitif (real/int/bool) : `double u_x` et non `Double u_x`, que
-							// l'initialisation par un `long` ferait crasher (#4703).
+							// l'initialisation par un `long` ferait crasher.
 							writer.addCode("final " + arg.getType().getJavaPrimitiveName(mainblock.getVersion()) + " u_" + arg.getName() + " = ");
 							writer.compileDefaultValue(mainblock, a, defaultValue, arg.getType());
 							writer.addLine(";");
@@ -1084,7 +1084,7 @@ public class ClassDeclarationInstruction extends LeekInstruction implements leek
 						if (a >= version.getKey()) {
 							var defaultValue = block.getDefaultValues().get(a);
 							// Nom primitif (real/int/bool) : `double u_x` et non `Double u_x`, que
-							// l'initialisation par un `long` ferait crasher (#4703).
+							// l'initialisation par un `long` ferait crasher.
 							writer.addCode("final " + arg.getType().getJavaPrimitiveName(mainblock.getVersion()) + " u_" + arg.getName() + " = ");
 							writer.compileDefaultValue(mainblock, a, defaultValue, arg.getType());
 							writer.addLine(";");
@@ -1242,7 +1242,7 @@ public class ClassDeclarationInstruction extends LeekInstruction implements leek
 	 * v5 : la valeur d'un champ typé sans initialiseur, celle d'une variable locale du même type
 	 * (`Set<A> s` → set vide, `string t` → ""), null si ce type n'a pas d'autre valeur par
 	 * défaut (classes, fonctions, any, types nullables : `Set<A> | null`, `A?`). v1-4 : null
-	 * pour tout ce qui n'est pas un champ Java primitif (#4635).
+	 * pour tout ce qui n'est pas un champ Java primitif.
 	 */
 	private static String implicitFieldDefault(MainLeekBlock mainblock, JavaWriter writer, Type type) {
 		if (!LanguageFeature.FIELD_TYPE_DEFAULT.enabledIn(mainblock.getVersion())) return null;
@@ -1323,8 +1323,8 @@ public class ClassDeclarationInstruction extends LeekInstruction implements leek
 				// Java et vaut donc 0 / 0.0 / false. Sans ça, `class Z { static integer
 				// b; }` puis `Z.b` lit null et le code généré, qui déballe un long,
 				// plante (IMPOSSIBLE_CAST). En v1-4, les types qui acceptent null (string,
-				// Array, classes…) gardent null, comme les champs d'instance (#4908) ; en v5
-				// ils reçoivent la valeur par défaut d'une locale (#4635).
+				// Array, classes…) gardent null, comme les champs d'instance ; en v5
+				// ils reçoivent la valeur par défaut d'une locale.
 				writer.addCode(className);
 				writer.addCode(".initField(\"" + field.getKey() + "\", ");
 				writer.addCode(field.getValue().getType().getDefaultValue(writer, mainblock.getVersion()));
@@ -1522,7 +1522,7 @@ public class ClassDeclarationInstruction extends LeekInstruction implements leek
 				}
 			});
 
-			// Corps des constructeurs, hors init() pour rester non virtuels (#3159)
+			// Corps des constructeurs, hors init() pour rester non virtuels
 			for (var ctor : constructorsList) {
 				final var bodyBlock = ctor.block;
 				var params = bytecodeParameters(mainblock, writer, bodyBlock, bodyBlock.getMaxParameters());
