@@ -12,6 +12,8 @@ import leekscript.compiler.AnalyzeError;
 import leekscript.compiler.JavaWriter;
 import leekscript.compiler.WordCompiler;
 import leekscript.compiler.AnalyzeError.AnalyzeErrorLevel;
+import leekscript.compiler.expression.LeekType;
+import leekscript.compiler.instruction.ClassDeclarationInstruction;
 import leekscript.compiler.exceptions.LeekCompilerException;
 import leekscript.compiler.expression.LeekVariable;
 import leekscript.runner.LeekFunctions;
@@ -49,6 +51,21 @@ public abstract class AbstractLeekBlock extends LeekInstruction {
 
 	/** Nombre de blocs englobants (cf WordCompiler.checkDepth). */
 	private final int mDepth;
+
+	// v5 : fonction ou méthode, type de retour écrit (`-> integer`, `Color f()`), pour son enum
+	private LeekType declaredReturn = null;
+
+	public void setDeclaredReturn(LeekType type) {
+		declaredReturn = type;
+	}
+
+	public boolean hasDeclaredReturn() {
+		return declaredReturn != null;
+	}
+
+	public ClassDeclarationInstruction getReturnEnum() {
+		return declaredReturn == null ? null : declaredReturn.getEnum();
+	}
 
 	public AbstractLeekBlock(AbstractLeekBlock parent, MainLeekBlock main) {
 		mParent = parent;

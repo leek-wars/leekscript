@@ -364,6 +364,22 @@ public abstract class AI {
 		}
 	}
 
+	/**
+	 * Receveur interne des méthodes d'une enum (v5). Une constante d'enum est sa valeur, un entier ou
+	 * une chaîne : un appel `c.m()` passe par l'objet unique de sa valeur (ClassLeekValue.enumObject),
+	 * instance de la classe Java `u_<Enum>` qui étend celle-ci, et `this` y désigne `$v`. Cet objet ne
+	 * sort jamais du code généré.
+	 */
+	public class EnumObject extends NativeObjectLeekValue {
+
+		/** La valeur de la constante : Long ou String. */
+		public Object $v;
+
+		public EnumObject() throws LeekRunException {
+			super();
+		}
+	}
+
 	public AI(int instructions, int version) {
 		this(instructions, version, new BasicAILog());
 	}
@@ -4581,6 +4597,8 @@ public abstract class AI {
 			return false;
 		}
 		var v = load(value);
+		// Enum (v5) : v est-il la valeur d'une de ses constantes ?
+		if (((ClassLeekValue) clazz).isEnum()) return ((ClassLeekValue) clazz).enumContains(v);
 		var vClass = classOf(v);
 		if (vClass.descendsFrom((ClassLeekValue) clazz)) {
 			return true;

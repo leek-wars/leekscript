@@ -430,7 +430,7 @@ public class NarrowingInfo {
 		} else if (e2 instanceof LeekVariable lv && lv.getVariableType() == LeekVariable.VariableType.CLASS) {
 			var classDecl = lv.getClassDeclaration();
 			if (classDecl != null) {
-				return classDecl.classType;
+				return classDecl.valueType();
 			}
 		}
 		return null;

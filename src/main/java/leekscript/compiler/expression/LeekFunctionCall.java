@@ -68,6 +68,8 @@ public class LeekFunctionCall extends Expression {
 	// stdlib objet). Résolu et généré comme l'ancienne forme libre `sqrt(x)`, juste
 	// qualifié par le namespace ; réutilise tout le chemin system_function.
 	private boolean is_namespace_function = false;
+	// v5 : appel d'une fonction de l'API d'une enum (cf EnumCases), `c.name()` ou `Color.values()`
+	private EnumCases.ApiCall enumCall = null;
 	// v5 (3c) : `Ns.func(args)` où Ns est un namespace de module (import * as Ns).
 	private leekscript.compiler.bloc.FunctionBlock namespaceUserFunction = null;
 	// v5 (3c) : `new Ns.Class(args)` — classe d'un namespace de module.
@@ -179,6 +181,67 @@ public class LeekFunctionCall extends Expression {
 		return super.hover(token);
 	}
 
+	/** v5 : appel d'une fonction de l'API d'une enum, `c.name()`, `Color.values()`… (cf EnumCases.Api). */
+	private boolean analyzeEnumFunction(WordCompiler compiler) throws LeekCompilerException {
+		if (!compiler.getMainBlock().hasEnums() || !(mExpression instanceof LeekObjectAccess access) || access.getField() == null) return false;
+		enumCall = EnumCases.resolve(access.getObject(), access.getField());
+		if (enumCall == null) return false;
+		for (var parameter : mParameters) {
+			parameter.analyze(compiler);
+			operations += parameter.getOperations();
+		}
+		if (mParameters.size() != enumCall.api().arity) {
+			compiler.addError(new AnalyzeError(access.getFieldToken(), AnalyzeErrorLevel.ERROR, Error.INVALID_PARAMETER_COUNT));
+		}
+		type = enumCall.api().returnType(enumCall.enumClass().getEnumValueType());
+		// Comme une fonction système ; `value()` est la valeur elle-même
+		if (enumCall.api().runtimeMethod != null) operations += 1;
+		return true;
+	}
+
+	@Override
+	public leekscript.compiler.instruction.ClassDeclarationInstruction getEnum() {
+		if (enumCall != null) return enumCall.api().returnsConstant() ? enumCall.enumClass() : null;
+		// Fonction ou méthode dont le type de retour écrit est une enum
+		if (resolvedMethod != null) return resolvedMethod.getReturnEnum();
+		if (resolvedFunction != null) return resolvedFunction.getReturnEnum();
+		return null;
+	}
+
+	/** L'argument passé à la table de l'enum : le receveur ou le paramètre, null pour `values()`. */
+	private Expression enumArgument() {
+		if (enumCall.receiver() != null) return enumCall.receiver();
+		return mParameters.isEmpty() ? null : mParameters.get(0);
+	}
+
+	/** Le résultat de la table est un Object à caster, sauf un rang (long) ou un tableau. */
+	private boolean enumResultCast() {
+		return type != Type.INT && !type.isArray();
+	}
+
+	private void writeEnumFunction(MainLeekBlock mainblock, JavaWriter writer) {
+		var method = enumCall.api().runtimeMethod;
+		if (method == null) {
+			writer.compileConvert(mainblock, 0, enumCall.receiver(), type, true);
+			return;
+		}
+		writer.addCode("(");
+		if (enumResultCast()) writer.addCode("(" + type.getJavaName(mainblock.getVersion()) + ") ");
+		writer.addCode(enumCall.enumClass().javaClassValue(writer) + "." + method + "(");
+		var argument = enumArgument();
+		if (argument != null) writer.compileConvert(mainblock, 0, argument, Type.ANY, false);
+		writer.addCode("))");
+	}
+
+	private JExpr bytecodeEnumFunction(MainLeekBlock mainblock, BytecodeWriter writer) {
+		var method = enumCall.api().runtimeMethod;
+		if (method == null) return writer.compileConvert(mainblock, 0, enumCall.receiver(), type);
+		var argument = enumArgument();
+		JExpr call = new JExpr.Call(enumCall.enumClass().bytecodeClassValue(writer), method, argument == null ? List.of() : List.of(writer.compileConvert(mainblock, 0, argument, Type.ANY)));
+		if (enumResultCast()) call = new JExpr.Cast(writer.javaClass(type), call);
+		return call;
+	}
+
 	public boolean isConstructorCall() {
 		return constructorBlock != null;
 	}
@@ -264,6 +327,7 @@ public class LeekFunctionCall extends Expression {
 
 	@Override
 	public JExpr bytecodeL(MainLeekBlock mainblock, BytecodeWriter writer) {
+		if (enumCall != null) return bytecodeEnumFunction(mainblock, writer);
 		if (isEliminable(mainblock)) {
 			var classification = resolvedFunction.getBodyClassification(mainblock);
 			if (classification.kind() == ConstantFolder.BodyKind.CONSTANT) return writer.compileConvert(mainblock, 0, classification.literal(), this.type);
@@ -642,6 +706,10 @@ public class LeekFunctionCall extends Expression {
 
 	@Override
 	public void compileL(MainLeekBlock mainblock, JavaWriter writer, boolean parenthesis) {
+		if (enumCall != null) {
+			writeEnumFunction(mainblock, writer);
+			return;
+		}
 		if (isEliminable(mainblock)) {
 			writeSubstitutedValue(mainblock, writer);
 			return;
@@ -1162,6 +1230,16 @@ public class LeekFunctionCall extends Expression {
 	public void analyze(WordCompiler compiler) throws LeekCompilerException {
 		analyzeCall(compiler);
 
+		// v5 : mélange d'une enum et de son type de base (ou d'une autre enum) dans un argument
+		if (compiler.getMainBlock().hasEnums() && enumCall == null && (resolvedMethod != null || resolvedFunction != null)) {
+			var declarations = resolvedMethod != null ? resolvedMethod.getParametersDeclarations() : resolvedFunction.getParametersDeclarations();
+			for (int i = 0; i < Math.min(declarations.size(), mParameters.size()); i++) {
+				var declaration = declarations.get(i);
+				if (!declaration.hasExplicitType()) continue;
+				EnumCases.checkMix(compiler, mParameters.get(i).getLocation(), declaration.getEnum(), declaration.getType(), declaration.hasExplicitType(), mParameters.get(i));
+			}
+		}
+
 		// @pure : record side effects and call edges for purity analysis. Calling a
 		// side-effecting builtin (I/O, action, mutator of outside state) is a direct
 		// side effect; calling another user function is resolved transitively after
@@ -1217,6 +1295,8 @@ public class LeekFunctionCall extends Expression {
 		}
 		mExpression.analyze(compiler);
 		operations += mExpression.getOperations();
+
+		if (analyzeEnumFunction(compiler)) return;
 
 		// L'expression est appelable ? Cache isStrict + getType — chacun était
 		// appelé 2× dans le chemin (et appel de fonction = hot path).
@@ -1409,7 +1489,9 @@ public class LeekFunctionCall extends Expression {
 
 				var clazz = v.getClassDeclaration();
 				var constructor = clazz.isInstantiable() ? clazz.getConstructor(mParameters.size()) : null;
-				if (constructor == null) {
+				if (clazz.isEnum()) {
+					compiler.addError(new AnalyzeError(v.getToken(), AnalyzeErrorLevel.ERROR, Error.ENUM_RESTRICTED, new String[] { clazz.getName() }));
+				} else if (constructor == null) {
 					compiler.addError(new AnalyzeError(v.getToken(), AnalyzeErrorLevel.ERROR, Error.UNKNOWN_CONSTRUCTOR, new String[] { clazz.getName() }));
 				} else if (constructor.level == AccessLevel.PRIVATE && compiler.getCurrentClass() != clazz) {
 					compiler.addError(new AnalyzeError(v.getToken(), AnalyzeErrorLevel.ERROR, Error.PRIVATE_CONSTRUCTOR, new String[] { clazz.getName() }));

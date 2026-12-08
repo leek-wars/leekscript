@@ -117,6 +117,10 @@ public class LeekReturnInstruction extends LeekInstruction {
 				}));
 			}
 		}
+		var function = compiler.getCurrentFunction();
+		if (compiler.getMainBlock().hasEnums() && function != null && function.hasDeclaredReturn()) {
+			leekscript.compiler.expression.EnumCases.checkMix(compiler, getLocation(), function.getReturnEnum(), returnType, true, expression);
+		}
 	}
 
 	// #43 : type de la valeur retournée (NULL pour un `return` nu), pour l'inférence du

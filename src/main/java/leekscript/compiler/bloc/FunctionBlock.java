@@ -421,6 +421,7 @@ public class FunctionBlock extends AbstractLeekBlock implements Annotatable, Tes
 		mTypes.add(type);
 		defaultValues.add(defaultValue);
 		var declaration = new LeekVariableDeclarationInstruction(compiler, token, this, type);
+		declaration.setDeclaredType(leekType);
 		if (is_reference) {
 			declaration.setBox();
 		}

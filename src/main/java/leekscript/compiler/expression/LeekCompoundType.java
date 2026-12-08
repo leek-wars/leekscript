@@ -17,6 +17,14 @@ public class LeekCompoundType extends LeekType {
 		this.type = Type.compound(type1.getType(), type2.getType());
 	}
 
+	/** `Color?`, `Color | null` : l'enum garde son nom, la valeur peut manquer. */
+	@Override
+	public leekscript.compiler.instruction.ClassDeclarationInstruction getEnum() {
+		if (type2.getType() == leekscript.common.Type.NULL) return type1.getEnum();
+		if (type1.getType() == leekscript.common.Type.NULL) return type2.getEnum();
+		return null;
+	}
+
 	@Override
 	public String toString() {
 		return type.toString();

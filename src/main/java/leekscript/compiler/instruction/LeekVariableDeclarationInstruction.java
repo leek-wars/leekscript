@@ -63,6 +63,31 @@ public class LeekVariableDeclarationInstruction extends LeekInstruction implemen
 		this.leekType = leekType;
 	}
 
+	// Type écrit d'un paramètre ou d'une variable de boucle, déclarés par leur seul Type (v5 : pour son enum)
+	private LeekType declaredType = null;
+
+	public void setDeclaredType(LeekType declaredType) {
+		this.declaredType = declaredType;
+	}
+
+	/** Le type écrit (`integer x`, `Color c`), null s'il est inféré ou `var`. */
+	private LeekType writtenType() {
+		return leekType != null ? leekType : declaredType;
+	}
+
+	public boolean hasExplicitType() {
+		return writtenType() != null;
+	}
+
+	/** L'enum de la variable : celle de son type écrit, sinon (`var c = Color.RED`) celle de sa valeur initiale. */
+	public ClassDeclarationInstruction getEnum() {
+		var written = writtenType();
+		if (written != null) return written.getEnum();
+		// Une variable réaffectée peut recevoir n'importe quelle valeur
+		if (mValue == null || variable != null && variable.isReassigned()) return null;
+		return mValue.getEnum();
+	}
+
 	public void addAnnotation(Annotation a) {
 		if (annotations == null) annotations = EnumSet.noneOf(Annotation.class);
 		annotations.add(a);
@@ -365,6 +390,7 @@ public class LeekVariableDeclarationInstruction extends LeekInstruction implemen
 		compiler.getMainBlock().invalidateNarrowingsThrough(token.getWord());
 		if (mValue != null) {
 			mValue.analyze(compiler);
+			if (compiler.getMainBlock().hasEnums() && hasExplicitType()) leekscript.compiler.expression.EnumCases.checkMix(compiler, mValue.getLocation(), getEnum(), type, true, mValue);
 
 			// Vérification du type de l'expression
 			if (this.leekType != null) {

@@ -45,6 +45,9 @@ public enum LanguageFeature {
 	/** Expression `match (e) { v -> r, _ -> r }` (pattern matching par valeur). */
 	MATCH(5),
 
+	/** Énumérations {@code enum Color { RED, GREEN = 5 }} : des entiers ou des chaînes nommés, avec méthodes. */
+	ENUMS(5),
+
 	/** Surcharge de fonctions utilisateur par signature : dispatch statique au site d'appel. */
 	FUNCTION_OVERLOADING(5),
 

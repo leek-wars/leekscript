@@ -139,6 +139,21 @@ public class LeekObjectAccess extends Expression {
 		// Expression incomplète
 		if (field == null) return;
 
+		// v5 : méthode d'une valeur d'enum, déclarée (`c.isRed()`, appelée sur l'objet de sa constante)
+		// ou de l'API (`c.name()`), et fonction de l'API de l'enum (`Color.values()`) : cf LeekFunctionCall
+		if (calledAsMethod && compiler.getMainBlock().hasEnums()) {
+			var valueEnum = object.getEnum();
+			if (valueEnum != null && valueEnum.getMethod(field.getWord()) != null) {
+				object = new LeekEnumReceiver(object, valueEnum);
+				object.analyze(compiler);
+				operations = 1 + object.operations;
+			} else if (EnumCases.resolve(object, field.getWord()) != null) {
+				this.type = Type.FUNCTION;
+				this.isLeftValue = false;
+				return;
+			}
+		}
+
 		// v5 (pilier 2, stdlib objet) : accès à une fonction de namespace built-in,
 		// `Math.sqrt`, `Math.rand`... Le membre n'existe pas au sens classique mais
 		// la fonction est valide (callable) ; la résolution réelle de l'appel est
@@ -341,6 +356,16 @@ public class LeekObjectAccess extends Expression {
 			this.type = Type.compound(this.type, Type.NULL);
 			this.isLeftValue = false;
 		}
+	}
+
+	@Override
+	public leekscript.compiler.instruction.ClassDeclarationInstruction getEnum() {
+		// Une constante d'enum, `Color.RED`
+		if (variable != null && variable.getVariableType() == VariableType.STATIC_FIELD && field != null) {
+			var clazz = variable.getClassDeclaration();
+			if (clazz != null && clazz.isEnum() && clazz.getEnumConstants().containsKey(field.getWord())) return clazz;
+		}
+		return null;
 	}
 
 	public String getField() {

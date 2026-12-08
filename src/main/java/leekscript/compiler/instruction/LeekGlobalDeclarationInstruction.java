@@ -64,6 +64,10 @@ public class LeekGlobalDeclarationInstruction extends LeekInstruction implements
 		return leekType != null;
 	}
 
+	public LeekType getLeekType() {
+		return leekType;
+	}
+
 	public Token getNameToken() {
 		return variableToken;
 	}
@@ -174,6 +178,7 @@ public class LeekGlobalDeclarationInstruction extends LeekInstruction implements
 	public void declare(WordCompiler compiler) {
 		// On ajoute la variable
 		this.variable = new LeekVariable(compiler, variableToken, VariableType.GLOBAL, leekType == null ? Type.ANY : leekType.getType());
+
 		this.variable.setGlobalDeclaration(this);
 		this.variable.setGlobalModule(module);
 		this.type = this.variable.getType();
@@ -206,6 +211,7 @@ public class LeekGlobalDeclarationInstruction extends LeekInstruction implements
 	public void analyze(WordCompiler compiler) throws LeekCompilerException {
 		if (mValue != null) {
 			mValue.analyze(compiler);
+			if (leekType != null && compiler.getMainBlock().hasEnums()) leekscript.compiler.expression.EnumCases.checkMix(compiler, mValue.getLocation(), leekType.getEnum(), leekType.getType(), true, mValue);
 
 			// Vérification du type de l'expression
 			if (this.leekType != null) {

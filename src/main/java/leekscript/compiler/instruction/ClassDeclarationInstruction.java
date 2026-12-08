@@ -99,6 +99,11 @@ public class ClassDeclarationInstruction extends LeekInstruction implements leek
 	private ClassDeclarationInstruction parent;
 	private MainLeekBlock mainBlock;
 	public boolean internal;
+	// v5 : enum (cf WordCompiler.enumDeclaration), ses constantes et leur valeur (Long ou String) dans l'ordre de
+	// déclaration, et le type de ces valeurs. Chaque constante est aussi un champ statique final à littéral, inliné.
+	private boolean isEnum = false;
+	private final LinkedHashMap<String, Object> enumConstants = new LinkedHashMap<>();
+	private Type enumValueType = Type.INT;
 	// Classe interne sans constructeur au runtime (Function, Class, Value, JSON, System) : pas de
 	// new_<classe>() dans AI, `new X()` y est une erreur comme au runtime (UNKNOWN_CONSTRUCTOR)
 	private boolean instantiable = true;
@@ -519,6 +524,11 @@ public class ClassDeclarationInstruction extends LeekInstruction implements leek
 					}
 					current = current.getParent();
 				}
+				// Une enum n'a que ses constantes : pas de classe qui en hérite
+				if (ok && parentDeclaration.isEnum()) {
+					compiler.addError(new AnalyzeError(parentToken, AnalyzeErrorLevel.ERROR, Error.ENUM_RESTRICTED, new String[] { parentDeclaration.getName() }));
+					ok = false;
+				}
 				if (ok) {
 					this.parent = parentDeclaration;
 				}
@@ -770,7 +780,7 @@ public class ClassDeclarationInstruction extends LeekInstruction implements leek
 		String className = "u_" + getInternalName();
 
 		// Declare the actuel class
-		var parentName = parent == null ? "NativeObjectLeekValue" : parent.getJavaName(mainblock);
+		var parentName = parent == null ? runtimeSuperName() : parent.getJavaName(mainblock);
 		writer.addLine("public class " + className + " extends " + parentName + " {");
 
 		// Fields
@@ -1036,7 +1046,7 @@ public class ClassDeclarationInstruction extends LeekInstruction implements leek
 		writer.addLine("}");
 
 		// Declare the class as a field of the AI
-		writer.addLine("public ClassLeekValue " + className + " = new ClassLeekValue(" + writer.getAI() + ", \"" + token.getWord() + "\", null, " + className + ".class)" + (writer.getModule() != null ? ".inModule(this)" : "") + ";");
+		writer.addLine("public ClassLeekValue " + className + " = new ClassLeekValue(" + writer.getAI() + ", \"" + token.getWord() + "\", null, " + className + ".class)" + (writer.getModule() != null ? ".inModule(this)" : "") + (isEnum ? javaEnumTable() : "") + ";");
 		for (var field : boxedStaticFields()) {
 			writer.addLine("public ObjectVariableValue " + staticFieldBoxName(field) + ";");
 		}
@@ -1345,6 +1355,76 @@ public class ClassDeclarationInstruction extends LeekInstruction implements leek
 
 	// ---- Backend bytecode : la classe interne `u_X`, ses membres dans l'IA, sa définition ----
 
+	public void setEnum() {
+		this.isEnum = true;
+	}
+
+	public boolean isEnum() {
+		return isEnum;
+	}
+
+	/** Les constantes d'une enum et leur valeur, dans l'ordre de déclaration (rang 0, 1…). */
+	public LinkedHashMap<String, Object> getEnumConstants() {
+		return enumConstants;
+	}
+
+	public void addEnumConstant(String name, Object value) {
+		enumConstants.put(name, value);
+	}
+
+	public void setEnumValueType(Type type) {
+		enumValueType = type;
+	}
+
+	/** Le type des valeurs d'une enum, integer ou string : celui de ses constantes à l'exécution. */
+	public Type getEnumValueType() {
+		return enumValueType;
+	}
+
+	/** Le type d'une valeur de cette classe : celui de ses valeurs pour une enum, sinon une instance. */
+	public Type valueType() {
+		return isEnum ? enumValueType : getType();
+	}
+
+	/** La valeur de classe `u_X` (ClassLeekValue), lue depuis la classe Java en cours d'écriture. */
+	public String javaClassValue(JavaWriter writer) {
+		return writer.ref(module) + "u_" + getInternalName();
+	}
+
+	/** La valeur de classe `u_X` (ClassLeekValue), pour le backend bytecode. */
+	public JExpr bytecodeClassValue(BytecodeWriter writer) {
+		return new JExpr.Read(writer.field(module, "u_" + getInternalName()));
+	}
+
+	/** La classe du runtime qu'étend la classe Java d'une classe racine. */
+	private String runtimeSuperName() {
+		return isEnum ? "EnumObject" : "NativeObjectLeekValue";
+	}
+
+	/** `.asEnum(noms, valeurs)` de la valeur de classe d'une enum, en Java. */
+	private String javaEnumTable() {
+		var names = new StringBuilder();
+		var values = new StringBuilder();
+		for (var constant : enumConstants.entrySet()) {
+			if (names.length() > 0) { names.append(", "); values.append(", "); }
+			names.append(leekscript.compiler.expression.LeekFileContent.javaString(constant.getKey()));
+			values.append(constant.getValue() instanceof String text ? leekscript.compiler.expression.LeekFileContent.javaString(text) : constant.getValue() + "L");
+		}
+		return ".asEnum(new String[] {" + names + "}, new Object[] {" + values + "})";
+	}
+
+	/** `.asEnum(noms, valeurs)` de la valeur de classe d'une enum, pour le backend bytecode. */
+	private JExpr bytecodeEnumTable(JExpr classValue) {
+		var names = new ArrayList<JExpr>();
+		var values = new ArrayList<JExpr>();
+		for (var constant : enumConstants.entrySet()) {
+			names.add(BytecodeWriter.longString(constant.getKey()));
+			values.add(constant.getValue() instanceof String text ? BytecodeWriter.longString(text)
+				: new JExpr.StaticCall(Long.class, "valueOf", List.of(JExpr.of((long) (Long) constant.getValue()))));
+		}
+		return new JExpr.Call(classValue, "asEnum", List.of(new JExpr.NewArray(String.class, names), new JExpr.NewArray(Object.class, values)));
+	}
+
 	private String bytecodeName() {
 		return "u_" + getInternalName();
 	}
@@ -1382,7 +1462,7 @@ public class ClassDeclarationInstruction extends LeekInstruction implements leek
 				methodSpecs.add(new ClassStubs.MethodSpec("u_" + method.getKey(), block.getType().returnType().getJavaPrimitiveName(version), bytecodeParameterNames(mainblock, block, v.getKey()), ClassFile.ACC_PUBLIC));
 			}
 		}
-		var superName = parent == null ? "NativeObjectLeekValue" : parent.getJavaName(mainblock);
+		var superName = parent == null ? runtimeSuperName() : parent.getJavaName(mainblock);
 		return new ClassStubs.ClassSpec(owner, name, superName, fieldSpecs, methodSpecs, List.of(List.of(), List.of(name, "int")));
 	}
 
@@ -1639,6 +1719,7 @@ public class ClassDeclarationInstruction extends LeekInstruction implements leek
 		JExpr value = new JExpr.New(ClassLeekValue.class, List.of(writer.aiThis(), JExpr.of(token.getWord()), JExpr.nul(), new JExpr.ClassLit(writer.typeNamed(name))));
 		// Une classe de module se rattache à lui (`.inModule(this)`)
 		if (writer.module != null) value = new JExpr.Call(value, "inModule", List.of(new JExpr.This()));
+		if (isEnum) value = bytecodeEnumTable(value);
 		writer.initializeField(classField, value);
 		for (var field : boxedStaticFields()) writer.field(staticFieldBoxName(field), ObjectVariableValue.class, ClassFile.ACC_PUBLIC);
 	}

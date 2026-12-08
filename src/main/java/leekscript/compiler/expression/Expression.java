@@ -212,6 +212,15 @@ public abstract class Expression {
 		return false;
 	}
 
+	/**
+	 * v5 : l'enum dont cette expression porte une constante, quand elle est connue à la compilation
+	 * (`Color.RED`, variable ou paramètre typé `Color`, appel qui rend `Color`…), sinon null. Le type
+	 * de l'expression reste celui des valeurs de l'enum (integer ou string), comme à l'exécution.
+	 */
+	public leekscript.compiler.instruction.ClassDeclarationInstruction getEnum() {
+		return null;
+	}
+
 	public LeekVariable getVariable() {
 		return null;
 	}

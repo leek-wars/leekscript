@@ -171,6 +171,12 @@ public class LeekExpression extends Expression {
 	}
 
 	@Override
+	public leekscript.compiler.instruction.ClassDeclarationInstruction getEnum() {
+		// `a ?? b`, `a ?: b` : la valeur de l'un ou de l'autre, d'une même enum
+		return mOperator == Operators.COALESCE || mOperator == Operators.ELVIS ? EnumCases.common(mExpression1, mExpression2) : null;
+	}
+
+	@Override
 	public Type getType() {
 		return type;
 	}
@@ -1628,6 +1634,19 @@ public class LeekExpression extends Expression {
 			if (variable1 != null && !(mExpression1 instanceof LeekObjectAccess access && !access.sharesFieldNarrowing())) {
 				variable1.setLastAssignedType(mExpression2.getType());
 				variable1.markNarrowed();
+			}
+		}
+
+		// v5 : mélange d'une enum et de son type de base (ou d'une autre enum) dans une affectation ;
+		// un calcul (`c += 1`, `c++`) donne un integer, qui n'est pas une constante de l'enum
+		var assigned = compiler.getMainBlock().hasEnums() ? assignTarget() : null;
+		if (assigned instanceof LeekVariable target) {
+			var declaration = target.getDeclaration();
+			boolean typed = declaration != null ? declaration.hasExplicitType() : target.hasExplicitType();
+			if (mOperator == Operators.ASSIGN || mOperator == Operators.COALESCE_ASSIGN) {
+				EnumCases.checkMix(compiler, getLocation(), target.getEnum(), target.getType(), typed, mExpression2);
+			} else if (typed) {
+				EnumCases.checkComputed(compiler, getLocation(), target.getEnum());
 			}
 		}
 

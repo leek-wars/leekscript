@@ -78,6 +78,13 @@ public class LeekTernaire extends LeekExpression {
 		return EXPRESSION;
 	}
 
+	@Override
+	public leekscript.compiler.instruction.ClassDeclarationInstruction getEnum() {
+		// `c ? a : b` : a ou b, d'une même enum
+		return EnumCases.common(mExpression1, mExpression2);
+	}
+
+	@Override
 	public Type getType() {
 		return type;
 	}

@@ -39,6 +39,11 @@ public class LeekParenthesis extends Expression {
 	}
 
 	@Override
+	public leekscript.compiler.instruction.ClassDeclarationInstruction getEnum() {
+		return mExpression.getEnum();
+	}
+
+	@Override
 	public Expression trim() {
 		return mExpression.trim();
 	}

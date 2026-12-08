@@ -437,7 +437,14 @@ public class LeekVariable extends Expression {
 		// avant d'appeler getCurrentClass() qui n'a de sens que pour ces variantes.
 		// Pour SUPER, on cache getCurrentClass() pour éviter 3 appels.
 		if (this.type == VariableType.THIS) {
-			this.variableType = compiler.getCurrentClass().getType();
+			var currentClass = compiler.getCurrentClass();
+			// Dans une enum, `this` est la valeur de la constante (cf writeJavaCode)
+			if (currentClass.isEnum()) {
+				this.enumThis = currentClass;
+				this.variableType = currentClass.getEnumValueType();
+			} else {
+				this.variableType = currentClass.getType();
+			}
 		} else if (this.type == VariableType.THIS_CLASS) {
 			this.variableType = compiler.getCurrentClass().classValueType;
 		} else if (this.type == VariableType.SUPER) {
@@ -459,6 +466,33 @@ public class LeekVariable extends Expression {
 
 	public ClassDeclarationInstruction getClassDeclaration() {
 		return classDeclaration;
+	}
+
+	// v5 : `this` dans une méthode d'enum, qui désigne la valeur de la constante
+	private ClassDeclarationInstruction enumThis = null;
+
+	/** La déclaration de la globale que désigne cette variable, null sinon. */
+	private LeekGlobalDeclarationInstruction global() {
+		if (globalDeclaration != null) return globalDeclaration;
+		return variable != null && variable != this ? variable.globalDeclaration : null;
+	}
+
+	/** Une globale au type écrit (pour une locale ou un paramètre, cf LeekVariableDeclarationInstruction.hasExplicitType). */
+	public boolean hasExplicitType() {
+		var global = global();
+		return global != null && global.isTyped();
+	}
+
+	@Override
+	public ClassDeclarationInstruction getEnum() {
+		if (type == VariableType.THIS) return enumThis;
+		if (declaration != null) return declaration.getEnum();
+		var global = global();
+		if (global != null) return global.isTyped() ? global.getLeekType().getEnum() : null;
+		if (variable != null && variable != this) return variable.getEnum();
+		// `RED` dans une méthode de l'enum
+		if (type == VariableType.STATIC_FIELD && classDeclaration != null && classDeclaration.isEnum() && classDeclaration.getEnumConstants().containsKey(token.getWord())) return classDeclaration;
+		return null;
 	}
 
 	public LeekVariableDeclarationInstruction getDeclaration() {
@@ -727,7 +761,11 @@ public class LeekVariable extends Expression {
 
 	@Override
 	public void writeJavaCode(MainLeekBlock mainblock, JavaWriter writer, boolean parenthesis) {
-		if (type == VariableType.THIS) {
+		if (type == VariableType.THIS && enumThis != null) {
+			// La valeur de la constante, receveur de la méthode (cf AI.EnumObject)
+			var value = mainblock.getWordCompiler().getCurrentClassVariable() + ".this.$v";
+			writer.addCode(variableType == Type.STRING ? "((String) " + value + ")" : "((long) (Long) " + value + ")");
+		} else if (type == VariableType.THIS) {
 			writer.addCode(mainblock.getWordCompiler().getCurrentClassVariable() + ".this");
 		} else if (type == VariableType.THIS_CLASS) {
 			writeThisClass(mainblock, writer);
@@ -1019,7 +1057,13 @@ public class LeekVariable extends Expression {
 		}
 		if (type == VariableType.THIS) {
 			if (currentClass == null) throw new Unsupported("this hors classe");
-			return writer.thisOf(writer.typeNamed(mainblock.getWordCompiler().getCurrentClassVariable()));
+			var selfClass = writer.typeNamed(mainblock.getWordCompiler().getCurrentClassVariable());
+			var self = writer.thisOf(selfClass);
+			if (enumThis == null) return self;
+			// La valeur de la constante, receveur de la méthode (cf AI.EnumObject), lue comme javac par la classe de l'enum
+			JExpr value = new JExpr.Read(new BytecodeWriter.MemberVar(self, selfClass, "$v", Object.class));
+			if (variableType == Type.STRING) return new JExpr.Cast(String.class, value);
+			return new JExpr.Call(new JExpr.Cast(Long.class, value), "longValue", List.of());
 		}
 		if (type == VariableType.SUPER) return new JExpr.Read(writer.field(classDeclaration.getParent().getModule(), "u_" + classDeclaration.getParent().getInternalName()));
 		if (type == VariableType.CLASS) {

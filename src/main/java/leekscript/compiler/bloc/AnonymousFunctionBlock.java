@@ -77,6 +77,7 @@ public class AnonymousFunctionBlock extends AbstractLeekBlock {
 		mTypes.add(leekType);
 		var type = leekType == null ? Type.ANY : leekType.getType();
 		var declaration = new LeekVariableDeclarationInstruction(compiler, token, this, type);
+		declaration.setDeclaredType(leekType);
 		mParameterDeclarations.add(declaration);
 		addVariable(new LeekVariable(token, VariableType.ARGUMENT, type, declaration));
 		this.type.add_argument(type, false);

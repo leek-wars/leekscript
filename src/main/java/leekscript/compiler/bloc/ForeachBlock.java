@@ -47,6 +47,11 @@ public class ForeachBlock extends AbstractLeekBlock {
 		}
 	}
 
+	/** Le type écrit de la variable de boucle (`for (Color c in …)`), pour son enum. */
+	public void setIteratorDeclaredType(leekscript.compiler.expression.LeekType type) {
+		if (declaration != null) declaration.setDeclaredType(type);
+	}
+
 	public void setArray(Expression exp) {
 		mArray = exp;
 	}

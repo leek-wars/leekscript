@@ -242,6 +242,52 @@ public class TestModulesResolution {
 	}
 
 	// =========================================================================
+	// Enums de module (export enum)
+	// =========================================================================
+
+	@Test
+	public void importExportedEnum() throws Exception {
+		write("colors.leek", "export enum Color { RED, GREEN = 5, BLUE }");
+		String main = writeMain("import { Color } from \"colors\"\nColor c = Color.BLUE\nreturn [c == Color.BLUE, c.value(), Color.GREEN.name()]");
+		assertEquals("[true, 6, \"GREEN\"]", run(main));
+	}
+
+	@Test
+	public void importedEnumMethodsAndMatch() throws Exception {
+		write("colors.leek",
+			"export enum Color {\n" +
+			"  RED, GREEN\n" +
+			"  isRed() { return this == Color.RED }\n" +
+			"  static Color first() { return Color.RED }\n" +
+			"}\n" +
+			"export function label(Color c) { return match (c) { Color.RED -> \"r\", Color.GREEN -> \"g\" } }");
+		String main = writeMain("import { Color, label } from \"colors\"\nreturn [Color.first().isRed(), label(Color.GREEN)]");
+		assertEquals("[true, \"g\"]", run(main));
+	}
+
+	@Test
+	public void nonExportedEnumIsNotImportable() throws Exception {
+		write("colors.leek", "enum Hidden { A }\nexport enum Shown { B }");
+		String main = writeMain("import { Hidden } from \"colors\"\nreturn 0");
+		var errors = compileAndCollectErrors(main);
+		assertTrue(errors.contains(Error.SYMBOL_NOT_EXPORTED), "import d'une enum non exportée doit échouer, got: " + errors);
+	}
+
+	@Test
+	public void sameEnumNameInTwoModulesNoCollision() throws Exception {
+		write("a.leek", "enum Mode { X, Y }\nexport function second() { return Mode.Y.value() }");
+		String main = writeMain("enum Mode { P = 10, Q }\nimport { second } from \"a\"\nreturn Mode.Q.value() + second()");
+		assertEquals("12", run(main));
+	}
+
+	@Test
+	public void namespaceEnumAccess() throws Exception {
+		write("colors.leek", "export enum Color { RED, GREEN }");
+		String main = writeMain("import * as Colors from \"colors\"\nreturn Colors.Color.GREEN.value()");
+		assertEquals("1", run(main));
+	}
+
+	// =========================================================================
 	// Import namespace (import * as Ns)
 	// =========================================================================
 

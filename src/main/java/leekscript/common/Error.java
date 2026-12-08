@@ -187,4 +187,11 @@ public enum Error {
 	TEST_DEPENDENCY_OUTSIDE_TESTS, // 183 : `import … from "@{0}"`, `depends test {0}`, hors de la compilation des tests de son package
 	NESTING_TOO_DEEP, // 184 : blocs et expressions imbriqués au-delà de {0} niveaux
 	ANNOTATION_NOT_PURE, // 185 : une fonction @pure a un effet de bord
+	ENUM_INVALID_VALUE, // 186 : la valeur d'une constante d'enum n'est ni un entier ni une chaîne littérale
+	ENUM_MIXED_VALUES, // 187 : l'enum {0} mêle entiers et chaînes, ou une constante d'une enum de chaînes n'a pas de valeur
+	ENUM_DUPLICATE_VALUE, // 188 : deux constantes de l'enum {0} ont la valeur {1}
+	ENUM_NOT_EXHAUSTIVE, // 189 : match ou switch sur l'enum {0} sans les constantes {1} ni cas par défaut
+	ENUM_RESTRICTED, // 190 : `new`, `extends`, champ ou constructeur sur l'enum {0}
+	ENUM_TYPE_MISMATCH, // 191 : {0} attendu, {1} donné (mélange d'une enum avec son type de base ou une autre enum)
+	ENUM_UNKNOWN_VALUE, // 192 : {1} n'est la valeur d'aucune constante de l'enum {0} (appel de méthode)
 }

@@ -155,6 +155,11 @@ public class SwitchBlock extends AbstractLeekBlock {
 				c.body.analyze(compiler);
 			}
 		}
+		if (compiler.getMainBlock().hasEnums() && !hasDefault()) {
+			var patterns = new ArrayList<Expression>();
+			for (var c : mCases) patterns.addAll(c.values);
+			leekscript.compiler.expression.EnumCases.check(compiler, token, mExpression, patterns);
+		}
 	}
 
 	@Override

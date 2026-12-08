@@ -208,6 +208,17 @@ public class MainLeekBlock extends AbstractLeekBlock {
 		mRedefinedFunctions.add(function);
 	}
 
+	// v5 : le programme déclare-t-il une enum ? Sinon l'analyse saute tout ce qui les concerne
+	private boolean mHasEnums = false;
+
+	public void setHasEnums() {
+		mHasEnums = true;
+	}
+
+	public boolean hasEnums() {
+		return mHasEnums;
+	}
+
 	public boolean hasRedefinedFunctions() {
 		return !mRedefinedFunctions.isEmpty();
 	}

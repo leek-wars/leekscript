@@ -2,6 +2,7 @@ package leekscript.compiler;
 
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -39,6 +40,7 @@ import leekscript.compiler.expression.LeekBigInteger;
 import leekscript.compiler.expression.LeekBoolean;
 import leekscript.compiler.expression.LeekCompoundType;
 import leekscript.compiler.expression.LeekExpression;
+import leekscript.compiler.expression.ConstantFolder;
 import leekscript.compiler.expression.LeekExpressionException;
 import leekscript.compiler.expression.LeekFunctionCall;
 import leekscript.compiler.expression.LeekInterval;
@@ -316,7 +318,7 @@ public class WordCompiler {
 			// `global <nom>` (deux instructions accolées).
 			Set<String> classNames = new HashSet<>();
 			while (mTokens.hasMoreTokens()) {
-				if (mTokens.get().getType() == TokenType.CLASS && mTokens.get(1).getType() == TokenType.STRING) {
+				if (isClassKeyword(mTokens.get().getType()) && mTokens.get(1).getType() == TokenType.STRING) {
 					classNames.add(mTokens.get(1).getWord());
 				}
 				mTokens.skip();
@@ -477,7 +479,7 @@ public class WordCompiler {
 					// via le else { skip; } (~45% du temps de firstPass sur Quantum).
 					skipToMatchingBraceFirstPass();
 
-				} else if (tt == TokenType.CLASS) {
+				} else if (isClassKeyword(tt)) {
 
 					boolean exportedClass = mPendingExport; // `export class`
 					mPendingExport = false;
@@ -492,6 +494,17 @@ public class WordCompiler {
 							}
 
 							var clazz = new ClassDeclarationInstruction(className, mLine, mAI, false, getMainBlock());
+							if (tt == TokenType.ENUM) {
+								clazz.setEnum();
+								mMain.setHasEnums();
+								// Le genre des valeurs, connu avant les types qui nomment l'enum : celui de la
+								// première (une enum de chaînes donne une valeur à chaque constante)
+								if (mTokens.get().getType() == TokenType.ACCOLADE_LEFT && mTokens.get(2).getWord().equals("=")) {
+									int i = 3;
+									while (mTokens.get(i).getType() == TokenType.PAR_LEFT) i++;
+									if (mTokens.get(i).getType() == TokenType.VAR_STRING) clazz.setEnumValueType(Type.STRING);
+								}
+							}
 							clazz.setModule(mModule); // module v5 (préfixe le nom de codegen)
 							mMain.defineClass(clazz);
 							if (exportedClass) mModule.addExportedClass(className.getWord());
@@ -815,6 +828,13 @@ public class WordCompiler {
 				if (version >= 2 && getCurrentBlock() instanceof MainLeekBlock) {
 					mTokens.skip();
 					classDeclaration(NO_ANNOTATIONS);
+					return;
+				}
+				break;
+			case ENUM:
+				if (LanguageFeature.ENUMS.enabledIn(version) && getCurrentBlock() instanceof MainLeekBlock) {
+					mTokens.skip();
+					enumDeclaration();
 					return;
 				}
 				break;
@@ -1192,6 +1212,7 @@ public class WordCompiler {
 					addError(new AnalyzeError(mTokens.get(), AnalyzeErrorLevel.ERROR, Error.TYPE_EXPECTED));
 				} else {
 					block.setReturnType(returnType.getType());
+					block.setDeclaredReturn(returnType);
 				}
 			}
 		}
@@ -1441,6 +1462,8 @@ public class WordCompiler {
 
 		var clazz = mMain.getDefinedClass(word, mModule);
 		if (clazz != null) {
+			// Une enum type par ses valeurs (integer ou string) et garde son nom pour les contrôles
+			if (clazz.isEnum()) return new LeekType(mTokens.eat(), clazz);
 			return new LeekType(mTokens.eat(), clazz.getType());
 		}
 
@@ -1555,6 +1578,7 @@ public class WordCompiler {
 
 			block.setArray(array);
 			block.setIterator(this, varName, type == null ? Type.ANY : type.getType());
+			block.setIteratorDeclaredType(type);
 
 			forBlock = block;
 		} else if (mTokens.get().getWord().equals("=")) { // C'est un for (i=0;i<1;i++)
@@ -2148,8 +2172,11 @@ public class WordCompiler {
 		}
 	}
 
-	public void classDeclaration(List<Token> annotations) throws LeekCompilerException {
-		// Read class name
+	/**
+	 * Le nom d'une classe ou d'une enum, enregistrée à la première passe : elle devient la classe en
+	 * cours de lecture. Null (erreur signalée) si elle est inconnue.
+	 */
+	private ClassDeclarationInstruction openClass() throws LeekCompilerException {
 		Token word = mTokens.eat();
 		if (word.getType() != TokenType.STRING) {
 			throw new LeekCompilerException(word, Error.VAR_NAME_EXPECTED);
@@ -2160,10 +2187,33 @@ public class WordCompiler {
 		ClassDeclarationInstruction classDeclaration = mMain.getDefinedClass(word.getWord(), mModule);
 		if (classDeclaration == null) {
 			addError(new AnalyzeError(word, AnalyzeErrorLevel.ERROR, Error.UNKNOWN_VARIABLE_OR_FUNCTION, new String[] { word.getWord() }));
-			return;
+			return null;
 		}
 		mMain.addClassList(classDeclaration);
 		mCurrentClass = classDeclaration;
+		return classDeclaration;
+	}
+
+	private void expectOpeningBrace() throws LeekCompilerException {
+		if (mTokens.get().getType() != TokenType.ACCOLADE_LEFT) {
+			throw new LeekCompilerException(mTokens.get(), Error.OPENING_CURLY_BRACKET_EXPECTED);
+		}
+		mTokens.skip();
+	}
+
+	/** Les membres, jusqu'à l'accolade fermante de la classe, qui cesse d'être en cours de lecture. */
+	private void closeClass(ClassDeclarationInstruction classDeclaration) throws LeekCompilerException {
+		classMembers(classDeclaration);
+		if (mTokens.get().getType() != TokenType.ACCOLADE_RIGHT) {
+			throw new LeekCompilerException(mTokens.get(), Error.END_OF_CLASS_EXPECTED);
+		}
+		mTokens.skip();
+		mCurrentClass = null;
+	}
+
+	public void classDeclaration(List<Token> annotations) throws LeekCompilerException {
+		var classDeclaration = openClass();
+		if (classDeclaration == null) return;
 
 		// Paramètres de type génériques : `class Box<T, U> { ... }` (version >= 5).
 		// mCurrentClass est déjà posé : les `T` des champs/méthodes se résolvent via
@@ -2177,11 +2227,92 @@ public class WordCompiler {
 			Token parent = mTokens.eat();
 			classDeclaration.setParent(parent);
 		}
-		if (mTokens.get().getType() != TokenType.ACCOLADE_LEFT) {
-			throw new LeekCompilerException(mTokens.get(), Error.OPENING_CURLY_BRACKET_EXPECTED);
-		}
-		mTokens.skip();
+		expectOpeningBrace();
+		closeClass(classDeclaration);
+	}
 
+	/**
+	 * v5 : `enum Nom { A, B = 2, C  méthodes… }`. Une enum est une classe sans champ ni constructeur
+	 * dont chaque constante est un champ statique final à littéral, inliné à chaque lecture. Les
+	 * valeurs sont toutes entières (sans `=`, la précédente + 1, depuis 0) ou toutes des chaînes,
+	 * chacune donnée. Les méthodes, d'instance ou statiques, suivent la dernière constante.
+	 */
+	private void enumDeclaration() throws LeekCompilerException {
+		Token word = mTokens.get();
+		var enumDeclaration = openClass();
+		if (enumDeclaration == null) return;
+		expectOpeningBrace();
+
+		long next = 0;
+		// Le genre des valeurs, fixé à la première passe (cf firstPass) pour les types qui nomment l'enum
+		boolean stringEnum = enumDeclaration.getEnumValueType() == Type.STRING;
+		var values = new HashMap<Object, String>();
+		// Une constante : un nom suivi de `=`, `,`, `;`, `}` ou d'une autre ligne (un membre continue sur la sienne, par `(` ou un nom)
+		while (mTokens.get().getType() == TokenType.STRING && isEnumConstantEnd(mTokens.get(), mTokens.get(1))) {
+			var name = mTokens.eat();
+			Object value = null;
+			Expression expression = null;
+			if (mTokens.get().getType() == TokenType.OPERATOR && mTokens.get().getWord().equals("=")) {
+				mTokens.skip();
+				expression = readExpression();
+				var literal = ConstantFolder.literal(expression, null);
+				if (literal instanceof LeekNumber number && number.getType() == Type.INT) {
+					value = number.getLongValue();
+				} else if (literal instanceof LeekString string) {
+					value = string.getText();
+				} else {
+					addError(new AnalyzeError(expression.getLocation(), AnalyzeErrorLevel.ERROR, Error.ENUM_INVALID_VALUE));
+				}
+				if (value != null && (value instanceof String) != stringEnum) {
+					addError(new AnalyzeError(expression.getLocation(), AnalyzeErrorLevel.ERROR, Error.ENUM_MIXED_VALUES, new String[] { enumDeclaration.getName() }));
+				}
+			} else if (stringEnum) {
+				// Une enum de chaînes donne une valeur à chaque constante
+				addError(new AnalyzeError(name, AnalyzeErrorLevel.ERROR, Error.ENUM_MIXED_VALUES, new String[] { enumDeclaration.getName() }));
+			}
+			if (value == null) {
+				value = next;
+				// Le littéral de la valeur implicite, à l'emplacement du nom (survol, erreurs)
+				expression = new LeekNumber(new Token(TokenType.NUMBER, String.valueOf(next), name.getLocation()), 0, next, Type.INT);
+			}
+			if (value instanceof Long l) next = l + 1;
+			// Un nom déjà pris est signalé par addStaticField
+			if (!enumDeclaration.getStaticFields().containsKey(name.getWord())) {
+				if (values.putIfAbsent(value, name.getWord()) != null) {
+					addError(new AnalyzeError(name, AnalyzeErrorLevel.ERROR, Error.ENUM_DUPLICATE_VALUE, new String[] { enumDeclaration.getName(), String.valueOf(value) }));
+				}
+				enumDeclaration.addEnumConstant(name.getWord(), value);
+			}
+			// Une constante est un champ statique final à littéral : chaque lecture est inlinée (ConstantFolder)
+			enumDeclaration.addStaticField(this, name, value instanceof String ? Type.STRING : Type.INT, expression, AccessLevel.PUBLIC, true);
+			if (mTokens.get().getType() != TokenType.VIRG) break;
+			mTokens.skip();
+		}
+		if (mTokens.get().getType() == TokenType.END_INSTRUCTION) mTokens.skip();
+
+		closeClass(enumDeclaration);
+		// Ni champ, ni constructeur : une constante est une valeur, pas un objet à état
+		boolean staticFields = enumDeclaration.getStaticFields().size() > enumDeclaration.getEnumConstants().size();
+		if (!enumDeclaration.getFields().isEmpty() || !enumDeclaration.getConstructors().isEmpty() || staticFields) {
+			addError(new AnalyzeError(word, AnalyzeErrorLevel.ERROR, Error.ENUM_RESTRICTED, new String[] { enumDeclaration.getName() }));
+		}
+	}
+
+	/** `class`, ou `enum` à partir de la v5 : une déclaration de classe, enregistrée à la première passe. */
+	private boolean isClassKeyword(TokenType type) {
+		return type == TokenType.CLASS || type == TokenType.ENUM && LanguageFeature.ENUMS.enabledIn(getVersion());
+	}
+
+	private static boolean isEnumConstantEnd(Token name, Token next) {
+		var type = next.getType();
+		return type == TokenType.VIRG || type == TokenType.END_INSTRUCTION || type == TokenType.ACCOLADE_RIGHT
+			|| type == TokenType.OPERATOR && next.getWord().equals("=")
+			|| next.getLocation().getStartLine() > name.getLocation().getEndLine();
+	}
+
+	/** Les membres d'une classe (ou les méthodes d'une enum), jusqu'à l'accolade fermante exclue. */
+	private void classMembers(ClassDeclarationInstruction classDeclaration) throws LeekCompilerException {
+		Token word;
 		while (mTokens.hasMoreTokens() && mTokens.get().getType() != TokenType.ACCOLADE_RIGHT) {
 			if (isInterrupted()) throw new LeekCompilerException(mTokens.get(), Error.AI_TIMEOUT);
 			word = mTokens.get();
@@ -2232,11 +2363,6 @@ public class WordCompiler {
 				}
 			}
 		}
-		if (mTokens.get().getType() != TokenType.ACCOLADE_RIGHT) {
-			throw new LeekCompilerException(mTokens.get(), Error.END_OF_CLASS_EXPECTED);
-		}
-		mTokens.skip();
-		mCurrentClass = null;
 	}
 
 	public void classStaticMember(ClassDeclarationInstruction classDeclaration, AccessLevel accessLevel, List<Token> annotations) throws LeekCompilerException {
@@ -2295,6 +2421,7 @@ public class WordCompiler {
 			// Méthode
 			ClassMethodBlock method = classMethod(classDeclaration, name, false, isStatic, typeExpression == null ? Type.ANY : typeExpression.getType());
 			if (typeExpression != null) method.markReturnTypeWritten();
+			method.setDeclaredReturn(typeExpression);
 			applyAnnotations(method, annotations);
 			if (isStatic) {
 				classDeclaration.addStaticMethod(this, name, method, accessLevel);
@@ -2362,6 +2489,7 @@ public class WordCompiler {
 
 			method.addParameter(this, param, equal, type == null ? Type.ANY : type.getType(), defaultValue);
 			method.markLastParameterTyped(type != null);
+			method.getParametersDeclarations().get(method.getParametersDeclarations().size() - 1).setDeclaredType(type);
 			param_count++;
 
 			if (mTokens.get().getType() == TokenType.VIRG) {
@@ -2630,6 +2758,7 @@ public class WordCompiler {
 					mTokens.setPosition(pos); // On prend pas le type si "Type.[...]"
 				} else {
 					block.setReturnType(returnType.getType());
+					block.setDeclaredReturn(returnType);
 				}
 			}
 
@@ -3555,6 +3684,7 @@ public class WordCompiler {
 				addError(new AnalyzeError(mTokens.get(), AnalyzeErrorLevel.ERROR, Error.TYPE_EXPECTED));
 			} else {
 				block.setReturnType(returnType.getType());
+				block.setDeclaredReturn(returnType);
 			}
 		}
 

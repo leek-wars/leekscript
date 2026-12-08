@@ -24,9 +24,22 @@ public class LeekType extends Expression {
 		token.setExpression(this);
 	}
 
+	// v5 : le type écrit est une enum, dont `type` est le type des valeurs (integer ou string)
+	private leekscript.compiler.instruction.ClassDeclarationInstruction enumDeclaration = null;
+
+	public LeekType(Token token, leekscript.compiler.instruction.ClassDeclarationInstruction enumDeclaration) {
+		this(token, enumDeclaration.getEnumValueType());
+		this.enumDeclaration = enumDeclaration;
+	}
+
+	@Override
+	public leekscript.compiler.instruction.ClassDeclarationInstruction getEnum() {
+		return enumDeclaration;
+	}
+
 	@Override
 	public Hover hover(Token token) {
-		var clazz = this.type.getClassDeclaration();
+		var clazz = enumDeclaration != null ? enumDeclaration : this.type.getClassDeclaration();
 		return new Hover(getType(), getLocation(), clazz != null ? clazz.getLocation() : null);
 	}
 

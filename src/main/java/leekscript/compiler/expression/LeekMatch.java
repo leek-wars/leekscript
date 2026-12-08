@@ -103,6 +103,11 @@ public class LeekMatch extends Expression {
 			}
 			if (b.result != null) b.result.analyze(compiler);
 		}
+		if (subject != null && compiler.getMainBlock().hasEnums() && branches.stream().noneMatch(b -> b.isDefault)) {
+			var patterns = new ArrayList<Expression>();
+			for (var b : branches) patterns.addAll(b.values);
+			EnumCases.check(compiler, token, subject, patterns);
+		}
 	}
 
 	@Override

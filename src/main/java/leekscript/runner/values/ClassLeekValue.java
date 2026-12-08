@@ -121,6 +121,96 @@ public class ClassLeekValue extends FunctionLeekValue<Object> {
 		fields.put(field, new ClassField(null, level, isFinal));
 	}
 
+	// Enum (v5) : noms et valeurs (Long ou String) de ses constantes, dans l'ordre de déclaration ; null pour une classe
+	private String[] enumNames = null;
+	private Object[] enumValues = null;
+	// Rang de chaque valeur, et de chaque nom
+	private HashMap<Object, Integer> enumRanks = null;
+	private HashMap<String, Integer> enumNameRanks = null;
+	// Receveur des méthodes, par rang de constante (cf AI.EnumObject), créé au premier appel
+	private Object[] enumObjects = null;
+
+	/** Fait de cette classe celle d'une enum, de constantes `names` et de valeurs `values`. */
+	public ClassLeekValue asEnum(String[] names, Object[] values) {
+		this.enumNames = names;
+		this.enumValues = values;
+		this.enumObjects = new Object[names.length];
+		this.enumRanks = new HashMap<>();
+		this.enumNameRanks = new HashMap<>();
+		for (int i = 0; i < names.length; i++) {
+			enumRanks.put(values[i], i);
+			enumNameRanks.put(names[i], i);
+		}
+		return this;
+	}
+
+	public boolean isEnum() {
+		return enumNames != null;
+	}
+
+	/**
+	 * Rang de la constante de valeur `value`, -1 si aucune : une recherche dans une table, facturée
+	 * une opération. Comparaison exacte : 1.0 n'est pas 1 (un Double n'est jamais une clé).
+	 */
+	private int enumOrdinal(Object value) throws LeekRunException {
+		ai.ops(1);
+		var rank = enumRanks.get(value);
+		return rank == null ? -1 : rank;
+	}
+
+	/** `Color.values()` : les valeurs, dans l'ordre de déclaration. */
+	public ArrayLeekValue enumValues() throws LeekRunException {
+		ai.ops(enumValues.length);
+		return new ArrayLeekValue(ai, enumValues.clone());
+	}
+
+	/** `Color.fromValue(v)` : v s'il est la valeur d'une constante, sinon null. */
+	public Object enumFromValue(Object value) throws LeekRunException {
+		return enumOrdinal(value) < 0 ? null : value;
+	}
+
+	/** `Color.fromName(s)` : la valeur de la constante nommée s, sinon null. */
+	public Object enumFromName(Object name) throws LeekRunException {
+		ai.ops(1);
+		var rank = name instanceof String text ? enumNameRanks.get(text) : null;
+		return rank == null ? null : enumValues[rank];
+	}
+
+	/** `Color.nameOf(v)`, `c.name()` : le nom de la constante de valeur v, sinon null. */
+	public Object enumNameOf(Object value) throws LeekRunException {
+		int i = enumOrdinal(value);
+		return i < 0 ? null : enumNames[i];
+	}
+
+	/** `c.ordinal()` : le rang de la constante de valeur v, -1 si aucune. */
+	public long enumOrdinalOf(Object value) throws LeekRunException {
+		return enumOrdinal(value);
+	}
+
+	/** `v instanceof Color` : v est-il la valeur d'une constante ? */
+	public boolean enumContains(Object value) throws LeekRunException {
+		return enumOrdinal(value) >= 0;
+	}
+
+	/** Le receveur d'un appel de méthode sur la constante de valeur v (cf AI.EnumObject). */
+	public Object enumObject(Object value) throws LeekRunException {
+		int i = enumOrdinal(value);
+		if (i < 0) throw new LeekRunException(Error.ENUM_UNKNOWN_VALUE, new Object[] { name, ai.string(value) });
+		var object = enumObjects[i];
+		if (object == null) {
+			try {
+				var owner = this.owner != null ? this.owner : ai;
+				object = this.clazz.getConstructor(owner.getClass()).newInstance(owner);
+			} catch (ReflectiveOperationException e) {
+				AI.rethrowInvocation(e);
+				throw new IllegalStateException(e);
+			}
+			((AI.EnumObject) object).$v = enumValues[i];
+			enumObjects[i] = object;
+		}
+		return object;
+	}
+
 	public void addStaticField(AI ai, String field, Object value, AccessLevel level, boolean isFinal) throws LeekRunException {
 		staticFields.put(field, new ObjectVariableValue(ai, value, level, isFinal));
 	}
@@ -684,6 +774,12 @@ public class ClassLeekValue extends FunctionLeekValue<Object> {
 			return new SetLeekValue(ai);
 		}
 		if (this == ai.objectClass) return new ObjectLeekValue(ai, ai.objectClass);
+
+		// Une enum n'a que ses constantes (`new` refusé à la compilation quand la classe y est connue)
+		if (isEnum()) {
+			ai.addSystemLog(AILog.ERROR, Error.UNKNOWN_CONSTRUCTOR, new String[] { name, String.valueOf(arguments.length) });
+			return null;
+		}
 
 		// Create the actual object
 		ai.ops(1);
