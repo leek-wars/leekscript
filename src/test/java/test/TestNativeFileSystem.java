@@ -85,6 +85,7 @@ public class TestNativeFileSystem {
 		Files.writeString(dir.resolve("a/b/lib.js"), "");
 		Files.writeString(dir.resolve(".tools/util.leek"), "");
 		Files.writeString(dir.resolve(".git/HEAD"), "");
+		Files.write(dir.resolve("tool.jar"), new byte[] { 1 });
 		var paths = new HashSet<String>();
 		for (AIFile file : new NativeFileSystem(dir.toString(), 0).listAllFiles(0)) paths.add(file.getPath());
 		assertEquals(new HashSet<>(java.util.List.of("main.leek", "a/b/lib.js", ".tools/util.leek")), paths);

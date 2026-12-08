@@ -28,6 +28,16 @@ public class NativeFileSystem extends FileSystem {
 	/** Au-delà, le listage de la racine (graphe des includes, fichiers des IA JS/Python) s'arrête. */
 	static final int MAX_LISTED_FILES = 5000;
 	static final int MAX_LISTED_DEPTH = 16;
+	/** Plus gros, un fichier n'est pas listé : ce n'est pas une IA (un jar, une image…). */
+	static final long MAX_LISTED_SIZE = 4 << 20;
+	/** Extensions listées, en plus des fichiers sans extension : code des IA et données qu'elles lisent. */
+	private static final java.util.Set<String> LISTED_EXTENSIONS = java.util.Set.of("leek", "ls", "lks", "js", "mjs", "cjs", "ts", "mts", "py", "json", "txt", "md", "csv", "yml", "yaml");
+
+	private static boolean listed(String name, long size) {
+		if (size > MAX_LISTED_SIZE) return false;
+		int dot = name.lastIndexOf('.');
+		return dot <= 0 || LISTED_EXTENSIONS.contains(name.substring(dot + 1).toLowerCase(java.util.Locale.ROOT));
+	}
 
 	private final Folder root;
 
@@ -154,7 +164,8 @@ public class NativeFileSystem extends FileSystem {
 
 	/**
 	 * Les fichiers sous la racine, chemin → mtime, sans suivre les liens symboliques ni entrer dans
-	 * `.git` ou `node_modules` (les autres fichiers « point » s'incluent comme les autres). Borné : lancé depuis un dossier immense, le
+	 * `.git` ou `node_modules` (les autres fichiers « point » s'incluent comme les autres), et seulement
+	 * ce qui peut être une IA ou ses données (cf listed). Borné : lancé depuis un dossier immense, le
 	 * listage s'arrête plutôt que de tout parcourir à chaque requête du graphe des includes.
 	 */
 	@Override
@@ -173,7 +184,7 @@ public class NativeFileSystem extends FileSystem {
 				}
 				@Override
 				public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
-					if (!attrs.isRegularFile()) return FileVisitResult.CONTINUE;
+					if (!attrs.isRegularFile() || !listed(baseName(file), attrs.size())) return FileVisitResult.CONTINUE;
 					result.put(relativePath(folder, file.normalize()), attrs.lastModifiedTime().toMillis());
 					return result.size() >= MAX_LISTED_FILES ? FileVisitResult.TERMINATE : FileVisitResult.CONTINUE;
 				}
