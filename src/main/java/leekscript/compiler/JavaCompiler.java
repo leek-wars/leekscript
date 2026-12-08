@@ -105,10 +105,6 @@ public class JavaCompiler {
 		cacheFingerprint = classpathFingerprint();
 	}
 
-	public static File getCacheDirectory() {
-		return cacheDirectory;
-	}
-
 	/**
 	 * Le dossier de cache de l'utilisateur pour l'application `name` : `$XDG_CACHE_HOME/name`, sinon
 	 * `%LOCALAPPDATA%\name` (Windows), `~/Library/Caches/name` (macOS) ou `~/.cache/name`. Créé au
@@ -136,7 +132,8 @@ public class JavaCompiler {
 		return directory.toFile();
 	}
 
-	private static final String TEMPORARY_PREFIX = ".tmp-";
+	/** Sous-dossier des écritures en cours : sur le même disque que le cache (renommage atomique), à part pour ne lister que lui. */
+	private static final String TEMPORARY_DIRECTORY = ".tmp";
 	/** Dossier de cache dont les fichiers temporaires abandonnés ont été supprimés. */
 	private static volatile File swept = null;
 
@@ -149,7 +146,7 @@ public class JavaCompiler {
 		if (directory.equals(swept)) return;
 		swept = directory;
 		long limit = System.currentTimeMillis() - 3600_000;
-		try (var files = Files.newDirectoryStream(directory.toPath(), TEMPORARY_PREFIX + "*")) {
+		try (var files = Files.newDirectoryStream(new File(directory, TEMPORARY_DIRECTORY).toPath())) {
 			for (var file : files) {
 				try {
 					if (Files.getLastModifiedTime(file).toMillis() < limit) Files.deleteIfExists(file);
@@ -164,7 +161,9 @@ public class JavaCompiler {
 
 	/** Écrit `bytes` dans `target` d'un coup : qui le lit voit l'ancien contenu ou le nouveau, jamais un mélange. */
 	private static void writeAtomically(File target, byte[] bytes) throws IOException {
-		var temporary = Files.createTempFile(target.toPath().toAbsolutePath().getParent(), TEMPORARY_PREFIX, null);
+		var temporaries = target.toPath().toAbsolutePath().getParent().resolve(TEMPORARY_DIRECTORY);
+		Files.createDirectories(temporaries);
+		var temporary = Files.createTempFile(temporaries, null, null);
 		try {
 			Files.write(temporary, bytes);
 			try {
@@ -225,12 +224,6 @@ public class JavaCompiler {
 		}
 	}
 
-	/** Taille du bytecode notée dans le cache disque de la classe `javaClass`, -1 si absente. */
-	public static long cachedBytecodeSize(String javaClass) {
-		var signature = readSignatureFile(new File(cacheDirectory, javaClass + ".sig"));
-		return signature != null ? signature.bytecodeSize() : -1;
-	}
-
 	/**
 	 * Empreinte du classpath (chemin, taille et date de chaque entrée) : un autre jar de leekscript
 	 * ou du générateur produit d'autres classes pour le même source. 0 avec le cache par défaut.
@@ -250,14 +243,7 @@ public class JavaCompiler {
 
 	/** Le SHA-256 (64 premiers bits) du dernier source haché par classe, tant que ce source est en mémoire. */
 	private record SourceHash(java.lang.ref.WeakReference<String> code, long hash) {}
-	private static final int SOURCE_HASHES_MAX = 10_000;
-	/** Les classes compilées récemment (au-delà, la plus ancienne sort) */
-	private static final Map<String, SourceHash> sourceHashes = java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<>(16, 0.75f, true) {
-		@Override
-		protected boolean removeEldestEntry(Map.Entry<String, SourceHash> eldest) {
-			return size() > SOURCE_HASHES_MAX;
-		}
-	});
+	private static final ConcurrentHashMap<String, SourceHash> sourceHashes = new ConcurrentHashMap<>();
 
 	/** Les 64 premiers bits du SHA-256 du source du fichier ; recalculé seulement quand son texte change. */
 	private static long sourceHash(AIFile file) {
@@ -276,8 +262,9 @@ public class JavaCompiler {
 	}
 
 	/**
-	 * Signature d'un programme compilé : son source (SHA-256) et son mtime, le chemin et le mtime de
-	 * chacun de ses includes (transitifs), les options de compilation et le classpath. Le cache se
+	 * Signature d'un programme compilé : son mtime, le chemin et le mtime de chacun de ses includes
+	 * (transitifs), les options de compilation, et pour un cache de l'utilisateur (cf
+	 * setCacheDirectory) le SHA-256 de son source et l'empreinte du classpath. Le cache se
 	 * valide par égalité : un mtime qui recule, un include ajouté, supprimé ou renommé, une autre
 	 * option ou un autre jar donnent une autre valeur.
 	 *
@@ -292,7 +279,8 @@ public class JavaCompiler {
 		if (options.tests()) sig = sig * 31 + 1;
 		sig = sig * 31 + sourceHash(file);
 		sig = CompileFailureCache.signature(sig, file, options);
-		sig = sig * 31 + cacheFingerprint;
+		// Cache de l'utilisateur : ses fichiers peuvent changer sans changer de date (copie, archive)
+		if (cacheFingerprint != 0) sig = (sig * 31 + sourceHash(file)) * 31 + cacheFingerprint;
 		var includes = fs != null ? fs.loadIncludedAIs(file) : null;
 		if (includes == null || fs == null) return sig;
 		// Polynomial hash, position-dependent : un git pull qui pousse main.mtime ==
@@ -336,11 +324,12 @@ public class JavaCompiler {
 		try (var in = new java.io.DataInputStream(new java.io.BufferedInputStream(Files.newInputStream(file.toPath())))) {
 			if (in.readInt() != CLASSES_MAGIC || in.readLong() != signature) return null;
 			int count = in.readInt();
+			long fileLength = file.length();
 			var classes = new java.util.HashMap<String, byte[]>();
 			for (int i = 0; i < count; i++) {
 				var name = in.readUTF();
 				int length = in.readInt();
-				if (length < 0 || length > file.length()) return null;
+				if (length < 0 || length > fileLength) return null;
 				var bytes = new byte[length];
 				in.readFully(bytes);
 				classes.put(name, bytes);
@@ -646,7 +635,7 @@ public class JavaCompiler {
 				// ClassLoader éphémère par AI pour permettre le GC des classes
 				var classLoader = inMemoryLoader(diskClasses);
 				// Toutes chargées tout de suite, comme après une compilation : aucun bytecode gardé en attente
-				for (var name : new ArrayList<>(diskClasses.keySet())) {
+				for (var name : diskClasses.keySet()) {
 					if (!name.equals(file.getJavaClass())) classLoader.loadClass(name);
 				}
 				var clazz = classLoader.loadClass(file.getJavaClass());

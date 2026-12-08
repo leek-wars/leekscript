@@ -48,7 +48,7 @@ public class TopLevel {
 		var path = file.toPath().toAbsolutePath().normalize();
 		var root = path.getParent();
 		LeekScript.setFileSystem(new NativeFileSystem(root.toString(), 0));
-		var relative = root.relativize(path).toString().replace(File.separatorChar, '/');
+		var relative = NativeFileSystem.relativePath(root, path);
 		return execute(() -> LeekScript.compileFile(relative, "AI", new Options(true)), null);
 	}
 

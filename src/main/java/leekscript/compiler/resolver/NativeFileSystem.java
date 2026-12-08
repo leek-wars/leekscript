@@ -109,8 +109,12 @@ public class NativeFileSystem extends FileSystem {
 
 	/** Chemin de `path` depuis la racine de `folder`, avec des `/`. */
 	private static String relativePath(Folder folder, Path path) {
-		var relative = absolute(topOf(folder)).relativize(path).toString();
-		return path.getFileSystem().getSeparator().equals("/") ? relative : relative.replace(path.getFileSystem().getSeparator(), "/");
+		return relativePath(absolute(topOf(folder)), path);
+	}
+
+	/** Chemin de `path` depuis le dossier `root`, avec des `/` comme dans un include. */
+	public static String relativePath(Path root, Path path) {
+		return root.relativize(path).toString().replace(path.getFileSystem().getSeparator(), "/");
 	}
 
 	/** Le dernier élément d'un chemin, le chemin lui-même s'il n'en a pas (racine). */
