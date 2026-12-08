@@ -56,6 +56,8 @@ public class LeekScript {
 		public long getLong(long min, long max) {
 			if (max - min + 1 <= 0)
 				return 0;
+			// Bornes dans l'int : le tirage d'avant, que reprennent les graines rejouées (polyglotte)
+			if (min >= Integer.MIN_VALUE && max <= Integer.MAX_VALUE) return min + random.nextInt((int) max - (int) min + 1);
 			return min + (long) (random.nextDouble() * (max - min + 1));
 		}
 
