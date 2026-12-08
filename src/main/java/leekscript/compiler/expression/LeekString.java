@@ -63,47 +63,47 @@ public class LeekString extends Expression {
 	 * de `case` ET comme clé de déduplication, sans réimplémenter les échappements.
 	 */
 	public String getJavaLiteral(MainLeekBlock mainblock) {
-		String str = "";
+		var str = new StringBuilder(mString.length() + 2).append('"');
 		int len = mString.length() - 1;
 		boolean v2plus = mainblock.getCompiler().getCurrentAI().getVersion() >= 2;
 		// `\$` n'échappe qu'entre guillemets doubles, les seuls interpolés.
 		boolean dollarEscape = doubleQuoted && mainblock.getCompiler().getCurrentAI().getVersion() >= 5;
 		for (int i = 0; i < mString.length(); i++) {
-			if (mString.charAt(i) == '\n') str += "\\n";
-			else if (mString.charAt(i) == '"') str += "\\\"";
+			if (mString.charAt(i) == '\n') str.append("\\n");
+			else if (mString.charAt(i) == '"') str.append("\\\"");
 			else if (mString.charAt(i) == '\\') {
-				if (len > i && mString.charAt(i + 1) == 'n') str += "\\";
-				else if (len > i && mString.charAt(i + 1) == 't') str += "\\";
+				if (len > i && mString.charAt(i + 1) == 'n') str.append("\\");
+				else if (len > i && mString.charAt(i + 1) == 't') str.append("\\");
 				// v2+ : `\"` est une vraie séquence d'échappement — on émet juste `"`.
 				// (Le lexer skipe déjà le `\"` sans fermer la chaîne ; sans ce cas le
 				// runtime gardait le backslash littéralement, donnant `length("a\"b") == 4`
 				// au lieu de 3.) Comportement v1 préservé.
 				else if (v2plus && len > i && mString.charAt(i + 1) == '"') {
-					str += "\\\"";
+					str.append("\\\"");
 					i++;
 				}
 				// v5+ : `\$` échappe l'interpolation — on émet un `$` littéral.
 				else if (dollarEscape && len > i && mString.charAt(i + 1) == '$') {
-					str += "$";
+					str.append("$");
 					i++;
 				}
 				else {
 					if (v2plus) {
 						if (len > i && mString.charAt(i + 1) == '\\') {
-							str += "\\\\";
+							str.append("\\\\");
 							i++;
 						} else {
-							str += "\\\\";
+							str.append("\\\\");
 						}
 					} else {
 						// LeekScript 1.0 had a bug with "\\" strings producing 4 \
-						str += "\\\\";
+						str.append("\\\\");
 					}
 				}
 			}
-			else str += mString.charAt(i);
+			else str.append(mString.charAt(i));
 		}
-		return "\"" + str + "\"";
+		return str.append('"').toString();
 	}
 
 	@Override

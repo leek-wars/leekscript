@@ -1286,6 +1286,36 @@ public class TestIncludeCache {
 	}
 
 	@Test
+	public void nonLeekScriptFile_notIncluded_isNotLexed() throws Exception {
+		// Le graphe ne lexe une doc ou des données que si un fichier les inclut
+		String lib = "Lib_" + uniqueId;
+		write(lib + ".leek", "function lib() { return 1; }");
+		String main = writeMain("include(\"" + lib + "\");\nreturn lib();");
+		write("Doc_" + uniqueId + ".md", "Exemple : include(\"" + lib + "\");");
+		write("data_" + uniqueId + ".json", "{\"include\": [1, 2]}");
+		var libFile = fs.getRoot(0).resolve(lib);
+
+		assertEquals(List.of(main), fs.getIncluders(libFile).stream().map(AIFile::getPath).toList());
+		assertFalse(fs.getRoot(0).resolve("Doc_" + uniqueId + ".md").hasBeenParsed());
+		assertFalse(fs.getRoot(0).resolve("data_" + uniqueId + ".json").hasBeenParsed());
+	}
+
+	@Test
+	public void nonLeekScriptFile_included_countsWithItsIncludes() throws Exception {
+		// Inclus, il se compile comme du LeekScript : ses includes comptent, à chaque niveau
+		String lib = "Lib_" + uniqueId;
+		write(lib + ".leek", "function lib() { return 1; }");
+		write("b_" + uniqueId + ".txt", "include(\"" + lib + "\");");
+		write("a_" + uniqueId + ".txt", "include(\"b_" + uniqueId + ".txt\");");
+		String main = writeMain("include(\"a_" + uniqueId + ".txt\");\nreturn lib();");
+		var libFile = fs.getRoot(0).resolve(lib);
+
+		assertEquals(List.of(main), fs.getIncluders(libFile).stream().map(AIFile::getPath).toList());
+		assertTrue(fs.getRoot(0).resolve("a_" + uniqueId + ".txt").hasBeenParsed());
+		assertEquals("1", run(main));
+	}
+
+	@Test
 	public void sharedInclude_mergedKeepsIncludedAIs_forTransitiveStats() throws Exception {
 		// Régression total_lines : deux entrypoints partagent un include. Analyser l'un
 		// d'eux passe par mergeResults() (perEntrypoint.size() > 1), qui ne propageait pas

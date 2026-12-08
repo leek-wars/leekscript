@@ -30,6 +30,8 @@ public class IncludeGraph {
 	private final Map<String, Set<String>> forward = new HashMap<>();
 	// included path -> set of includer paths
 	private final Map<String, Set<String>> reverse = new HashMap<>();
+	// Fichiers qui ne sont pas du LeekScript, ni lus ni lexés faute d'être inclus (cf refresh)
+	private final Set<String> unread = new HashSet<>();
 	// reader path -> files read by its file-argument calls (`getLoadout("x.json")`). Hors de
 	// forward/reverse : ce ne sont que des dépendances de compilation, jamais des racines d'analyse.
 	private final Map<String, Set<String>> fileDeps = new HashMap<>();
@@ -171,19 +173,43 @@ public class IncludeGraph {
 			long mtime = entry.getValue();
 			var seen = seenMtimes.get(path);
 			if (seen != null && seen == mtime) continue;
-			if (root == null) root = fs.getRoot(owner);
-			var file = root != null ? FileSystem.resolveOrNull(root, path) : null;
-			if (file == null) {
-				// Disparu entre le parcours et le chargement, illisible (binaire, hors du dossier...) : un nœud sans arête, relu seulement à son prochain mtime
+			// Ni lu ni lexé tant qu'aucun fichier ne l'inclut (doc, données) : cf plus bas
+			if (!isRealIncluder(path)) {
 				dropFile(path);
+				unread.add(path);
 			} else {
-				rescanFile(file);
+				if (root == null) root = fs.getRoot(owner);
+				rescan(root, path);
 			}
 			seenMtimes.put(path, mtime);
+		}
+		// Un fichier qui n'est pas du LeekScript mais qu'un autre inclut se compile comme du LeekScript : ses
+		// propres includes comptent. (Un tour par niveau d'includes de tels fichiers.)
+		boolean added = !unread.isEmpty();
+		while (added) {
+			added = false;
+			for (var path : new ArrayList<>(unread)) {
+				if (!reverse.containsKey(path)) continue;
+				if (root == null) root = fs.getRoot(owner);
+				rescan(root, path);
+				seenMtimes.put(path, current.get(path));
+				added = true;
+			}
+		}
+	}
+
+	private void rescan(Folder root, String path) {
+		var file = root != null ? FileSystem.resolveOrNull(root, path) : null;
+		if (file == null) {
+			// Disparu entre le parcours et le chargement, illisible (binaire, hors du dossier...) : un nœud sans arête, relu seulement à son prochain mtime
+			dropFile(path);
+		} else {
+			rescanFile(file);
 		}
 	}
 
 	private void dropFile(String path) {
+		unread.remove(path);
 		var oldFiles = fileDeps.remove(path);
 		if (oldFiles != null) {
 			for (var read : oldFiles) {
