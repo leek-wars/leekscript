@@ -50,6 +50,31 @@ public class TestEdgeCases extends TestCommon {
 	}
 
 	@Test
+	public void testCoalesce_typed_array_out_of_bounds() throws Exception {
+		section("Coalesce on a typed array cell out of bounds");
+		// En strict, une case de tableau est typée non-null : `??` la lit comme `a?[i]`
+		code_strict_v4_("Array<integer> a = [1, 2]; return a[5] ?? 0").equals("0");
+		code_strict_v4_("Array<string> a = ['x']; return a[5] ?? 'd'").equals("\"d\"");
+		code_strict_v4_("Array<integer> a = [1, 2]; return a[1] ?? 0").equals("2");
+		code_strict_v4_("Array<Array<integer>> a = [[1]]; return a[0][3] ?? 9").equals("9");
+		code_strict_v4_("Array<integer> a = [1, 2]; integer x = a[5] ?? 0; return x").equals("0");
+		code_v4_("Array<integer> a = [1, 2]; return a[5] ?? 0").equals("0");
+	}
+
+	@Test
+	public void testStrictArithmeticAssignOnNonNumber() throws Exception {
+		section("Strict: a -= / *= / /= / **= on a variable that cannot hold a number");
+		code_strict_v5_("var a = [1]; a *= 2; return a").error(Error.DANGEROUS_CONVERSION_VARIABLE);
+		code_strict_v5_("var s = 'ab'; s -= 1; return s").error(Error.DANGEROUS_CONVERSION_VARIABLE);
+		code_strict_v5_("Array<integer> a = [1]; a /= 2; return a").error(Error.DANGEROUS_CONVERSION_VARIABLE);
+		code_strict_v5_("var x = 5; x *= 2; return x").equals("10");
+		code_strict_v5_("any a = [1]; a *= 2; return a").equals("2");
+		code_strict_v5_("var a = [1]; a += [2]; return a").equals("[1, 2]");
+		// v4 : un simple avertissement, l'erreur reste à l'exécution
+		code_strict_v4("var a = [1]; a *= 2; return a").warning(Error.DANGEROUS_CONVERSION_VARIABLE);
+	}
+
+	@Test
 	public void testCoalesce_chained_with_optional_access() throws Exception {
 		section("Chained coalesce whose middle operand is an optional (`?.`) object access");
 		// Production error #11231144: `this.m[k] ?? this.p?.get(k) ?? 0` in strict v4.

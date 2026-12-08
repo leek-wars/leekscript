@@ -1498,6 +1498,16 @@ public class LeekExpression extends Expression {
 	}
 
 	/**
+	 * `a -= x`, `a *= x`, `a /= x`, `a **= x` rendent toujours un nombre : sur une variable qui ne
+	 * peut pas en tenir (un tableau, une chaîne…), l'affectation échouerait à l'exécution.
+	 */
+	private boolean numberIntoNonNumber(WordCompiler compiler, Type targetType) {
+		return LanguageFeature.STRICT_ARITHMETIC_ASSIGN.enabledIn(compiler.getVersion())
+			&& (mOperator == Operators.MINUSASSIGN || mOperator == Operators.MULTIPLIEASSIGN || mOperator == Operators.DIVIDEASSIGN || mOperator == Operators.POWERASSIGN)
+			&& targetType.accepts(Type.INT) == CastType.INCOMPATIBLE && targetType.accepts(Type.REAL) == CastType.INCOMPATIBLE;
+	}
+
+	/**
 	 * La cible d'affectation désigne-t-elle un champ STATIQUE, sous sa forme nue
 	 * (`S`, depuis un membre de la classe) ou qualifiée (`A.S`) ?
 	 */
@@ -1526,6 +1536,11 @@ public class LeekExpression extends Expression {
 		// Avant son analyse : une case écrite (`t[k] = v`, `t[k] += v`, `t[k]++`) garde son type
 		if (assignTarget() instanceof LeekArrayAccess target) {
 			target.setLeftValue(true);
+		}
+		// `a[i] ?? x` : une case peut manquer (indice hors bornes) même quand le strict type
+		// les cases d'un tableau non-null, `??` la lit donc comme `a?[i]`
+		if (mOperator == Operators.COALESCE && mExpression1 instanceof LeekArrayAccess cell) {
+			cell.setOptional(true);
 		}
 
 		if (mExpression1 != null) mExpression1.analyze(compiler);
@@ -1690,7 +1705,8 @@ public class LeekExpression extends Expression {
 					targetType.toString(),
 				}));
 			} else if (compiler.getMainBlock().isStrict() && cast.ordinal() >= CastType.SAFE_DOWNCAST.ordinal()) {
-				compiler.addError(new AnalyzeError(getLocation(), AnalyzeErrorLevel.WARNING, Error.DANGEROUS_CONVERSION_VARIABLE, new String[] {
+				var level = numberIntoNonNumber(compiler, targetType) ? AnalyzeErrorLevel.ERROR : AnalyzeErrorLevel.WARNING;
+				compiler.addError(new AnalyzeError(getLocation(), level, Error.DANGEROUS_CONVERSION_VARIABLE, new String[] {
 					mExpression2.toString(),
 					expressionType.toString(),
 					mExpression1.toString(),
