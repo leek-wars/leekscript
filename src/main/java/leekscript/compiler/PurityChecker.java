@@ -23,9 +23,9 @@ import leekscript.runner.LeekFunctions;
  * {@link Error#ANNOTATION_NOT_PURE} warning otherwise.
  *
  * The checks are performed during the normal {@code analyze()} traversal: each
- * relevant node asks {@link WordCompiler#getCurrentPureFunction()} whether it is
- * inside a {@code @pure} function and, if so, reports any side effect it
- * introduces. A function is considered impure when its body, directly:
+ * relevant node reports its side effects to {@link WordCompiler#sideEffect},
+ * which warns when the current function is {@code @pure}; nothing is recorded in a
+ * program without {@code @pure}. A function is considered impure when its body, directly:
  * <ul>
  *   <li>assigns to / increments a variable that lives outside the function:
  *       a global, an object field, a static field, {@code this}, or a variable
@@ -34,7 +34,7 @@ import leekscript.runner.LeekFunctions;
  *       function's own locals and parameters is pure;</li>
  *   <li>calls a built-in function that performs I/O, an action declared impure by
  *       the host, or a mutator applied to such outside state
- *       (see {@link #IO_FUNCTIONS} and {@link #MUTATING_FUNCTIONS});</li>
+ *       (see {@link LeekFunctions#setImpure()} and {@link #MUTATING_FUNCTIONS});</li>
  *   <li>calls another user function that is not itself {@code @pure}.</li>
  * </ul>
  * Side effects hidden behind dynamic/method calls or aliasing are not detected,
@@ -43,15 +43,12 @@ import leekscript.runner.LeekFunctions;
  */
 public class PurityChecker {
 
-	// Standard-library builtins with an observable effect whatever their arguments: I/O.
-	private static final Set<String> IO_FUNCTIONS = Set.of("debug", "debugW", "debugE", "debugC");
-
 	// Standard-library builtins that mutate their first argument (the receiver of the v5
 	// method form) in place. Listed here because the standard library registers them without
 	// purity metadata (return type is not a reliable signal: pop/setPut mutate but return a
 	// value). The call is a side effect only when that container is visible outside the
-	// function, like an assignment `a[i] = x`. Extra functions provided by a host (e.g. the
-	// Leek Wars generator's actions) declare themselves impure via setImpure() instead.
+	// function, like an assignment `a[i] = x`. Functions impure whatever their arguments
+	// (debug, the Leek Wars generator's actions) are declared with setImpure() instead.
 	private static final Set<String> MUTATING_FUNCTIONS = Set.of(
 		// Array mutators
 		"push", "pushAll", "pop", "shift", "unshift", "insert",
@@ -72,7 +69,7 @@ public class PurityChecker {
 	 */
 	public static boolean isImpureSystemCall(LeekFunctions function, Expression target, AbstractLeekBlock currentFunction) {
 		var declared = function.getDeclared();
-		if (!declared.isPure() || IO_FUNCTIONS.contains(declared.getName())) return true;
+		if (!declared.isPure()) return true;
 		if (!MUTATING_FUNCTIONS.contains(declared.getName())) return false;
 		var root = rootVariable(target);
 		return root != null && externalMutation(root, true, currentFunction) != null;
@@ -87,7 +84,7 @@ public class PurityChecker {
 		var root = rootVariable(target);
 		if (root == null) return null;
 		// `x = …` replaces the variable; `x[i] = …`, `x.f = …` write into the value it holds
-		return externalMutation(root, !(unwrap(target) instanceof LeekVariable), currentFunction);
+		return externalMutation(root, !(target instanceof LeekVariable), currentFunction);
 	}
 
 	private static String externalMutation(LeekVariable root, boolean throughValue, AbstractLeekBlock currentFunction) {
@@ -112,14 +109,6 @@ public class PurityChecker {
 				return null;
 			default:
 				return null;
-		}
-	}
-
-	private static Expression unwrap(Expression e) {
-		while (true) {
-			if (e instanceof LeekParenthesis p) { e = p.getExpression(); continue; }
-			if (e instanceof LeekExpression x && x.getOperator() == Operators.NON_NULL_ASSERTION) { e = x.getExpression2(); continue; }
-			return e;
 		}
 	}
 

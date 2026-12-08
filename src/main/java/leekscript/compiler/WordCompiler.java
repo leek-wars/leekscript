@@ -26,6 +26,7 @@ import leekscript.compiler.bloc.ForeachBlock;
 import leekscript.compiler.bloc.ForeachKeyBlock;
 import leekscript.compiler.bloc.FunctionBlock;
 import leekscript.compiler.bloc.MainLeekBlock;
+import leekscript.compiler.bloc.TestEntry;
 import leekscript.compiler.bloc.ScopeBlock;
 import leekscript.compiler.bloc.SwitchBlock;
 import leekscript.compiler.bloc.WhileBlock;
@@ -2042,6 +2043,7 @@ public class WordCompiler {
 				// `@unused(42)` : cette annotation ne prend pas d'argument
 				addError(new AnalyzeError(ann, AnalyzeErrorLevel.ERROR, Error.ANNOTATION_ARGUMENT_INVALID, new String[] { ann.getWord() }));
 			}
+			if (a == Annotation.PURE) mMain.setHasPureFunction();
 			target.addAnnotation(a, args);
 		}
 	}
@@ -3703,38 +3705,36 @@ public class WordCompiler {
 		return silentStack.remove(silentStack.size() - 1)[0];
 	}
 
-	/**
-	 * Returns the function/method currently being analyzed if it is annotated
-	 * {@code @pure}, otherwise null. Used to verify that the body of a {@code @pure}
-	 * function does not perform side effects. Nested anonymous functions reset the
-	 * current function, so side effects inside a lambda defined within a {@code @pure}
-	 * function are not attributed to it.
-	 */
-	public AbstractLeekBlock getCurrentPureFunction() {
-		if (mCurrentFunction instanceof FunctionBlock fb && fb.hasAnnotation(Annotation.PURE)) return fb;
-		if (mCurrentFunction instanceof ClassMethodBlock cm && cm.hasAnnotation(Annotation.PURE)) return cm;
-		return null;
+	/** Whether the program declares a {@code @pure} function: otherwise nothing is recorded. */
+	public boolean tracksPurity() {
+		return mMain.hasPureFunction();
 	}
 
-	/** Marks the function currently being analyzed as having a direct side effect. */
-	public void recordSideEffect() {
+	/**
+	 * Whether the function/method currently being analyzed is annotated {@code @pure}.
+	 * Nested anonymous functions reset the current function, so side effects inside a
+	 * lambda defined within a {@code @pure} function are not attributed to it.
+	 */
+	private boolean inPureFunction() {
+		return mCurrentFunction instanceof TestEntry entry && entry.hasAnnotation(Annotation.PURE);
+	}
+
+	/** The function currently being analyzed has a direct side effect, reported if it is {@code @pure}. */
+	public void sideEffect(Location location, String detail) throws LeekCompilerException {
 		if (mCurrentFunction != null) mCurrentFunction.markImpure();
-	}
-
-	/** Records that the function currently being analyzed calls {@code callee}. */
-	public void recordCallee(AbstractLeekBlock callee) {
-		if (mCurrentFunction != null && mCurrentFunction.addCallee(callee)) mCallers.add(mCurrentFunction);
+		if (inPureFunction()) PurityChecker.reportNotPure(this, location, detail);
 	}
 
 	/**
-	 * Defers a purity check for a call made from a {@code @pure} function: after the
-	 * whole program is analyzed, {@code callee} is checked for transitive purity and
-	 * a warning is emitted at {@code location} if it turns out to be impure.
+	 * The function currently being analyzed calls {@code callee}. From a {@code @pure}
+	 * function, the call is checked once the whole program is analyzed: {@code callee}
+	 * may be analyzed later, and is judged on its transitive purity.
 	 */
-	public void recordPureCall(FunctionBlock callee, Location location) {
+	public void recordCallee(FunctionBlock callee, Location location) {
+		if (mCurrentFunction == null) return;
+		if (mCurrentFunction.addCallee(callee)) mCallers.add(mCurrentFunction);
 		// A monomorphized variant re-analyzes a body silently: its calls were already recorded.
-		if (!silentStack.isEmpty()) return;
-		mDeferredPureCalls.add(new PureCall(callee, location));
+		if (inPureFunction() && silentStack.isEmpty()) mDeferredPureCalls.add(new PureCall(callee, location));
 	}
 
 	/**

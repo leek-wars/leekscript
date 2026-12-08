@@ -1578,6 +1578,18 @@ public class MainLeekBlock extends AbstractLeekBlock {
 		super.preAnalyze(compiler);
 	}
 
+	// Une fonction @pure dans le programme, includes et modules compris (ils partagent ce bloc) :
+	// sans elle, l'analyse ne relève ni effets de bord ni appels (cf WordCompiler.tracksPurity)
+	private boolean mHasPureFunction = false;
+
+	public void setHasPureFunction() {
+		mHasPureFunction = true;
+	}
+
+	public boolean hasPureFunction() {
+		return mHasPureFunction;
+	}
+
 	public void analyze(WordCompiler compiler) throws LeekCompilerException {
 		resetPurity();
 		// for (var global : mGlobalesDeclarations) {

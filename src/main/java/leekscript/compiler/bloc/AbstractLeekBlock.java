@@ -167,7 +167,7 @@ public abstract class AbstractLeekBlock extends LeekInstruction {
 	private boolean mImpure = false;
 	private ArrayList<AbstractLeekBlock> mCallees = null;
 
-	/** Au début de l'analyse du corps : un bloc réanalysé ne cumule pas ses relevés. */
+	/** Au début de l'analyse d'une méthode ou du bloc principal, qui peuvent être réanalysés : pas de relevés cumulés. */
 	protected void resetPurity() {
 		mImpure = false;
 		mCallees = null;

@@ -568,7 +568,6 @@ public class FunctionBlock extends AbstractLeekBlock implements Annotatable, Tes
 		// d'analyse vaut ANY (récursion sûre, pas de point fixe).
 		if (analysisStarted) return;
 		analysisStarted = true;
-		resetPurity();
 		var initialFunction = compiler.getCurrentFunction();
 		var initialModule = compiler.getModule();
 		compiler.setCurrentFunction(this);

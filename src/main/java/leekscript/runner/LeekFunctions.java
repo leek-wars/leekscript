@@ -421,10 +421,10 @@ public class LeekFunctions {
 		method("getOperations", "System", 1, true, Type.INT, new Type[0]);
 		method("getMaxOperations", "System", 1, true, Type.INT, new Type[0]);
 		method("getInstructionsCount", "System", 1, true, Type.INT, new Type[0]);
-		method("debug", "System", 100, true, Type.VOID, new Type[] { Type.ANY });
-		method("debugW", "System", 100, true, Type.VOID, new Type[] { Type.ANY });
-		method("debugE", "System", 100, true, Type.VOID, new Type[] { Type.ANY });
-		method("debugC", "System", 100, true, Type.VOID, new Type[] { Type.ANY, Type.INT });
+		method("debug", "System", 100, true, Type.VOID, new Type[] { Type.ANY }).setImpure();
+		method("debugW", "System", 100, true, Type.VOID, new Type[] { Type.ANY }).setImpure();
+		method("debugE", "System", 100, true, Type.VOID, new Type[] { Type.ANY }).setImpure();
+		method("debugC", "System", 100, true, Type.VOID, new Type[] { Type.ANY, Type.INT }).setImpure();
 		method("getUsedRAM", "System", 1, true, Type.INT, new Type[0]);
 		method("getMaxRAM", "System", 1, true, Type.INT, new Type[0]);
 		method("getDate", "System", 50, true, Type.STRING, new Type[0]);
@@ -840,9 +840,10 @@ public class LeekFunctions {
 		if (base != null) return base.getCallSite();
 		return callSite;
 	}
-	/** Whether this builtin is free of observable side effects (see {@link #pure}). */
+
+	/** Whether this builtin is free of observable side effects (see {@link #pure}); read on {@link #getDeclared()}. */
 	public boolean isPure() {
-		return getDeclared().pure;
+		return pure;
 	}
 
 	/** The declared function: itself, or the one this method form or version variant belongs to. */
