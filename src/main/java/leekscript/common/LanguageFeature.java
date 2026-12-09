@@ -100,7 +100,10 @@ public enum LanguageFeature {
 	STRICT_CONTAINER_ELEMENTS(5),
 
 	/** {@code a -= x}, {@code a *= x}, {@code a /= x} ou {@code a **= x} sur une variable qui ne peut pas tenir de nombre (tableau, chaîne…) est une affectation incompatible : erreur en strict au lieu d'échouer à l'exécution, avertissement sinon. */
-	ARITHMETIC_ASSIGN_TYPE(5);
+	ARITHMETIC_ASSIGN_TYPE(5),
+
+	/** Une case comparée à {@code null} ({@code a[i] == null}, {@code !=}, {@code ===}, {@code !==}) peut valoir null même quand le strict la type non-null (indice hors bornes) : elle est lue comme sous {@code ??}, au lieu de lever IMPOSSIBLE_CAST. */
+	NULL_COMPARED_CELLS(5);
 
 	public final int since;
 

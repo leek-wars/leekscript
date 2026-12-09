@@ -1497,10 +1497,17 @@ public class LeekExpression extends Expression {
 		}
 	}
 
+	/** `x == null`, `null != x`, `x === null`… */
+	private boolean isNullComparison() {
+		return (mOperator == Operators.EQUALS || mOperator == Operators.NOTEQUALS || mOperator == Operators.EQUALS_EQUALS || mOperator == Operators.NOT_EQUALS_EQUALS)
+			&& (mExpression1 instanceof LeekNull || mExpression2 instanceof LeekNull);
+	}
+
 	/**
-	 * Prévient les cases que lit l'opérande gauche d'un `??`, d'un `?:` ou le tableau d'un `?[` (cf
-	 * LeekArrayAccess.setNullTested) : la case elle-même, les branches d'un ternaire, le membre
-	 * droit d'un `??` ou `?:` enchaîné (son membre gauche est prévenu par sa propre analyse).
+	 * Prévient les cases que lit l'opérande gauche d'un `??` ou d'un `?:`, le tableau d'un `?[`
+	 * ou, en v5, l'opérande comparé à `null` (cf LeekArrayAccess.setNullTested) : la case
+	 * elle-même, les branches d'un ternaire, le membre droit d'un `??` ou `?:` enchaîné (son
+	 * membre gauche est prévenu par sa propre analyse).
 	 */
 	static void markNullTested(Expression expression) {
 		if (expression == null) return;
@@ -1557,6 +1564,8 @@ public class LeekExpression extends Expression {
 		}
 		if (mOperator == Operators.COALESCE || mOperator == Operators.ELVIS) {
 			markNullTested(mExpression1);
+		} else if (isNullComparison() && LanguageFeature.NULL_COMPARED_CELLS.enabledIn(compiler.getVersion())) {
+			markNullTested(mExpression1 instanceof LeekNull ? mExpression2 : mExpression1);
 		}
 
 		if (mExpression1 != null) mExpression1.analyze(compiler);
