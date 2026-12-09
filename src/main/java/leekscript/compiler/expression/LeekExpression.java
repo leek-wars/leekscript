@@ -1500,7 +1500,7 @@ public class LeekExpression extends Expression {
 	/** `x == null`, `null != x`, `x === null`… */
 	private boolean isNullComparison() {
 		return (mOperator == Operators.EQUALS || mOperator == Operators.NOTEQUALS || mOperator == Operators.EQUALS_EQUALS || mOperator == Operators.NOT_EQUALS_EQUALS)
-			&& (mExpression1 instanceof LeekNull || mExpression2 instanceof LeekNull);
+			&& (mExpression1.trim() instanceof LeekNull || mExpression2.trim() instanceof LeekNull);
 	}
 
 	/**
@@ -1565,7 +1565,7 @@ public class LeekExpression extends Expression {
 		if (mOperator == Operators.COALESCE || mOperator == Operators.ELVIS) {
 			markNullTested(mExpression1);
 		} else if (isNullComparison() && LanguageFeature.NULL_COMPARED_CELLS.enabledIn(compiler.getVersion())) {
-			markNullTested(mExpression1 instanceof LeekNull ? mExpression2 : mExpression1);
+			markNullTested(mExpression1.trim() instanceof LeekNull ? mExpression2 : mExpression1);
 		}
 
 		if (mExpression1 != null) mExpression1.analyze(compiler);

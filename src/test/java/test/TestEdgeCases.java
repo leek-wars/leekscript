@@ -86,6 +86,7 @@ public class TestEdgeCases extends TestCommon {
 		section("Strict: a typed array cell out of bounds compared to null");
 		code_strict_v5_("Array<integer> a = [1]; return [a[5] == null, a[5] === null, a[5] != null, a[5] !== null, null == a[5], a[0] == null]").equals("[true, true, false, false, true, false]");
 		code_strict_v5_("Array<integer> a = [1]; if (a[5] == null) return 1; return 0").equals("1");
+		code_strict_v5_("Array<integer> a = [1]; return [(null) == a[5], (a[5]) != null, a[5] is null, a[0] is not null]").equals("[true, false, true, true]");
 		code_strict_v5_("Array<real> a = [1.5]; var c = true; return (c ? a[3] : a[0]) == null").equals("true");
 		code_strict_v5_("Array<string> a = ['x']; return [a[5] == null, a[0] == null]").equals("[true, false]");
 		code_v5_("Array<integer> a = [1]; return a[5] == null").equals("true");
