@@ -87,8 +87,14 @@ public class TestRunner {
 			status = status.ok ? TestResult.Status.UNEXPECTED_PASS : TestResult.Status.EXPECTED_FAILURE;
 		}
 		long operations = test.isBench() ? testOperations : ai.getOperations();
+		List<TestRecorder.Failure> failures = recorder.failures();
+		// Échecs et erreurs non gardés : leur nombre, en dernier échec
+		if (recorder.dropped() > 0) {
+			failures = new ArrayList<>(failures);
+			failures.add(new TestRecorder.Failure(null, 0, "+" + recorder.dropped(), null, null));
+		}
 		return new TestResult(run.module(), test.name(), test.line(), status, reason, operations, duration, recorder.asserts(),
-			List.copyOf(recorder.failures()), List.copyOf(recorder.errors()), error, run.logs() == null ? List.of() : List.copyOf(run.logs()),
+			List.copyOf(failures), List.copyOf(recorder.errors()), error, run.logs() == null ? List.of() : List.copyOf(run.logs()),
 			test.isBench(), test.tolerance());
 	}
 

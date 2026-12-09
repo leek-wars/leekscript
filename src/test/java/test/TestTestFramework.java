@@ -167,6 +167,35 @@ public class TestTestFramework {
 	}
 
 	@Test
+	public void failuresAreCappedAndCounted() throws Exception {
+		var max = leekscript.testing.TestRecorder.MAX_RECORDED;
+		var r = only("@test function many() {\nfor (var i = 0; i < " + (max + 30) + "; ++i) assertEquals(0, i + 1)\n}");
+		assertEquals(Status.FAILED, r.status());
+		assertEquals(max + 30, r.asserts());
+		assertEquals(max + 1, r.failures().size());
+		assertEquals("+30", r.failures().get(max).message(), "le dernier échec compte ceux qui ne sont pas gardés");
+	}
+
+	@Test
+	public void longValuesAreClipped() throws Exception {
+		var max = leekscript.testing.TestRecorder.MAX_TEXT_LENGTH;
+		var r = only("@test function big() {\nvar s = ''\nfor (var i = 0; i < " + (max * 2) + "; ++i) s += 'a'\nassertEquals('b', s, s)\n}");
+		var failure = r.failures().get(0);
+		assertEquals(max + 1, failure.actual().length(), "valeur coupée, suivie de …");
+		assertTrue(failure.actual().endsWith("…"));
+		assertEquals(max + 1, failure.message().length());
+	}
+
+	@Test
+	public void loggedErrorsAreCapped() throws Exception {
+		var max = leekscript.testing.TestRecorder.MAX_RECORDED;
+		var r = only("@test function reads() {\nvar a = [1]\nfor (var i = 0; i < " + (max + 5) + "; ++i) var x = a[5]\nassert(true)\n}");
+		assertEquals(Status.ERROR, r.status());
+		assertEquals(max, r.loggedErrors().size());
+		assertEquals("+5", r.failures().get(0).message());
+	}
+
+	@Test
 	public void assertReturnsItsVerdict() throws Exception {
 		var r = only("@test function t() { if (!assert(false)) { return null } fail(\"pas atteint\") }");
 		assertEquals(1, r.asserts());

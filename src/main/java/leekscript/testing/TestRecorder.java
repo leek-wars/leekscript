@@ -23,9 +23,16 @@ public class TestRecorder {
 
 	public record LoggedError(String file, int line, int error, String[] parameters) {}
 
+	/** Échecs et erreurs gardés par test : les suivants sont seulement comptés ({@link #dropped}). */
+	public static final int MAX_RECORDED = 100;
+
+	/** Longueur gardée d'un message, d'une valeur ou d'un paramètre d'erreur. */
+	public static final int MAX_TEXT_LENGTH = 1000;
+
 	private int asserts = 0;
 	private final List<Failure> failures = new ArrayList<>();
 	private final List<LoggedError> errors = new ArrayList<>();
+	private int dropped = 0;
 	// Profondeur d'assertError en cours : les erreurs journalisées y sont attendues
 	private int expectingError = 0;
 	private int expectedErrorsSeen = 0;
@@ -42,14 +49,38 @@ public class TestRecorder {
 		return errors;
 	}
 
+	/** Échecs et erreurs au-delà de {@link #MAX_RECORDED}, comptés sans être gardés. */
+	public int dropped() {
+		return dropped;
+	}
+
+	/** Plus de place pour un échec : l'appelant peut se passer de calculer ses textes. */
+	public boolean failuresFull() {
+		return failures.size() >= MAX_RECORDED;
+	}
+
 	/** Enregistre un assert ; rend son verdict. */
 	public boolean check(AI ai, boolean ok, String message, String expected, String actual) {
 		asserts++;
 		if (!ok) {
-			var position = position(ai);
-			failures.add(new Failure(position.file(), position.line(), message, expected, actual));
+			if (failuresFull()) {
+				dropped++;
+			} else {
+				var position = position(ai);
+				failures.add(new Failure(position.file(), position.line(), clip(message), clip(expected), clip(actual)));
+			}
 		}
 		return ok;
+	}
+
+	/** Un texte coupé à {@link #MAX_TEXT_LENGTH} caractères. */
+	public static String clip(String text) {
+		return clip(text, MAX_TEXT_LENGTH);
+	}
+
+	/** Un texte coupé à `max` caractères, suivi de « … » s'il l'a été. */
+	public static String clip(String text, int max) {
+		return text == null || text.length() <= max ? text : text.substring(0, max) + "…";
 	}
 
 	/** Une erreur journalisée par le moteur (lecture hors bornes…) : le code continue, le test échoue. */
@@ -58,13 +89,17 @@ public class TestRecorder {
 			expectedErrorsSeen++;
 			return;
 		}
+		if (errors.size() >= MAX_RECORDED) {
+			dropped++;
+			return;
+		}
 		var position = position(ai);
 		String[] texts = null;
 		if (parameters != null) {
 			texts = new String[parameters.length];
 			for (int i = 0; i < parameters.length; i++) {
 				try {
-					texts[i] = ai.string(parameters[i]);
+					texts[i] = clip(ai.string(parameters[i]));
 				} catch (LeekRunException e) {
 					texts[i] = "?";
 				}
