@@ -137,6 +137,11 @@ public abstract class AI {
 	private static final ClassValue<Map<String, List<Method>>> methodCache = classValue(clazz -> {
 		var cache = new HashMap<String, List<Method>>();
 		for (var m : clazz.getMethods()) {
+			// Comme pour les champs (CachedField) : sans le drapeau, Method.invoke refait un contrôle
+			// d'accès à chaque appel. Une méthode publique d'une classe publique est déjà accessible.
+			if (Modifier.isPublic(m.getModifiers()) && Modifier.isPublic(m.getDeclaringClass().getModifiers())) {
+				m.trySetAccessible();
+			}
 			cache.computeIfAbsent(m.getName(), k -> new ArrayList<>()).add(m);
 		}
 		return cache;

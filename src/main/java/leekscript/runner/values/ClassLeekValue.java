@@ -71,7 +71,11 @@ public class ClassLeekValue extends FunctionLeekValue<Object> {
 	private Object newJavaInstance(Object owner) throws InstantiationException, IllegalAccessException, InvocationTargetException, NoSuchMethodException {
 		var cached = javaConstructor;
 		if (cached == null || cached.owner != owner.getClass()) {
-			javaConstructor = cached = new JavaConstructor(owner.getClass(), clazz.getConstructor(owner.getClass()));
+			var constructor = clazz.getConstructor(owner.getClass());
+			// Sans le drapeau, chaque newInstance refait un contrôle d'accès ; un constructeur public d'une
+			// classe publique est déjà accessible
+			if (java.lang.reflect.Modifier.isPublic(clazz.getModifiers())) constructor.trySetAccessible();
+			javaConstructor = cached = new JavaConstructor(owner.getClass(), constructor);
 		}
 		return cached.constructor.newInstance(owner);
 	}
