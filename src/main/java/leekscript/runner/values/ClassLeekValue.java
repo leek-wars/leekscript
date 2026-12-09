@@ -63,6 +63,18 @@ public class ClassLeekValue extends FunctionLeekValue<Object> {
 	public HashMap<String, Object> genericStaticMethods = new HashMap<>();
 	public FunctionLeekValue initFields = null;
 	public Class<?> clazz;
+	// Le constructeur Java de la classe (paramètre : son propriétaire), cherché une fois : getConstructor
+	// refait une recherche par réflexion et copie un Constructor à chaque appel, soit à chaque `new`
+	private record JavaConstructor(Class<?> owner, java.lang.reflect.Constructor<?> constructor) {}
+	private JavaConstructor javaConstructor;
+
+	private Object newJavaInstance(Object owner) throws InstantiationException, IllegalAccessException, InvocationTargetException, NoSuchMethodException {
+		var cached = javaConstructor;
+		if (cached == null || cached.owner != owner.getClass()) {
+			javaConstructor = cached = new JavaConstructor(owner.getClass(), clazz.getConstructor(owner.getClass()));
+		}
+		return cached.constructor.newInstance(owner);
+	}
 
 	private Object fieldsArray;
 	// v5, listes de membres vues hors de la classe : [0] de l'extérieur, [1] d'une descendante, par genre (cf memberList)
@@ -200,7 +212,7 @@ public class ClassLeekValue extends FunctionLeekValue<Object> {
 		if (object == null) {
 			try {
 				var owner = this.owner != null ? this.owner : ai;
-				object = this.clazz.getConstructor(owner.getClass()).newInstance(owner);
+				object = newJavaInstance(owner);
 			} catch (ReflectiveOperationException e) {
 				AI.rethrowInvocation(e);
 				throw new IllegalStateException(e);
@@ -786,7 +798,7 @@ public class ClassLeekValue extends FunctionLeekValue<Object> {
 		Object object = null;
 		try {
 			var owner = this.owner != null ? this.owner : ai;
-			object = this.clazz.getConstructor(owner.getClass()).newInstance(owner);
+			object = newJavaInstance(owner);
 		} catch (InstantiationException | IllegalAccessException | IllegalArgumentException | InvocationTargetException | NoSuchMethodException | SecurityException e1) {
 			// Erreur normale (trop d'opés ou RAM) ou de la JVM
 			AI.rethrowInvocation(e1);
