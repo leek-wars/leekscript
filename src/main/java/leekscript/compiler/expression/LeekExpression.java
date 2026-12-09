@@ -1564,7 +1564,7 @@ public class LeekExpression extends Expression {
 		}
 		if (mOperator == Operators.COALESCE || mOperator == Operators.ELVIS) {
 			markNullTested(mExpression1);
-		} else if (isNullComparison() && LanguageFeature.NULL_COMPARED_CELLS.enabledIn(compiler.getVersion())) {
+		} else if (LanguageFeature.NULL_COMPARED_CELLS.enabledIn(version) && isNullComparison()) {
 			markNullTested(mExpression1.trim() instanceof LeekNull ? mExpression2 : mExpression1);
 		}
 
