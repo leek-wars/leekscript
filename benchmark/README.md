@@ -12,7 +12,8 @@ python3 benchmark/bench.py --check      # vérifie seulement les résultats
 
 Les résultats bruts vont dans `benchmark/results/<machine>-<date>.json`. Un langage dont
 l'outil n'est pas installé est sauté. Les chemins se règlent par variables d'environnement
-(`CXX`, `JAVA`, `JAVAC`, `NODE`, `PYTHON`, `PYPY`, `PHP`, `LUA`).
+(`CXX`, `JAVA`, `JAVAC`, `NODE`, `PYTHON`, `PYPY`, `PHP`, `LUA`). `LEEKSCRIPT_JAR` mesure
+un autre `leekscript.jar`, pour comparer deux versions du compilateur.
 
 ## Les programmes
 
