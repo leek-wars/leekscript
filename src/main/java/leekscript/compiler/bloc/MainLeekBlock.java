@@ -1603,9 +1603,16 @@ public class MainLeekBlock extends AbstractLeekBlock {
 
 	public void analyze(WordCompiler compiler) throws LeekCompilerException {
 		resetPurity();
-		// for (var global : mGlobalesDeclarations) {
-		// 	global.analyze(compiler);
-		// }
+		// v5 strict : les globales prennent leur type avant les fonctions, analysées avant le bloc
+		// principal qui les déclare (sinon une fonction les voit en `any`). Pas en v4 : en strict, une
+		// `var` initialisée par une globale y prendrait son type, et le résultat de l'IA changerait.
+		if (isStrict() && getVersion() >= 5 && (mCompiler == null || mCompiler.isGlobalPreTyping())) {
+			var names = new HashMap<String, Integer>();
+			for (var global : mGlobalesDeclarations) names.merge(global.getName(), 1, Integer::sum);
+			for (var global : mGlobalesDeclarations) {
+				if (names.get(global.getName()) == 1) global.preType();
+			}
+		}
 		for (var clazz : mUserClassesList) {
 			clazz.analyze(compiler);
 		}

@@ -40,6 +40,8 @@ public class LeekGlobalDeclarationInstruction extends LeekInstruction implements
 	private boolean persistent = true;
 	// Module v5 propriétaire (préfixe le nom du champ). null = module principal.
 	private leekscript.compiler.bloc.Module module;
+	// v5 strict : type de la valeur initiale posé avant l'analyse des fonctions (cf preType)
+	private Type preType;
 
 	public LeekGlobalDeclarationInstruction(Token token, Token variableToken, LeekType leekType) {
 		this.token = token;
@@ -235,9 +237,90 @@ public class LeekGlobalDeclarationInstruction extends LeekInstruction implements
 
 			// LS5+ : la variable prend le type de l'expression si pas de type manuel
 			if (compiler.getMainBlock().isStrict() && this.variable != null && this.leekType == null) {
+				// Le type posé d'avance (preType) a servi à analyser les fonctions : il doit être celui-ci
+				if (preType != null && !preType.equals(mValue.getType())) throw new GlobalPreTypeMismatch();
 				this.type = mValue.getType();
 				this.variable.setType(mValue.getType());
 			}
+		}
+	}
+
+	/**
+	 * v5 strict : pose d'avance le type de la globale, pris de sa valeur initiale, pour que les
+	 * fonctions, analysées avant le bloc principal, la voient typée (sinon `any`, et le code généré
+	 * passe par les opérations génériques). Seulement pour une valeur dont le type se lit sans
+	 * analyse : littéraux, tableaux de littéraux, arithmétique sur des globales déjà typées.
+	 * L'analyse de la déclaration vérifie ensuite que c'est bien son type (GlobalPreTypeMismatch).
+	 */
+	public boolean preType() {
+		if (leekType != null || mValue == null || variable == null) return false;
+		if (module != null && !module.isMain()) return false;
+		var t = staticType(mValue);
+		if (t == null) return false;
+		preType = t;
+		type = t;
+		variable.setType(t);
+		return true;
+	}
+
+	private static boolean isScalar(Type t) {
+		return t == Type.INT || t == Type.REAL || t == Type.BOOL || t == Type.STRING;
+	}
+
+	private static boolean isNumber(Type t) {
+		return t == Type.INT || t == Type.REAL;
+	}
+
+	/** Le type d'une valeur simple, tel que l'analyse le trouvera, ou null si on ne le sait pas d'avance. */
+	private static Type staticType(Expression e) {
+		if (e instanceof leekscript.compiler.expression.LeekNumber || e instanceof leekscript.compiler.expression.LeekString || e instanceof leekscript.compiler.expression.LeekBoolean) {
+			return isScalar(e.getType()) ? e.getType() : null;
+		}
+		if (e instanceof leekscript.compiler.expression.LeekParenthesis p) return staticType(p.getExpression());
+		if (e instanceof LeekVariable v) {
+			var declaration = v.getVariable();
+			if (declaration == null || declaration.getVariableType() != VariableType.GLOBAL) return null;
+			return isScalar(declaration.getType()) ? declaration.getType() : null;
+		}
+		if (e instanceof leekscript.compiler.expression.LeekExpression x) {
+			var op = x.getOperator();
+			if (op == leekscript.compiler.expression.Operators.UNARY_MINUS) {
+				var t = x.getExpression1() == null ? staticType(x.getExpression2()) : null;
+				return t != null && isNumber(t) ? t : null;
+			}
+			if (op != leekscript.compiler.expression.Operators.ADD && op != leekscript.compiler.expression.Operators.MINUS
+				&& op != leekscript.compiler.expression.Operators.MULTIPLIE && op != leekscript.compiler.expression.Operators.DIVIDE) return null;
+			if (x.getExpression1() == null || x.getExpression2() == null) return null;
+			var a = staticType(x.getExpression1());
+			var b = staticType(x.getExpression2());
+			if (a == null || b == null || !isNumber(a) || !isNumber(b)) return null;
+			var t = op == leekscript.compiler.expression.Operators.ADD ? a.add(b)
+				: op == leekscript.compiler.expression.Operators.MINUS ? a.sub(b)
+				: op == leekscript.compiler.expression.Operators.MULTIPLIE ? a.mul(b)
+				: Type.REAL;
+			return isNumber(t) ? t : null;
+		}
+		if (e instanceof leekscript.compiler.expression.LeekArray array) {
+			if (array.getValues().isEmpty()) return null;
+			var types = new java.util.HashSet<Type>();
+			for (var value : array.getValues()) {
+				var t = staticType(value);
+				if (t == null) return null;
+				types.add(t);
+			}
+			if (types.size() != 1) return null;
+			return Type.array(types.iterator().next());
+		}
+		return null;
+	}
+
+	/**
+	 * Le type posé d'avance diffère de celui de l'analyse : la compilation reprend sans pré-typage
+	 * (cf IACompiler). Ne doit pas arriver ; c'est un filet, pas un chemin normal.
+	 */
+	public static class GlobalPreTypeMismatch extends RuntimeException {
+		public GlobalPreTypeMismatch() {
+			super(null, null, false, false);
 		}
 	}
 

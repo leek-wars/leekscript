@@ -42,6 +42,9 @@ public class LSBench {
 			System.exit(2);
 		}
 
+		// Une version pas encore publique (v5) ne s'ouvre qu'aux éleveurs autorisés : ici, à tous
+		LeekScript.setUnreleasedAccess(owner -> true);
+
 		var file = new File(path).toPath().toAbsolutePath().normalize();
 		var root = file.getParent();
 		LeekScript.setFileSystem(new NativeFileSystem(root.toString(), 0));

@@ -220,4 +220,26 @@ public class TestGlobals extends TestCommon {
 		code_v4_("global Map<integer, Map<integer, Map<integer, boolean>>> y = [:] global Map<integer, Map<integer, boolean>> x x = (y[5] = [:]) x").equals("[:]");
 	}
 
+
+	@Test
+	public void testStrictGlobalPreTyping() throws Exception {
+		section("Strict : globales typées avant les fonctions");
+		// v5 strict : une fonction voit la globale avec le type de sa valeur, comme le bloc principal
+		code_strict_v5_("global N = 5 function f() { var x = N x = x / 2 return x } return f()").equals("2");
+		code_strict_v5_("global N = 5 var x = N x = x / 2 return x").equals("2");
+		// v4 strict : inchangé, la fonction voit la globale en any
+		code_strict_v4("global N = 5 function f() { var x = N x = x / 2 return x } return f()").equals("2.5");
+		code_strict_v5_("global xs = [1.5, 2.5] global N = 2 function f() { var s = 0.0 for (var i = 0; i < N; i++) { s += xs[i] } return s } return f()").equals("4.0");
+		code_strict_v5_("global PI = 3.0 global M = 4 * PI * PI function f() { return M } return f()").equals("36.0");
+		code_strict_v5_("global A = -2 global B = A * 3 function f() { return B } return f()").equals("-6");
+		code_strict_v5_("global xs = [1, 2] function f() { xs[0] = 7 return xs } return f()").equals("[7, 2]");
+		code_strict_v5_("global s = 'a' function f() { return s + 'b' } return f()").equals("\"ab\"");
+		// Une globale lue dans une fonction avant sa déclaration : sa valeur par défaut, typée
+		code_strict_v5_("function f() { return N } var a = f() global N = 5 return [a, f()]").equals("[0, 5]");
+		// Valeur non simple (appel, tableau mixte) ou déclarée deux fois : pas de pré-typage
+		code_strict_v5_("function g() { return 5 } global N = g() function f() { var x = N x = x / 2 return x } return f()").equals("2.5");
+		code_strict_v5_("global xs = [1, 2.5] function f() { var x = xs[0] x = x / 2 return x } return f()").equals("0.5");
+		// Une globale réaffectée hors de son type garde la règle du strict (conversion au type de la valeur)
+		code_strict_v5_("global N = 5 function f() { N = 2.5 return N } return f()").equals("2");
+	}
 }

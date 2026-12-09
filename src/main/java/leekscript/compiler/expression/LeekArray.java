@@ -37,6 +37,10 @@ public class LeekArray extends Expression {
 		return mValues.isEmpty();
 	}
 
+	public java.util.List<Expression> getValues() {
+		return mValues;
+	}
+
 	public void setClosingBracket(Token closingBracket) {
 		this.closingBracket = closingBracket;
 		closingBracket.setExpression(this);
