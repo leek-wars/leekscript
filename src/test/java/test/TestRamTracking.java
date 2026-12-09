@@ -54,6 +54,27 @@ public class TestRamTracking {
 	}
 
 	@Test
+	public void collectedObjectsFreedAfterGC() throws Exception {
+		var ai = newAI(4);
+		long ram = ai.getUsedRAM();
+		var kept = new ArrayList<Object>();
+		for (int i = 0; i < 5000; i++) {
+			var o = new Object();
+			if (i % 2 == 0) kept.add(o); // une moitié reste joignable, l'autre est ramassable
+			ai.allocateRAM(o, 3);
+		}
+		assertEquals(ram + 3 * 5000, ai.getUsedRAM());
+		// Le GC efface les références des objets ramassés : getUsedRAM les rend, et seulement eux
+		for (int i = 0; i < 50 && ai.getUsedRAM() > ram + 3 * 2500; i++) {
+			System.gc();
+			Thread.sleep(10);
+		}
+		assertEquals(ram + 3 * 2500, ai.getUsedRAM());
+		checkSlots(ai);
+		kept.clear();
+	}
+
+	@Test
 	public void legacyArrayIntactWhenOutOfMemory() throws Exception {
 		var ai = newAI(3);
 		var array = new LegacyArrayLeekValue(ai);

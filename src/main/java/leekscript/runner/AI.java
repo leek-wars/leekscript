@@ -28,8 +28,6 @@ import leekscript.common.Type;
 
 import java.io.File;
 import java.io.IOException;
-import java.lang.ref.Reference;
-import java.lang.ref.ReferenceQueue;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
@@ -119,7 +117,9 @@ public abstract class AI {
 	// NativeObjectLeekValue, dont les champs publics sont ceux de l'objet (keys, fields)
 	public static final int INSTANCE_BASE_RAM = 9;
 
-	private ReferenceQueue<Object> ramQueue = new ReferenceQueue<>();
+	// Collections faites par tous les GC au dernier parcours des RamUsage (cf pollFreedRAM)
+	private long ramScanGcCount = -1;
+	private static final List<java.lang.management.GarbageCollectorMXBean> GARBAGE_COLLECTORS = java.lang.management.ManagementFactory.getGarbageCollectorMXBeans();
 	// Les RamUsage vivants, gardés joignables jusqu'à leur libération. Tableau compact : chaque
 	// RamUsage connaît sa case, le retrait y déplace le dernier (ajout et retrait en O(1), sans
 	// hachage). Un HashSet coûtait ~10 % du temps d'une IA qui crée beaucoup d'objets.
@@ -213,8 +213,11 @@ public abstract class AI {
 		private int value;
 		private int slot = -1;
 
-		public RamUsage(int value, Object referent, ReferenceQueue<Object> ramQueue) {
-			super(referent, ramQueue);
+		// Sans file de références : une file obligeait le fil de l'IA à disputer son verrou au fil
+		// « Reference Handler » de la JVM, qui y range chaque objet ramassé (jusqu'à 30 % du temps d'une
+		// IA qui crée beaucoup d'objets). pollFreedRAM cherche à la place les références effacées.
+		public RamUsage(int value, Object referent) {
+			super(referent);
 			this.value = value;
 		}
 
@@ -517,16 +520,29 @@ public abstract class AI {
 	}
 
 	public long getUsedRAM() {
-		pollFreedRAM();
+		pollFreedRAM(false);
 		return mRAM;
 	}
 
-	/** Rend la RAM des objets que le GC a déjà ramassés. */
-	private void pollFreedRAM() {
-		Reference<?> ref;
-		while ((ref = ramQueue.poll()) != null) {
-			((RamUsage) ref).free(this);
-			ref.clear();
+	/**
+	 * Rend la RAM des objets que le GC a déjà ramassés : parcourt les RamUsage et libère ceux dont la
+	 * référence est effacée. Seul un GC efface une référence faible : sans `force`, le parcours n'a lieu
+	 * que si un GC a tourné depuis le précédent, sinon getUsedRAM (1 opération) en boucle coûterait un
+	 * parcours entier à chaque appel. Le compteur est lu avant le parcours : un GC fini pendant ce
+	 * parcours en relance un au prochain appel.
+	 */
+	private void pollFreedRAM(boolean force) {
+		long gcCount = 0;
+		for (var collector : GARBAGE_COLLECTORS) gcCount += Math.max(0, collector.getCollectionCount());
+		if (!force && gcCount == ramScanGcCount) return;
+		ramScanGcCount = gcCount;
+		for (int i = 0; i < ramUsagesCount; ) {
+			var usage = ramUsages[i];
+			if (usage.refersTo(null)) {
+				usage.free(this); // le dernier RamUsage prend la case i
+			} else {
+				i++;
+			}
 		}
 	}
 
@@ -718,8 +734,8 @@ public abstract class AI {
 			// Avant d'agrandir, rendre la place des objets déjà ramassés par le GC : sans ça, une IA
 			// qui crée beaucoup d'objets temporaires sous sa limite de RAM garde tous leurs RamUsage
 			// jusqu'au premier dépassement. Invisible pour l'IA : getUsedRAM() et le contrôle du
-			// dépassement vident la même file avant de lire mRAM.
-			pollFreedRAM();
+			// dépassement font le même parcours avant de lire mRAM.
+			pollFreedRAM(false);
 			// Encore aux trois quarts plein : on agrandit quand même, plutôt que revider à chaque ajout
 			if (ramUsagesCount > ramUsages.length * 3 / 4) {
 				ramUsages = Arrays.copyOf(ramUsages, ramUsages.length * 2);
@@ -809,7 +825,7 @@ public abstract class AI {
 	}
 
 	public RamUsage allocateRAM(Object obj, int ram) throws LeekRunException {
-		var usage = new RamUsage(ram, obj, ramQueue);
+		var usage = new RamUsage(ram, obj);
 		trackRAM(usage);
 		mRAM += ram;
 		checkRamOverflow();
@@ -831,7 +847,7 @@ public abstract class AI {
 		if (mRAM > maxRAM) {
 
 			// Avant d'appeler le GC (très coûteux), ce qu'il a déjà ramassé
-			pollFreedRAM();
+			pollFreedRAM(true);
 
 			if (mRAM > maxRAM) {
 				// Avec G1 et -XX:+ExplicitGCInvokesConcurrent, un cycle concurrent où seul ce fil attend ;
@@ -845,7 +861,7 @@ public abstract class AI {
 					} catch (InterruptedException e) {
 						e.printStackTrace();
 					}
-					pollFreedRAM();
+					pollFreedRAM(false);
 				}
 
 				if (mRAM > maxRAM) {
