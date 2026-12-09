@@ -4349,47 +4349,27 @@ public abstract class AI {
 		// (pas aux méthodes Java héritées comme ArrayList.add) et aux méthodes prenant
 		// l'AI en premier param (désambiguïse ArrayLeekValue.sort(AI) de ArrayList.sort).
 		if (version >= 5) {
-			String stdClass = standardClassOfValue(value);
-			var builtin = stdClass == null ? null : leekscript.runner.LeekFunctions.getMethod(stdClass, field, version);
-			// Miroir runtime du contrôle fait à la compilation (LeekFunctionCall.resolveBuiltinMethod) :
-			// une fonction réellement retirée du langage (`subArray`, `removeKey`, `assocSort`... capées
-			// en v3) ne doit pas rester atteignable en forme méthode. Sans ce filtre, un receveur `var`
-			// — statiquement `any`, donc résolu ici et non à la compilation — la ressuscite silencieusement.
-			// Le cap `maxVersion = 4` de la migration OO v5, lui, ne vise que la forme libre : la forme
-			// méthode est le remplacement annoncé et doit continuer de passer.
-			if (builtin != null && version > builtin.getMaxVersion() && !builtin.isOoDemoted()) {
-				builtin = null;
-			}
-			if (builtin != null) try {
+			var call = resolveStandardCall(value, field, args);
+			if (call != null) try {
 				// Même coût que la forme libre : le site d'appel a déjà compté 1 op pour
 				// l'accès `x.name`, on complète jusqu'au coût déclaré de la fonction.
-				ops(builtin.getOperations() - 1);
-				// getJavaName() : le nom leekscript (ex. `map`) peut différer de la méthode Java (`arrayMap`).
-				if (builtin.isStatic()) {
+				ops(call.operations - 1);
+				if (call.method == null) {
+					// Méthode connue, mais pas de helper ou pas de surcharge pour ces arguments
+				} else if (call.isStatic) {
 					// Méthode statique d'un helper : StringClass.length(ai, value, args...).
-					Class<?> helper = standardHelperCache.computeIfAbsent(stdClass, name -> {
-						try {
-							return Optional.of(Class.forName("leekscript.runner.classes." + name + "Class"));
-						} catch (ClassNotFoundException e) {
-							return Optional.empty();
-						}
-					}).orElseThrow(ClassNotFoundException::new);
 					Object[] full = new Object[args.length + 2];
 					full[0] = this;
 					full[1] = value;
 					System.arraycopy(args, 0, full, 2, args.length);
-					var m = pickOverload(methodCache.get(helper).get(builtin.getJavaName()), true, full);
-					if (m != null) return m.invoke(null, full);
+					return call.method.invoke(null, full);
 				} else {
 					// Méthode d'instance sur la value class : ((ArrayLeekValue) value).sort(ai, args...).
 					Object[] full = new Object[args.length + 1];
 					full[0] = this;
 					System.arraycopy(args, 0, full, 1, args.length);
-					var m = pickOverload(methodCache.get(value.getClass()).get(builtin.getJavaName()), false, full);
-					if (m != null) return m.invoke(value, full);
+					return call.method.invoke(value, full);
 				}
-			} catch (ClassNotFoundException e) {
-				// pas de helper -> on tombe sur l'erreur UNKNOWN_FIELD
 			} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException e) {
 				rethrowInvocation(e);
 				addSystemLog(AILog.ERROR, e);
@@ -4398,6 +4378,84 @@ public abstract class AI {
 		}
 		addSystemLog(AILog.ERROR, Error.UNKNOWN_FIELD, new Object[] { value, field });
 		return null;
+	}
+
+	/**
+	 * Méthode de bibliothèque résolue pour un receveur et des arguments de ces classes (null : argument
+	 * null). `method` null : la méthode existe mais n'a ni helper ni surcharge pour ces arguments ; son coût
+	 * est compté quand même, puis l'appel échoue en champ inconnu.
+	 */
+	private record StandardCall(Class<?> receiver, Class<?>[] args, Method method, boolean isStatic, int operations) {
+		boolean matches(Object value, Object[] arguments) {
+			if (value.getClass() != receiver || arguments.length != args.length) return false;
+			for (int i = 0; i < arguments.length; i++) {
+				if ((arguments[i] == null ? null : arguments[i].getClass()) != args[i]) return false;
+			}
+			return true;
+		}
+	}
+	// Par nom de méthode, les résolutions déjà faites : la méthode et sa surcharge ne dépendent que des
+	// classes du receveur et des arguments. Sans ce cache, chaque appel sur un receveur non typé refaisait
+	// la recherche de la méthode, du helper et de la surcharge (plus de la moitié du temps d'une IA v5
+	// qui appelle des méthodes de chaînes ou de tableaux sur des `var`).
+	private final HashMap<String, StandardCall[]> standardCalls = new HashMap<>();
+
+	/**
+	 * Méthode de bibliothèque standard sur un type natif (v5, OO stdlib) : le receveur a un type statique
+	 * `any` (ex. `var x = [...]; x.sort()`), donc la résolution se fait ici, au runtime. Restreint aux vraies
+	 * méthodes leekscript (pas aux méthodes Java héritées comme ArrayList.add) et aux méthodes prenant l'AI
+	 * en premier param (désambiguïse ArrayLeekValue.sort(AI) de ArrayList.sort). Null si le receveur n'a
+	 * pas de méthode de ce nom.
+	 */
+	private StandardCall resolveStandardCall(Object value, String field, Object[] args) {
+		if (value == null) return null;
+		var known = standardCalls.get(field);
+		if (known != null) {
+			for (var call : known) if (call.matches(value, args)) return call;
+		}
+		String stdClass = standardClassOfValue(value);
+		var builtin = stdClass == null ? null : leekscript.runner.LeekFunctions.getMethod(stdClass, field, version);
+		// Miroir runtime du contrôle fait à la compilation (LeekFunctionCall.resolveBuiltinMethod) :
+		// une fonction réellement retirée du langage (`subArray`, `removeKey`, `assocSort`... capées
+		// en v3) ne doit pas rester atteignable en forme méthode. Sans ce filtre, un receveur `var`
+		// — statiquement `any`, donc résolu ici et non à la compilation — la ressuscite silencieusement.
+		// Le cap `maxVersion = 4` de la migration OO v5, lui, ne vise que la forme libre : la forme
+		// méthode est le remplacement annoncé et doit continuer de passer.
+		if (builtin == null || (version > builtin.getMaxVersion() && !builtin.isOoDemoted())) return null;
+		Method method;
+		boolean isStatic = builtin.isStatic();
+		// getJavaName() : le nom leekscript (ex. `map`) peut différer de la méthode Java (`arrayMap`).
+		if (isStatic) {
+			// Méthode statique d'un helper : StringClass.length(ai, value, args...).
+			var helper = standardHelperCache.computeIfAbsent(stdClass, name -> {
+				try {
+					return Optional.of(Class.forName("leekscript.runner.classes." + name + "Class"));
+				} catch (ClassNotFoundException e) {
+					return Optional.empty();
+				}
+			});
+			if (helper.isEmpty()) {
+				method = null;
+			} else {
+				Object[] full = new Object[args.length + 2];
+				full[0] = this;
+				full[1] = value;
+				System.arraycopy(args, 0, full, 2, args.length);
+				method = pickOverload(methodCache.get(helper.get()).get(builtin.getJavaName()), true, full);
+			}
+		} else {
+			Object[] full = new Object[args.length + 1];
+			full[0] = this;
+			System.arraycopy(args, 0, full, 1, args.length);
+			method = pickOverload(methodCache.get(value.getClass()).get(builtin.getJavaName()), false, full);
+		}
+		var argClasses = new Class<?>[args.length];
+		for (int i = 0; i < args.length; i++) argClasses[i] = args[i] == null ? null : args[i].getClass();
+		var call = new StandardCall(value.getClass(), argClasses, method, isStatic, builtin.getOperations());
+		var calls = known == null ? new StandardCall[1] : Arrays.copyOf(known, known.length + 1);
+		calls[calls.length - 1] = call;
+		standardCalls.put(field, calls);
+		return call;
 	}
 
 	/** Standard-library class of a runtime native value whose methods are instance methods on its Java class. */
