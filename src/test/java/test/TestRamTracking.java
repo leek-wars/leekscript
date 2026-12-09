@@ -56,6 +56,11 @@ public class TestRamTracking {
 	@Test
 	public void collectedObjectsFreedAfterGC() throws Exception {
 		var ai = newAI(4);
+		// Point de départ après GC : rien de ce que newAI aurait laissé de ramassable ne tombe en cours de test
+		for (int i = 0; i < 3; i++) {
+			System.gc();
+			Thread.sleep(10);
+		}
 		long ram = ai.getUsedRAM();
 		var kept = new ArrayList<Object>();
 		for (int i = 0; i < 5000; i++) {

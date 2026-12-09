@@ -1,8 +1,10 @@
 package leekscript.runner.values;
 
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -65,7 +67,7 @@ public class ClassLeekValue extends FunctionLeekValue<Object> {
 	public Class<?> clazz;
 	// Le constructeur Java de la classe (paramètre : son propriétaire), cherché une fois : getConstructor
 	// refait une recherche par réflexion et copie un Constructor à chaque appel, soit à chaque `new`
-	private record JavaConstructor(Class<?> owner, java.lang.reflect.Constructor<?> constructor) {}
+	private record JavaConstructor(Class<?> owner, Constructor<?> constructor) {}
 	private JavaConstructor javaConstructor;
 
 	private Object newJavaInstance(Object owner) throws InstantiationException, IllegalAccessException, InvocationTargetException, NoSuchMethodException {
@@ -74,7 +76,7 @@ public class ClassLeekValue extends FunctionLeekValue<Object> {
 			var constructor = clazz.getConstructor(owner.getClass());
 			// Sans le drapeau, chaque newInstance refait un contrôle d'accès ; un constructeur public d'une
 			// classe publique est déjà accessible
-			if (java.lang.reflect.Modifier.isPublic(clazz.getModifiers())) constructor.trySetAccessible();
+			if (Modifier.isPublic(clazz.getModifiers())) constructor.trySetAccessible();
 			javaConstructor = cached = new JavaConstructor(owner.getClass(), constructor);
 		}
 		return cached.constructor.newInstance(owner);

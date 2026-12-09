@@ -12,7 +12,14 @@ import leekscript.compiler.AnalyzeError.AnalyzeErrorLevel;
 import leekscript.compiler.bloc.MainLeekBlock;
 import leekscript.compiler.exceptions.LeekCompilerException;
 import leekscript.compiler.expression.Expression;
+import leekscript.compiler.expression.LeekArray;
+import leekscript.compiler.expression.LeekBoolean;
+import leekscript.compiler.expression.LeekExpression;
 import leekscript.compiler.expression.LeekExpressionException;
+import leekscript.compiler.expression.LeekNumber;
+import leekscript.compiler.expression.LeekParenthesis;
+import leekscript.compiler.expression.LeekString;
+import leekscript.compiler.expression.Operators;
 import leekscript.compiler.expression.LeekType;
 import leekscript.compiler.expression.LeekVariable;
 import leekscript.compiler.expression.LeekVariable.VariableType;
@@ -20,6 +27,7 @@ import leekscript.common.Annotation;
 import leekscript.common.Error;
 
 import java.util.EnumSet;
+import java.util.Set;
 import leekscript.compiler.bytecode.BytecodeWriter;
 import leekscript.compiler.bytecode.JExpr;
 import leekscript.compiler.bytecode.Unsupported;
@@ -40,8 +48,8 @@ public class LeekGlobalDeclarationInstruction extends LeekInstruction implements
 	private boolean persistent = true;
 	// Module v5 propriétaire (préfixe le nom du champ). null = module principal.
 	private leekscript.compiler.bloc.Module module;
-	// v5 strict : type de la valeur initiale posé avant l'analyse des fonctions (cf preType)
-	private Type preType;
+	// v5 strict : valeur analysée avant les fonctions (cf analyzeEarly), pas une seconde fois
+	private boolean analyzedEarly = false;
 
 	public LeekGlobalDeclarationInstruction(Token token, Token variableToken, LeekType leekType) {
 		this.token = token;
@@ -212,7 +220,7 @@ public class LeekGlobalDeclarationInstruction extends LeekInstruction implements
 	@Override
 	public void analyze(WordCompiler compiler) throws LeekCompilerException {
 		if (mValue != null) {
-			mValue.analyze(compiler);
+			if (!analyzedEarly) mValue.analyze(compiler);
 			if (leekType != null && compiler.getMainBlock().hasEnums()) leekscript.compiler.expression.EnumCases.checkMix(compiler, mValue.getLocation(), leekType.getEnum(), leekType.getType(), true, mValue);
 
 			// Vérification du type de l'expression
@@ -237,91 +245,51 @@ public class LeekGlobalDeclarationInstruction extends LeekInstruction implements
 
 			// LS5+ : la variable prend le type de l'expression si pas de type manuel
 			if (compiler.getMainBlock().isStrict() && this.variable != null && this.leekType == null) {
-				// Le type posé d'avance (preType) a servi à analyser les fonctions : il doit être celui-ci
-				if (preType != null && !preType.equals(mValue.getType())) throw new GlobalPreTypeMismatch();
 				this.type = mValue.getType();
 				this.variable.setType(mValue.getType());
 			}
 		}
 	}
 
+	public LeekVariable getVariable() {
+		return variable;
+	}
+
 	/**
-	 * v5 strict : pose d'avance le type de la globale, pris de sa valeur initiale, pour que les
-	 * fonctions, analysées avant le bloc principal, la voient typée (sinon `any`, et le code généré
-	 * passe par les opérations génériques). Seulement pour une valeur dont le type se lit sans
-	 * analyse : littéraux, tableaux de littéraux, arithmétique sur des globales déjà typées.
-	 * L'analyse de la déclaration vérifie ensuite que c'est bien son type (GlobalPreTypeMismatch).
+	 * v5 strict : analyse d'avance une valeur simple, pour que la globale ait son type avant l'analyse
+	 * des fonctions, qui précède celle du bloc principal où elle est déclarée : sinon une fonction la
+	 * voit en `any` et son code passe par les opérations génériques (`less(i, g_N)`, `get(g_xs, i)`).
+	 * Simple : littéraux, tableaux non vides, arithmétique, globales déjà typées ainsi (`typed`). Rien
+	 * qui dépende des fonctions, pas encore analysées. Rend vrai si la globale a pris son type.
 	 */
-	public boolean preType() {
+	public boolean analyzeEarly(WordCompiler compiler, Set<LeekVariable> typed) throws LeekCompilerException {
 		if (leekType != null || mValue == null || variable == null) return false;
 		if (module != null && !module.isMain()) return false;
-		var t = staticType(mValue);
-		if (t == null) return false;
-		preType = t;
-		type = t;
-		variable.setType(t);
+		if (!isSimple(mValue, typed)) return false;
+		mValue.analyze(compiler);
+		analyzedEarly = true;
+		type = mValue.getType();
+		variable.setType(type);
 		return true;
 	}
 
-	private static boolean isScalar(Type t) {
-		return t == Type.INT || t == Type.REAL || t == Type.BOOL || t == Type.STRING;
-	}
-
-	private static boolean isNumber(Type t) {
-		return t == Type.INT || t == Type.REAL;
-	}
-
-	/** Le type d'une valeur simple, tel que l'analyse le trouvera, ou null si on ne le sait pas d'avance. */
-	private static Type staticType(Expression e) {
-		if (e instanceof leekscript.compiler.expression.LeekNumber || e instanceof leekscript.compiler.expression.LeekString || e instanceof leekscript.compiler.expression.LeekBoolean) {
-			return isScalar(e.getType()) ? e.getType() : null;
-		}
-		if (e instanceof leekscript.compiler.expression.LeekParenthesis p) return staticType(p.getExpression());
-		if (e instanceof LeekVariable v) {
-			var declaration = v.getVariable();
-			if (declaration == null || declaration.getVariableType() != VariableType.GLOBAL) return null;
-			return isScalar(declaration.getType()) ? declaration.getType() : null;
-		}
-		if (e instanceof leekscript.compiler.expression.LeekExpression x) {
-			var op = x.getOperator();
-			if (op == leekscript.compiler.expression.Operators.UNARY_MINUS) {
-				var t = x.getExpression1() == null ? staticType(x.getExpression2()) : null;
-				return t != null && isNumber(t) ? t : null;
-			}
-			if (op != leekscript.compiler.expression.Operators.ADD && op != leekscript.compiler.expression.Operators.MINUS
-				&& op != leekscript.compiler.expression.Operators.MULTIPLIE && op != leekscript.compiler.expression.Operators.DIVIDE) return null;
-			if (x.getExpression1() == null || x.getExpression2() == null) return null;
-			var a = staticType(x.getExpression1());
-			var b = staticType(x.getExpression2());
-			if (a == null || b == null || !isNumber(a) || !isNumber(b)) return null;
-			var t = op == leekscript.compiler.expression.Operators.ADD ? a.add(b)
-				: op == leekscript.compiler.expression.Operators.MINUS ? a.sub(b)
-				: op == leekscript.compiler.expression.Operators.MULTIPLIE ? a.mul(b)
-				: Type.REAL;
-			return isNumber(t) ? t : null;
-		}
-		if (e instanceof leekscript.compiler.expression.LeekArray array) {
-			if (array.getValues().isEmpty()) return null;
-			var types = new java.util.HashSet<Type>();
-			for (var value : array.getValues()) {
-				var t = staticType(value);
-				if (t == null) return null;
-				types.add(t);
-			}
-			if (types.size() != 1) return null;
-			return Type.array(types.iterator().next());
-		}
-		return null;
-	}
-
-	/**
-	 * Le type posé d'avance diffère de celui de l'analyse : la compilation reprend sans pré-typage
-	 * (cf IACompiler). Ne doit pas arriver ; c'est un filet, pas un chemin normal.
-	 */
-	public static class GlobalPreTypeMismatch extends RuntimeException {
-		public GlobalPreTypeMismatch() {
-			super(null, null, false, false);
-		}
+	private static boolean isSimple(Expression e, Set<LeekVariable> typed) {
+		return switch (e) {
+			case LeekNumber n -> true;
+			case LeekString str -> true;
+			case LeekBoolean b -> true;
+			case LeekParenthesis p -> isSimple(p.getExpression(), typed);
+			case LeekVariable v -> typed.contains(v.getVariable());
+			// Un tableau vide serait un Array<never> : un push dans une fonction deviendrait une erreur
+			case LeekArray a -> !a.getValues().isEmpty() && a.getValues().stream().allMatch(value -> isSimple(value, typed));
+			case LeekExpression x -> switch (x.getOperator()) {
+				case Operators.UNARY_MINUS -> x.getExpression1() == null && isSimple(x.getExpression2(), typed);
+				case Operators.ADD, Operators.MINUS, Operators.MULTIPLIE, Operators.DIVIDE ->
+					x.getExpression1() != null && x.getExpression2() != null && isSimple(x.getExpression1(), typed) && isSimple(x.getExpression2(), typed);
+				default -> false;
+			};
+			default -> false;
+		};
 	}
 
 	@Override

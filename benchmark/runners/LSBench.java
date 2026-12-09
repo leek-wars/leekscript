@@ -34,13 +34,14 @@ public class LSBench {
 				case "--strict" -> strict = true;
 				case "--runs" -> runs = Integer.parseInt(args[++i]);
 				case "--json" -> json = true;
-				default -> path = args[i];
+				default -> {
+					if (args[i].startsWith("-") || path != null) usage("argument inconnu : " + args[i]);
+					path = args[i];
+				}
 			}
 		}
-		if (path == null) {
-			System.err.println("usage: LSBench fichier.leek [--version N] [--strict] [--no-ops] [--runs N] [--json]");
-			System.exit(2);
-		}
+		if (runs < 1) usage("--runs : au moins 1");
+		if (path == null) usage("fichier manquant");
 
 		// Une version pas encore publique (v5) ne s'ouvre qu'aux éleveurs autorisés : ici, à tous
 		LeekScript.setUnreleasedAccess(owner -> true);
@@ -63,6 +64,9 @@ public class LSBench {
 		long operations = 0;
 		String result = null;
 		for (int r = 0; r < runs; r++) {
+			// Une instance neuve de la classe déjà compilée, sans ce que le compilateur pose sur la
+			// première (fichier, lignes, RAM du code) : sans effet sur un programme qui ne lit ni sa RAM ni
+			// ses erreurs, comme ceux du banc
 			AI instance = r == 0 ? ai : ai.getClass().getDeclaredConstructor().newInstance();
 			instance.maxOperations = Long.MAX_VALUE;
 			instance.setMaxRAM(Integer.MAX_VALUE);
@@ -90,5 +94,11 @@ public class LSBench {
 			System.err.printf("compile %.1f ms (à chaud %.1f ms) | 1er passage %.1f ms | à chaud médiane %.1f ms (min %.1f, %d passages) | %,d ops%n",
 				compile / 1e6, compileWarm / 1e6, first / 1e6, median / 1e6, min / 1e6, runs, operations);
 		}
+	}
+
+	private static void usage(String message) {
+		System.err.println(message);
+		System.err.println("usage: LSBench fichier.leek [--version N] [--strict] [--no-ops] [--runs N] [--json]");
+		System.exit(2);
 	}
 }

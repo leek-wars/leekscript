@@ -28,6 +28,8 @@ import leekscript.common.Type;
 
 import java.io.File;
 import java.io.IOException;
+import java.lang.management.GarbageCollectorMXBean;
+import java.lang.management.ManagementFactory;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
@@ -119,7 +121,7 @@ public abstract class AI {
 
 	// Collections faites par tous les GC au dernier parcours des RamUsage (cf pollFreedRAM)
 	private long ramScanGcCount = -1;
-	private static final List<java.lang.management.GarbageCollectorMXBean> GARBAGE_COLLECTORS = java.lang.management.ManagementFactory.getGarbageCollectorMXBeans();
+	private static final List<GarbageCollectorMXBean> GARBAGE_COLLECTORS = ManagementFactory.getGarbageCollectorMXBeans();
 	// Les RamUsage vivants, gardés joignables jusqu'à leur libération. Tableau compact : chaque
 	// RamUsage connaît sa case, le retrait y déplace le dernier (ajout et retrait en O(1), sans
 	// hachage). Un HashSet coûtait ~10 % du temps d'une IA qui crée beaucoup d'objets.
@@ -864,6 +866,8 @@ public abstract class AI {
 					pollFreedRAM(false);
 				}
 
+				// Un GC concurrent peut avoir effacé des références sans que son compteur ait encore bougé
+				pollFreedRAM(true);
 				if (mRAM > maxRAM) {
 					getLogs().addLog(AILog.WARNING, "[RAM error] RAM used: " + mRAM);
 					throw new LeekRunException(Error.OUT_OF_MEMORY);

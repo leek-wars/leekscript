@@ -1,7 +1,5 @@
 package leekscript.compiler;
 
-import leekscript.compiler.instruction.LeekGlobalDeclarationInstruction;
-
 import leekscript.compiler.AnalyzeError.AnalyzeErrorLevel;
 import leekscript.compiler.bloc.MainLeekBlock;
 import leekscript.compiler.exceptions.LeekCompilerException;
@@ -118,14 +116,6 @@ public class IACompiler {
 	}
 
 	public IACompiler() {}
-
-	// v5 strict : globales typées avant l'analyse des fonctions (cf MainLeekBlock.analyze). Coupé le
-	// temps d'une reprise, si le type posé d'avance n'était pas celui de l'analyse.
-	private boolean globalPreTyping = true;
-
-	public boolean isGlobalPreTyping() {
-		return globalPreTyping;
-	}
 
 	public void addError(Location location, Error errorType, String[] parameters) {
 		ArrayNode error = Json.createArray();
@@ -425,24 +415,7 @@ public class IACompiler {
 
 	public AnalyzeResult analyze(AIFile ai) {
 		synchronized (ownerLock(ai)) {
-			try {
-				return analyzeUnderLock(ai);
-			} catch (LeekGlobalDeclarationInstruction.GlobalPreTypeMismatch e) {
-				return withoutGlobalPreTyping(() -> analyzeUnderLock(ai));
-			}
-		}
-	}
-
-	private interface Attempt<T, E extends Exception> {
-		T run() throws E;
-	}
-
-	private <T, E extends Exception> T withoutGlobalPreTyping(Attempt<T, E> attempt) throws E {
-		globalPreTyping = false;
-		try {
-			return attempt.run();
-		} finally {
-			globalPreTyping = true;
+			return analyzeUnderLock(ai);
 		}
 	}
 
@@ -525,11 +498,7 @@ public class IACompiler {
 	 */
 	public AICode compile(AIFile ai, Options options, boolean java) throws LeekCompilerException {
 		synchronized (ownerLock(ai)) {
-			try {
-				return compileUnderLock(ai, options, java);
-			} catch (LeekGlobalDeclarationInstruction.GlobalPreTypeMismatch e) {
-				return withoutGlobalPreTyping(() -> compileUnderLock(ai, options, java));
-			}
+			return compileUnderLock(ai, options, java);
 		}
 	}
 
