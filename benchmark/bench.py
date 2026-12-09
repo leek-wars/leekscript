@@ -37,7 +37,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 PROGRAMS = os.path.join(HERE, 'programs')
 BUILD = os.path.join(os.environ.get('TMPDIR', '/tmp'), 'lsbench-build')
-JAR = os.path.join(ROOT, 'leekscript.jar')
+JAR = os.environ.get('LEEKSCRIPT_JAR') or os.path.join(ROOT, 'leekscript.jar')
 RUNNER = os.path.join(BUILD, 'runner')
 
 
@@ -205,7 +205,7 @@ def main():
 		'machine': socket.gethostname(),
 		'cpu': next((l.split(':', 1)[1].strip() for l in open('/proc/cpuinfo') if l.startswith('model name')), platform.processor()),
 		'cores': os.cpu_count(),
-		'leekscript': subprocess.run(['git', '-C', ROOT, 'rev-parse', '--short', 'HEAD'], capture_output=True, text=True).stdout.strip(),
+		'leekscript': os.environ.get('LEEKSCRIPT_REV') or subprocess.run(['git', '-C', ROOT, 'rev-parse', '--short', 'HEAD'], capture_output=True, text=True).stdout.strip(),
 		'runs': a.runs,
 		'ls_runs': a.ls_runs,
 		'versions': {k: version_of([v, '--version']) for k, v in TOOLS.items() if v and k != 'javac'},
