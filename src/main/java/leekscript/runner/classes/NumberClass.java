@@ -142,7 +142,7 @@ public class NumberClass {
 	public static BigIntegerValue pow(AI ai, BigIntegerValue x, BigIntegerValue y) throws LeekRunException {
 		long exp = y.longValue();
 		if (exp < 0) return BigIntegerValue.valueOf(ai, 0L);
-		return x.pow(BigIntegerValue.intExponent(exp));
+		return x.pow(ai.getVersion() >= 5 ? BigIntegerValue.intExponent(exp) : (int) Math.min(exp, Integer.MAX_VALUE));
 	}
 
 	public static double rand(AI ai) {
@@ -151,11 +151,14 @@ public class NumberClass {
 
 	public static long randInt(AI ai, long a, long b) {
 		long min = Math.min(a, b), max = Math.max(a, b) - 1;
-		if (min >= Integer.MIN_VALUE && max <= Integer.MAX_VALUE) {
-			return (long) ai.getRandom().getInt((int) min, (int) max);
+		// v5 : des bornes hors de l'int, que la conversion en int tronquait (tirage figé jusqu'à la v4)
+		if (ai.getVersion() >= 5 && (min < Integer.MIN_VALUE || max < Integer.MIN_VALUE || max > Integer.MAX_VALUE)) {
+			return ai.getRandom().getLong(min, max);
 		}
-		// Bornes hors de l'int : les convertir en int les tronquerait
-		return ai.getRandom().getLong(min, max);
+		if (a > b)
+			return (long) ai.getRandom().getInt((int) b, (int) a - 1);
+		else
+			return (long) ai.getRandom().getInt((int) a, (int) b - 1);
 	}
 
 	public static double randFloat(AI ai, double a, double b) {

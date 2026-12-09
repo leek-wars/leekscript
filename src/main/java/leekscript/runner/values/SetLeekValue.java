@@ -351,26 +351,28 @@ public class SetLeekValue extends LinkedHashSet<Object> implements LeekValue {
 	}
 
 	public Object setMin(AI ai) throws LeekRunException {
+		boolean exact = ai.getVersion() >= 5;
 		ai.ops(1 + 3 * size());
 		if (size() == 0) return null;
 		var it = iterator();
 		Object min_value = it.next();
 		while (it.hasNext()) {
 			var val = it.next();
-			if (LeekValueComparator.compareAsc(val, min_value) < 0)
+			if (LeekValueComparator.compareAsc(val, min_value, exact) < 0)
 				min_value = val;
 		}
 		return min_value;
 	}
 
 	public Object setMax(AI ai) throws LeekRunException {
+		boolean exact = ai.getVersion() >= 5;
 		ai.ops(1 + 3 * size());
 		if (size() == 0) return null;
 		var it = iterator();
 		Object max_value = it.next();
 		while (it.hasNext()) {
 			var val = it.next();
-			if (LeekValueComparator.compareAsc(val, max_value) > 0)
+			if (LeekValueComparator.compareAsc(val, max_value, exact) > 0)
 				max_value = val;
 		}
 		return max_value;

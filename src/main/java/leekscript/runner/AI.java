@@ -336,15 +336,12 @@ public abstract class AI {
 			if (!visited.add(this)) return null;
 			try {
 				var fields = new ArrayList<Field>();
-				var names = new HashSet<String>();
 				Class<?> current = getClass();
-				// v5 : les champs publics de l'utilisateur seulement. Jusqu'à la v4, l'identifiant interne reste
-				// exporté (`"id": 0`), mais n'écrase plus le champ `id` de la classe
-				while (current != null && (version < 5 || current != NativeObjectLeekValue.class)) {
+				// Les champs de l'utilisateur, sans l'identifiant interne de l'objet ; v5 : publics seulement
+				while (current != null && current != NativeObjectLeekValue.class) {
 					for (var f : current.getDeclaredFields()) {
 						if (f.isSynthetic()) continue;
 						if (version >= 5 && ClassLeekValue.memberLevel(f) != AccessLevel.PUBLIC) continue;
-						if (!names.add(f.getName()) && current == NativeObjectLeekValue.class) continue;
 						fields.add(f);
 					}
 					current = current.getSuperclass();
@@ -2026,7 +2023,12 @@ public abstract class AI {
 	}
 
 	public long pow(long x, long y) throws LeekRunException {
-		return longPow(x, y);
+		return intPow(x, y);
+	}
+
+	/** Jusqu'à la v4, `(long) Math.pow`, arrondi au double au-delà de 2^53 : les IA existantes gardent leurs résultats. */
+	private long intPow(long x, long y) {
+		return version >= 5 ? longPow(x, y) : (long) Math.pow(x, y);
 	}
 
 	/**
@@ -2059,7 +2061,7 @@ public abstract class AI {
 	}
 
 	public long pow(Long x, long y) throws LeekRunException {
-		return longPow(longint(x), y);
+		return intPow(longint(x), y);
 	}
 
 	public Number pow(Object x, Object y) throws LeekRunException {
@@ -2069,12 +2071,12 @@ public abstract class AI {
 			// Exposant négatif : résultat fractionnaire tronqué à 0 (comme la
 			// puissance entière `Math.pow` castée en long).
 			if (exp < 0) return BigIntegerValue.valueOf(this, 0L);
-			return base.pow(BigIntegerValue.intExponent(exp));
+			return base.pow(version >= 5 ? BigIntegerValue.intExponent(exp) : (int) exp);
 		}
 		if (x instanceof Double || y instanceof Double) {
 			return Math.pow(real(x), real(y));
 		}
-		return longPow(longint(x), longint(y));
+		return intPow(longint(x), longint(y));
 	}
 
 	/** v5 strict, `m[k] op= v` : une clé absente d'une map est une erreur au lieu de partir de null (cf LeekArrayAccess). */
@@ -4043,7 +4045,7 @@ public abstract class AI {
 
 	public String stringSlice(String string, Object startValue, Object endValue, long stride) throws LeekRunException {
 		int length = string.length();
-		stride = ArrayLeekValue.clampStride(stride, length);
+		stride = ArrayLeekValue.sliceStride(this, stride, length);
 		int start, end;
 		if (startValue == null) {
 			start = stride > 0 ? 0 : length - 1;

@@ -532,11 +532,12 @@ public class TestInterval extends TestCommon {
 
 	@Test
 	public void testSliceOfHugeInterval() throws Exception {
-		// Plus de 2^31 valeurs : la taille convertie en int saturait, la tranche était vide
+		// v5 : plus de 2^31 valeurs, la taille convertie en int saturait et la tranche était vide (gardé jusqu'à la v4)
+		code_v4("return [1..5000000000][0:2]").equals("[]");
 		section("Slice of an interval beyond 2^31 values");
-		code_v4("return [1..5000000000][0:2]").equals("[1.0, 2.0]");
-		code_v4("return [1..5000000000][-2:]").equals("[4.999999999E9, 5.0E9]");
-		code_v4("return [1.0..5000000000.0][0:2]").equals("[1.0, 2.0]");
+		code_v5_("return [1..5000000000][0:2]").equals("[1.0, 2.0]");
+		code_v5_("return [1..5000000000][-2:]").equals("[4.999999999E9, 5.0E9]");
+		code_v5_("return [1.0..5000000000.0][0:2]").equals("[1.0, 2.0]");
 		code_v4("return [1..5][0:2]").equals("[1.0, 2.0]");
 	}
 

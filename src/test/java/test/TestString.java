@@ -488,13 +488,14 @@ public class TestString extends TestCommon {
 
 	@Test
 	public void testString_sliceHugeStride() throws Exception {
-		// Un pas hors de l'int ne prend qu'un caractère, comme un pas égal à la longueur
+		// v5 : un pas hors de l'int ne prend qu'un caractère, comme un pas égal à la longueur
 		section("String slice with a stride beyond int");
-		code_v4("return 'abc'[0:3:4294967296]").equals("\"a\"");
-		code_v4("return 'abc'[2:-4:-4294967295]").equals("\"c\"");
-		code_v4("return 'abc'[1:3:2147483647]").equals("\"b\"");
-		code_v4("return 'abc'[0:3:3]").equals("\"a\"");
-		code_v4("return ''[0:3:4294967296]").equals("\"\"");
+		code_v5_("return 'abc'[0:3:4294967296]").equals("\"a\"");
+		code_v5_("return 'abc'[2:-4:-4294967295]").equals("\"c\"");
+		code_v5_("return 'abc'[1:3:2147483647]").equals("\"b\"");
+		code_v5_("return 'abc'[0:3:3]").equals("\"a\"");
+		code_v4("return 'abc'[0:3:4294967296]").error(Error.DIVISION_BY_ZERO);
+		code_v5_("return ''[0:3:4294967296]").equals("\"\"");
 	}
 
 }

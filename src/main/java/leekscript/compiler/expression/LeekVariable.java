@@ -1370,9 +1370,11 @@ public class LeekVariable extends Expression {
 	/**
 	 * Champ de l'objet courant écrit sans receveur. Il est qualifié par sa classe quand une variable Java
 	 * peut le masquer : une locale `x` s'appelle `u_x`, et dans une fonction anonyme les paramètres `ai`,
-	 * `thiz` et `values`. Le bytecode est le même, seul le nom est résolu autrement.
+	 * `thiz` et `values`. Le bytecode est le même, seul le nom est résolu autrement. En v5 seulement : jusqu'à
+	 * la v4, les IA existantes gardent la valeur qu'elles lisaient.
 	 */
 	public static String qualifiedField(MainLeekBlock mainblock, String field) {
+		if (mainblock.getVersion() < 5) return field;
 		boolean shadowable = field.startsWith("u_")
 			|| ((field.equals("ai") || field.equals("thiz") || field.equals("values"))
 				&& mainblock.getWordCompiler().getCurrentFunction() instanceof leekscript.compiler.bloc.AnonymousFunctionBlock);

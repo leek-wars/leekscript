@@ -1674,22 +1674,25 @@ public class TestNumber extends TestCommon {
 	@Test
 	public void testPowerTruncations() throws Exception {
 		section("Integer power beyond 2^53");
-		// Math.pow arrondissait le résultat au double
-		code_v2_("return 3 ** 39").equals("4052555153018976267");
-		code_v2_("return (-3) ** 39").equals("-4052555153018976267");
-		code_v2_("return 7 ** 22").equals("3909821048582988049");
-		code_v2_("var a = 3 a **= 39 return a").equals("4052555153018976267");
+		// v5 : Math.pow arrondissait le résultat au double (gardé jusqu'à la v4)
+		code_v5_("return 3 ** 39").equals("4052555153018976267");
+		code_v2_4("return 3 ** 39").equals("4052555153018976256");
+		code_v5_("return (-3) ** 39").equals("-4052555153018976267");
+		code_v5_("return 7 ** 22").equals("3909821048582988049");
+		code_v5_("var a = 3 a **= 39 return a").equals("4052555153018976267");
 		code_v2_4("return pow(3, 39)").equals("4.052555153018976E18");
 		// Inchangés : en dessous de 2^53, débordement saturé, exposant négatif
 		code_v2_("return [2 ** 62, 2 ** 10, 3 ** 40, 2 ** 63, 2 ** -1, 0 ** -1, 1 ** 4294967296, (-1) ** 4294967297]").equals("[4611686018427387904, 1024, 9223372036854775807, 9223372036854775807, 0, 9223372036854775807, 1, -1]");
 		section("big_integer power beyond int exponent");
-		code_v4("return [(-1L) ** 4294967296, (-1L) ** 4294967297, 1L ** 4294967296, 0L ** 4294967296]").equals("[1, -1, 1, 0]");
-		code_v4("return 2L ** 4294967296").error(Error.OUT_OF_MEMORY);
+		code_v5_("return [(-1L) ** 4294967296, (-1L) ** 4294967297, 1L ** 4294967296, 0L ** 4294967296]").equals("[1, -1, 1, 0]");
+		code_v5_("return 2L ** 4294967296").error(Error.OUT_OF_MEMORY);
+		code_v4("return 2L ** 4294967296").equals("1");
 		section("randInt beyond int");
-		code_v4("return randInt(1 << 32, 1 << 33) >= 1 << 32").equals("true");
-		code_v4("var r = randInt(-4294967296, -4294967290) return r >= -4294967296 and r < -4294967290").equals("true");
-		code_v4("var r = randInt(0, 1 << 40) return r >= 0 and r < 1 << 40").equals("true");
+		code_v5_("return Math.randInt(1 << 32, 1 << 33) >= 1 << 32").equals("true");
+		code_v5_("var r = Math.randInt(-4294967296, -4294967290) return r >= -4294967296 and r < -4294967290").equals("true");
+		code_v5_("var r = Math.randInt(0, 1 << 40) return r >= 0 and r < 1 << 40").equals("true");
 		code_v4("return randInt(5, 5)").equals("0");
+		code_v4("return randInt(1 << 32, 1 << 33)").equals("0");
 	}
 
 }

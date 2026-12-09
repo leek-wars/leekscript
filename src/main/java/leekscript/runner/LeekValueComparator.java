@@ -13,6 +13,11 @@ public class LeekValueComparator {
 	public static final SortComparator DESC = new SortComparator(SORT_DESC);
 
 	public static int compareAsc(Object v1, Object v2) throws LeekRunException {
+		return compareAsc(v1, v2, false);
+	}
+
+	/** `exact` (v5) : un entier et un réel comparés exactement, cf compareNumbers. */
+	public static int compareAsc(Object v1, Object v2, boolean exact) throws LeekRunException {
 		if (v1 == null) {
 			return v2 == null ? 0 : -1;
 		} else if (v1 instanceof Boolean b1) {
@@ -29,7 +34,7 @@ public class LeekValueComparator {
 						&& leekscript.runner.values.BigIntegerValue.isIntegerLike(v1) && leekscript.runner.values.BigIntegerValue.isIntegerLike(v2)) {
 					return leekscript.runner.values.BigIntegerValue.compareIntegers(v1, v2);
 				}
-				return compareNumbers(n1, n2);
+				return exact ? compareNumbers(n1, n2) : Double.compare(n1.doubleValue(), n2.doubleValue());
 			} else if (v2 instanceof Boolean || v2 == null)
 				return 1;
 			else

@@ -42,11 +42,22 @@ public class ArrayLeekValue extends ArrayList<Object> implements GenericArrayLee
 
 		// Stateless apart from mOrder → singletons pour éviter l'alloc
 		// par appel à sort/arraySort (cas commun : ASC).
-		public static final ElementComparator ASC_COMPARATOR = new ElementComparator(SORT_ASC);
-		public static final ElementComparator DESC_COMPARATOR = new ElementComparator(SORT_DESC);
+		public static final ElementComparator ASC_COMPARATOR = new ElementComparator(SORT_ASC, false);
+		public static final ElementComparator DESC_COMPARATOR = new ElementComparator(SORT_DESC, false);
+		// v5 : un entier et un réel comparés exactement (cf LeekValueComparator.compareNumbers)
+		public static final ElementComparator ASC_EXACT = new ElementComparator(SORT_ASC, true);
+		public static final ElementComparator DESC_EXACT = new ElementComparator(SORT_DESC, true);
 
-		public ElementComparator(int order) {
+		private final boolean exact;
+
+		private ElementComparator(int order, boolean exact) {
 			mOrder = order;
+			this.exact = exact;
+		}
+
+		public static ElementComparator of(AI ai, boolean desc) {
+			boolean exact = ai.getVersion() >= 5;
+			return desc ? (exact ? DESC_EXACT : DESC_COMPARATOR) : (exact ? ASC_EXACT : ASC_COMPARATOR);
 		}
 
 		@Override
@@ -80,7 +91,8 @@ public class ArrayLeekValue extends ArrayList<Object> implements GenericArrayLee
 						&& BigIntegerValue.isIntegerLike(v1) && BigIntegerValue.isIntegerLike(v2)) {
 					return BigIntegerValue.compareIntegers(v1, v2);
 				}
-				return LeekValueComparator.compareNumbers((Number) v1, (Number) v2);
+				if (exact) return LeekValueComparator.compareNumbers((Number) v1, (Number) v2);
+				return Double.compare(((Number) v1).doubleValue(), ((Number) v2).doubleValue());
 			} else if (type1 == LeekValueType.STRING) {
 				return ((String) v1).compareTo((String) v2);
 			} else if (type1 == LeekValueType.ARRAY) {
@@ -554,8 +566,9 @@ public class ArrayLeekValue extends ArrayList<Object> implements GenericArrayLee
 		ai.opsNoCheck(1);
 		// v5 : même égalité que search(v) et inArray (`1 == 1.0`)
 		boolean loose = ai.getVersion() >= 5;
-		// Borné avant la conversion en int, qui ramenait une position de 2^32 au début
-		for (var i = (int) Math.min(Math.max(0, pos), size()); i < size(); ++i) {
+		// v5 : bornée avant la conversion en int, qui ramenait une position de 2^32 au début
+		int from = loose ? (int) Math.min(Math.max(0, pos), size()) : Math.max(0, (int) pos);
+		for (var i = from; i < size(); ++i) {
 			var e = get(i);
 			if (loose ? ai.equals_equals(value, e) : ai.valueEquals(value, e)) {
 				ai.ops(i);
@@ -598,7 +611,7 @@ public class ArrayLeekValue extends ArrayList<Object> implements GenericArrayLee
 	 */
 	public Object sort(AI ai) throws LeekRunException {
 		ai.ops(1 + (int) (5 * size() * Math.log(size())));
-		Collections.sort(this, ElementComparator.ASC_COMPARATOR);
+		Collections.sort(this, ElementComparator.of(ai, false));
 		return null;
 	}
 
@@ -613,7 +626,7 @@ public class ArrayLeekValue extends ArrayList<Object> implements GenericArrayLee
 		if (comparator == RANDOM) {
 			Collections.shuffle(this, new Random(ai.getRandom().getInt(0, Integer.MAX_VALUE - 1)));
 		} else {
-			Collections.sort(this, comparator == ElementComparator.SORT_DESC ? ElementComparator.DESC_COMPARATOR : ElementComparator.ASC_COMPARATOR);
+			Collections.sort(this, ElementComparator.of(ai, comparator == ElementComparator.SORT_DESC));
 		}
 		return null;
 	}
@@ -632,7 +645,7 @@ public class ArrayLeekValue extends ArrayList<Object> implements GenericArrayLee
 	public ArrayLeekValue arraySort(AI ai) throws LeekRunException {
 		ai.ops(1 + (int) (5 * size() * Math.log(size())));
 		var result = new ArrayLeekValue(ai, this, 1);
-		Collections.sort(result, ElementComparator.ASC_COMPARATOR);
+		Collections.sort(result, ElementComparator.of(ai, false));
 		return result;
 	}
 
@@ -777,24 +790,26 @@ public class ArrayLeekValue extends ArrayList<Object> implements GenericArrayLee
 	}
 
 	public Object arrayMin(AI ai) throws LeekRunException {
+		boolean exact = ai.getVersion() >= 5;
 		ai.ops(1 + 2 * size());
 		if (size() == 0) return null;
 		Object min_value = get(0);
 		for (int i = 1; i < size(); ++i) {
 			var val = get(i);
-			if (LeekValueComparator.compareAsc(val, min_value) < 0)
+			if (LeekValueComparator.compareAsc(val, min_value, exact) < 0)
 				min_value = val;
 		}
 		return min_value;
 	}
 
 	public Object arrayMax(AI ai) throws LeekRunException {
+		boolean exact = ai.getVersion() >= 5;
 		ai.ops(1 + 2 * size());
 		if (size() == 0) return null;
 		Object max_value = get(0);
 		for (int i = 1; i < size(); ++i) {
 			var val = get(i);
-			if (LeekValueComparator.compareAsc(val, max_value) > 0)
+			if (LeekValueComparator.compareAsc(val, max_value, exact) > 0)
 				max_value = val;
 		}
 		return max_value;
@@ -824,17 +839,19 @@ public class ArrayLeekValue extends ArrayList<Object> implements GenericArrayLee
 	}
 
 	/**
-	 * Le pas d'une slice : 1 pour 0, et borné à la longueur. Un pas plus grand ne prend qu'un élément, comme
-	 * le pas égal à la longueur ; au-delà de l'int, sa conversion en int le réduirait à 0 ou à un pas faux.
+	 * Le pas d'une slice. v5 : 1 pour 0, et borné à la longueur ; un pas plus grand ne prend qu'un élément, comme
+	 * le pas égal à la longueur, alors que sa conversion en int le réduisait à 0 ou à un pas faux. Jusqu'à la v4,
+	 * seulement 1 pour 0 : les IA existantes gardent leurs résultats.
 	 */
-	public static long clampStride(long stride, int length) {
+	public static long sliceStride(AI ai, long stride, int length) {
 		if (stride == 0) return 1;
+		if (ai.getVersion() < 5) return stride;
 		long bound = Math.max(1, length);
 		return Math.max(-bound, Math.min(bound, stride));
 	}
 
 	public ArrayLeekValue arraySlice(AI ai, Object startValue, Object endValue, long stride) throws LeekRunException {
-		stride = clampStride(stride, size());
+		stride = sliceStride(ai, stride, size());
 		int start, end;
 		if (startValue == null) {
 			start = stride > 0 ? 0 : size() - 1;
