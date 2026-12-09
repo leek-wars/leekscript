@@ -921,6 +921,25 @@ public class LeekFunctions {
 		return ooDemoted;
 	}
 
+	// Classes d'aide de la bibliothèque standard (StringClass…) par nom de classe LeekScript
+	private static final Map<String, java.util.Optional<Class<?>>> standardHelpers = new java.util.concurrent.ConcurrentHashMap<>();
+
+	/** La classe d'aide d'une classe de la bibliothèque standard (`StringClass` pour "String"), null si elle n'en a pas. */
+	public static Class<?> standardHelper(String standardClass) {
+		return standardHelpers.computeIfAbsent(standardClass, name -> {
+			try {
+				return java.util.Optional.of(Class.forName("leekscript.runner.classes." + name + "Class"));
+			} catch (ClassNotFoundException e) {
+				return java.util.Optional.empty();
+			}
+		}).orElse(null);
+	}
+
+	/** Retirée du langage en version {@code version}, forme méthode comprise (cf isOoDemoted). */
+	public boolean isRemovedIn(int version) {
+		return version > getMaxVersion() && !isOoDemoted();
+	}
+
 	/**
 	 * Nom de remplacement à afficher pour une compilation en version {@code version}.
 	 *

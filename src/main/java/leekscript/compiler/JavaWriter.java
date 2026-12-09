@@ -49,6 +49,8 @@ public class JavaWriter {
 	public HashMap<String, ArrayList<CallableVersion>> genericFunctions = new HashMap<>();
 	// Enveloppes générées pour un appel depuis un fichier strict (cf generateGenericFunction)
 	private final HashSet<String> strictGenericFunctions = new HashSet<>();
+	// Méthodes `dispatch_<m>_<n>` des appels de méthode de bibliothèque sur un receveur non typé, par nom
+	private final TreeMap<String, StandardDispatch.Dispatch> dispatchFunctions = new TreeMap<>();
 	public HashSet<LeekFunctions> anonymousSystemFunctions = new HashSet<>();
 	public HashSet<FunctionBlock> anonymousUserFunctions = new HashSet<>();
 	// champs temporaires des expressions `match` (un par match, déclarés au niveau classe
@@ -1039,6 +1041,57 @@ public class JavaWriter {
 			addLine("}");
 			addLine();
 		}
+	}
+
+	/** Enregistre la méthode d'aiguillage `dispatch` (cf {@link StandardDispatch}), son nom rendu. */
+	public String dispatchFunction(StandardDispatch.Dispatch dispatch) {
+		dispatchFunctions.put(dispatch.methodName(), dispatch);
+		return dispatch.methodName();
+	}
+
+	/**
+	 * Les méthodes d'aiguillage (cf {@link StandardDispatch}), exemple pour `x.push(v)` :
+	 * if (r instanceof ArrayLeekValue) { ops(1); try { return ((ArrayLeekValue) r).push(this, a0); } catch (RuntimeException e) { … } }
+	 * return callObjectAccess(r, "push", "u_push", c, a0);
+	 * Une exception de la méthode est journalisée comme quand callObjectAccess l'appelle par réflexion.
+	 */
+	public void writeDispatchFunctions() {
+		for (var dispatch : dispatchFunctions.values()) {
+			addCode("private Object " + dispatch.methodName() + "(Object r, leekscript.runner.values.ClassLeekValue c");
+			for (int i = 0; i < dispatch.arity(); i++) addCode(", Object a" + i);
+			addLine(") throws LeekRunException {");
+			for (var branch : dispatch.branches()) {
+				addCode("if (r instanceof " + branch.receiver().getCanonicalName());
+				for (int i = 0; i < dispatch.arity(); i++) {
+					if (branch.checks()[i] != null) addCode(" && a" + i + " instanceof " + branch.checks()[i].getCanonicalName());
+				}
+				addLine(") {");
+				addLine("ops(" + branch.operations() + ");");
+				var method = branch.method();
+				var params = method.getParameterTypes();
+				var args = new ArrayList<String>();
+				args.add(getAI());
+				int p = 1;
+				if (branch.receiverArgument()) args.add(dispatchArgument("r", branch.receiver(), params[p++]));
+				for (int i = 0; i < dispatch.arity(); i++) args.add(dispatchArgument("a" + i, branch.checks()[i], params[p++]));
+				var target = branch.isStatic() ? branch.owner().getCanonicalName() : "((" + branch.receiver().getCanonicalName() + ") r)";
+				var call = target + "." + method.getName() + "(" + String.join(", ", args) + ")";
+				addLine("try { " + (method.getReturnType() == void.class ? call + "; return null;" : "return " + call + ";")
+					+ " } catch (RuntimeException e) { addSystemLog(" + leekscript.AILog.ERROR + ", e); return null; }");
+				addLine("}");
+			}
+			addCode("return callObjectAccess(r, \"" + dispatch.name() + "\", \"u_" + dispatch.name() + "\", c");
+			for (int i = 0; i < dispatch.arity(); i++) addCode(", a" + i);
+			addLine(");");
+			addLine("}");
+			addLine();
+		}
+	}
+
+	private static String dispatchArgument(String name, Class<?> value, Class<?> param) {
+		var code = name;
+		for (var cast : StandardDispatch.casts(value, param)) code = "(" + cast.getCanonicalName() + ") " + code;
+		return code;
 	}
 
 	private void writeFunctionCall(MainLeekBlock block, CallableVersion version, boolean cast) {

@@ -269,4 +269,33 @@ public class TestMethods extends TestCommon {
 		code_v4("sqrt(16)").ops(3);
 		code_v5("Math.sqrt(16)").ops(3);
 	}
+
+	@Test
+	public void varReceiverDirectCall() throws Exception {
+		section("v5 : méthode de bibliothèque sur un receveur non typé, appelée directement");
+		// La surcharge que choisirait l'appel par réflexion : exacte, sinon entier élargi en réel
+		code_v5("var x = 2 return x.max(3)").equals("3");
+		code_v5("var x = 2 return x.max(2.5)").equals("2.5");
+		code_v5("var x = 2.5 return x.max(3)").equals("3.0");
+		code_v5("var s = 'abc' return s.charAt(1)").equals("\"b\"");
+		code_v5("var m = [1: 2] return m.replace(1, 3)").equals("2");
+		code_v5("var s = 'abcb' return s.replace('b', 'x')").equals("\"axcx\"");
+		code_v5("var a = [3, 1, 2] a.clear() return a").equals("[]");
+		code_v5("var a = [1] a.push(null) return a").equals("[1, null]");
+		// Pas de surcharge pour ces arguments, ou pas une valeur native : l'erreur d'avant
+		code_v5("var s = 'abc' return s.charAt(1.5)").logsError(leekscript.common.Error.UNKNOWN_FIELD);
+		code_v5("var s = 'abc' return s.charAt('1')").logsError(leekscript.common.Error.UNKNOWN_FIELD);
+		code_v5("var a = null return a.push(1)").logsError(leekscript.common.Error.UNKNOWN_FIELD);
+		code_v5("class K { push(x) { return 'K' } } var k = new K() return k.push(1)").equals("\"K\"");
+		// Depuis une classe et une fonction anonyme
+		code_v5("class A { static m(x) { return x.length() } } return A.m('abc')").equals("3");
+		code_v5("var f = function(x) { return x.length() } return f('abcd')").equals("4");
+		code_v5("class B { m() { var x = [1] x.push(2) return x } } return new B().m()").equals("[1, 2]");
+		// Même coût que la méthode résolue à la compilation, y compris sans surcharge
+		code_v5("var s = 'abc' s.charAt(1)").ops(5);
+		code_v5("string s = 'abc' s.charAt(1)").ops(5);
+		code_v5("var a = ['a', 'b'] a.join(',')").ops(10);
+		code_v5("Array<string> a = ['a', 'b'] a.join(',')").ops(10);
+		code_v5("var s = 'abc' s.charAt(1.5)").ops(10005);
+	}
 }

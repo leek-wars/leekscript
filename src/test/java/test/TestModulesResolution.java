@@ -441,6 +441,13 @@ public class TestModulesResolution {
 	}
 
 	@Test
+	public void moduleCallsLibraryMethodOnUntypedValue() throws Exception {
+		// Appel direct par la méthode d'aiguillage de la classe du module (cf StandardDispatch)
+		write("vm.leek", "export function len(x) { return x.length() }\nexport function add(a, v) { a.push(v) return a }");
+		assertEquals("[3, [1, 2], null]", run(writeMain("import { len, add } from \"vm\"\nreturn [len('abc'), add([1], 2), len(12)]")));
+	}
+
+	@Test
 	public void moduleWithOlderVersionPragmaIsAnError() throws Exception {
 		write("ov.leek", "// @version:4\nexport function f() { return 1 }");
 		var errors = compileAndCollectErrors(writeMain("import { f } from \"ov\"\nreturn f()"));

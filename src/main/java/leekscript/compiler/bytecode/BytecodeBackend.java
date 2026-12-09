@@ -236,6 +236,7 @@ public final class BytecodeBackend {
 			});
 
 			GenericFunctions.write(clb, writer);
+			DispatchFunctions.write(clb, writer);
 
 
 			var files = writer.getFiles();

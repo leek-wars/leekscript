@@ -11,6 +11,7 @@ import leekscript.compiler.AnalyzeError;
 import leekscript.compiler.Hover;
 import leekscript.compiler.Token;
 import leekscript.compiler.JavaWriter;
+import leekscript.compiler.StandardDispatch;
 import leekscript.compiler.Location;
 import leekscript.compiler.NarrowingInfo;
 import leekscript.compiler.PurityChecker;
@@ -348,7 +349,7 @@ public class LeekFunctionCall extends Expression {
 	private JExpr bytecodeCall(MainLeekBlock mainblock, BytecodeWriter writer) {
 		// v5 : `new Ns.Class(args)` et `Ns.func(args)`, dans la classe du module aliasé
 		if (namespaceConstructorClass != null) {
-			var arguments = bytecodeArguments(mainblock, writer, false, false);
+			var arguments = bytecodeArguments(mainblock, writer, false, true);
 			JExpr args = arguments.size() == 1 && arguments.get(0) instanceof JExpr.NewArray ? arguments.get(0) : new JExpr.NewArray(Object.class, arguments);
 			return writer.self(namespaceConstructorClass.getModule(), "new_u_" + namespaceConstructorClass.getInternalName(), List.of(Object[].class),
 				writer.typeNamed(namespaceConstructorClass.getJavaTypeName()), List.of(args));
@@ -356,14 +357,14 @@ public class LeekFunctionCall extends Expression {
 		if (namespaceUserFunction != null) {
 			var function = namespaceUserFunction;
 			JExpr call = writer.self(function.getModule(), "f_" + function.getInternalName(), function.bytecodeParameters(writer, mParameters.size()),
-				writer.primitiveClass(function.getType().returnType()), bytecodeArguments(mainblock, writer, true, false));
+				writer.primitiveClass(function.getType().returnType()), bytecodeArguments(mainblock, writer, true, true));
 			if (function.getType().returnType().containsTypeVariable() && this.type != Type.ANY && this.type != Type.VOID) call = new JExpr.Cast(writer.javaClass(this.type), call);
 			return call;
 		}
 		if (mExpression instanceof LeekObjectAccess access) return bytecodeAccessCall(mainblock, writer, access);
 		if (mExpression instanceof LeekVariable variable) {
 			var redefined = variable.bytecodeRedefinedBox(mainblock, writer);
-			if (redefined != null) return new JExpr.Call(new JExpr.Read(redefined), "execute", bytecodeArguments(mainblock, writer, false, false));
+			if (redefined != null) return new JExpr.Call(new JExpr.Read(redefined), "execute", bytecodeArguments(mainblock, writer, false, true));
 			if (mainblock.isRedefinedFunction(variable.getName())) throw new Unsupported("fonction redéfinie");
 			switch (variable.getVariableType()) {
 				case FUNCTION: return bytecodeUserCall(mainblock, writer, variable);
@@ -371,14 +372,14 @@ public class LeekFunctionCall extends Expression {
 				case SUPER: {
 					// u_X.super.init(args), d'une fonction anonyme par une méthode d'accès
 					var current = writer.typeNamed(mainblock.getWordCompiler().getCurrentClassVariable());
-					return new JExpr.SuperCall("init", bytecodeArguments(mainblock, writer, true, false), current);
+					return new JExpr.SuperCall("init", bytecodeArguments(mainblock, writer, true, true), current);
 				}
-				case METHOD: return new JExpr.Call(null, "u_" + variable.getName(), bytecodeArguments(mainblock, writer, true, false));
+				case METHOD: return new JExpr.Call(null, "u_" + variable.getName(), bytecodeArguments(mainblock, writer, true, true));
 				case STATIC_METHOD: {
 					var currentClass = mainblock.getWordCompiler().getCurrentClass();
 					var methodName = "u_" + currentClass.getStaticMethodName(variable.getName(), mParameters.size());
 					var block = currentClass.getStaticMethod(variable.getName(), mParameters.size()).block;
-					JExpr call = bytecodeStaticMethod(writer, methodName, block, bytecodeArguments(mainblock, writer, true, false));
+					JExpr call = bytecodeStaticMethod(writer, methodName, block, bytecodeArguments(mainblock, writer, true, true));
 					if (this.type != Type.ANY && this.type != Type.VOID) call = new JExpr.Cast(writer.primitiveClass(this.type), call);
 					return call;
 				}
@@ -393,7 +394,7 @@ public class LeekFunctionCall extends Expression {
 			args.add(writer.expr(mainblock, access.getTabular()));
 			args.add(writer.expr(mainblock, access.getCase()));
 			args.add(writer.classVariable(mainblock));
-			args.addAll(bytecodeArguments(mainblock, writer, false, false));
+			args.addAll(bytecodeArguments(mainblock, writer, false, true));
 			return new JExpr.StaticCall(leekscript.runner.LeekValueManager.class, "executeArrayAccess", args);
 		}
 		if (mExpression.getType() instanceof ClassValueType cvt && cvt.getClassDeclaration() != null) {
@@ -402,11 +403,11 @@ public class LeekFunctionCall extends Expression {
 				if (constructed.internal) {
 					// `new_setClass(args)` : méthode du runtime, nommée d'après le champ de la classe interne
 					var classField = mExpression.trim() instanceof LeekVariable v && v.toString().equals("Array") && mainblock.getVersion() <= 3 ? "legacyArrayClass" : constructed.getName().toLowerCase() + "Class";
-					return new JExpr.Call(null, "new_" + classField, bytecodeArguments(mainblock, writer, false, false));
+					return new JExpr.Call(null, "new_" + classField, bytecodeArguments(mainblock, writer, false, true));
 				}
 				var name = "u_" + constructed.getInternalName();
 				// new_u_X(Object... args) : un seul argument déjà Object[] (le `new Object[] { null }` d'un null seul) est le tableau lui-même
-				var arguments = bytecodeArguments(mainblock, writer, false, false);
+				var arguments = bytecodeArguments(mainblock, writer, false, true);
 				JExpr args = arguments.size() == 1 && arguments.get(0) instanceof JExpr.NewArray ? arguments.get(0) : new JExpr.NewArray(Object.class, arguments);
 				return writer.self(constructed.getModule(), "new_" + name, List.of(Object[].class), writer.typeNamed(constructed.getJavaTypeName()), List.of(args));
 			}
@@ -417,20 +418,21 @@ public class LeekFunctionCall extends Expression {
 			var args = new ArrayList<JExpr>();
 			args.add(writer.aiThis());
 			args.add(JExpr.nul());
-			args.addAll(bytecodeArguments(mainblock, writer, false, false));
+			args.addAll(bytecodeArguments(mainblock, writer, false, true));
 			return bytecodeConvertPrimitive(writer, new JExpr.Call(writer.expr(mainblock, mExpression), "run", args));
 		}
 		return bytecodeDynamicExecute(mainblock, writer);
 	}
 
 	/** Arguments d'un appel qui n'est pas celui d'une fonction système : convertis vers les paramètres (typés : vers leur type Java). */
-	private List<JExpr> bytecodeArguments(MainLeekBlock mainblock, BytecodeWriter writer, boolean typed, boolean userFunction) {
+	/** `varargs` : l'appelé prend un Object... (sinon, une méthode d'aiguillage aux paramètres Object). */
+	private List<JExpr> bytecodeArguments(MainLeekBlock mainblock, BytecodeWriter writer, boolean typed, boolean varargs) {
 		var arguments = new ArrayList<JExpr>();
 		int n = mParameters.size();
 		for (int i = 0; i < n; i++) {
 			var parameter = mParameters.get(i);
 			// Java : un null seul pour un Object... serait un tableau null
-			if (n == 1 && parameter.getType() == Type.NULL && !userFunction && system_function == null && !unsafe && !is_method && !is_static_method) {
+			if (n == 1 && parameter.getType() == Type.NULL && varargs && system_function == null && !unsafe && !is_method && !is_static_method) {
 				arguments.add(new JExpr.NewArray(Object.class, List.of(JExpr.nul())));
 				continue;
 			}
@@ -455,7 +457,7 @@ public class LeekFunctionCall extends Expression {
 	private JExpr bytecodeDynamicExecute(MainLeekBlock mainblock, BytecodeWriter writer) {
 		var args = new ArrayList<JExpr>();
 		args.add(writer.expr(mainblock, mExpression));
-		args.addAll(bytecodeArguments(mainblock, writer, false, false));
+		args.addAll(bytecodeArguments(mainblock, writer, false, true));
 		JExpr call = new JExpr.Call(null, "execute", args);
 		if (this.type != Type.ANY && this.type != Type.VOID && !this.type.isPrimitive()) call = new JExpr.Cast(writer.primitiveClass(this.type), call);
 		return call;
@@ -485,25 +487,25 @@ public class LeekFunctionCall extends Expression {
 			args.add(JExpr.of(field));
 			args.add(JExpr.of("u_" + field));
 			args.add(classVariable);
-			args.addAll(bytecodeArguments(mainblock, writer, false, false));
+			args.addAll(bytecodeArguments(mainblock, writer, false, true));
 			if (nullSafe) return new JExpr.Call(null, "callObjectAccessNullSafe", args);
 			return new JExpr.Cond(new JExpr.BindNonNull(receiver, bound), new JExpr.Call(null, "callObjectAccess", args), JExpr.nul());
 		}
 		if (object instanceof LeekVariable v && v.getVariableType() == VariableType.SUPER) {
 			var current = writer.typeNamed(mainblock.getWordCompiler().getCurrentClassVariable());
-			return new JExpr.SuperCall("u_" + field, bytecodeArguments(mainblock, writer, true, false), current);
+			return new JExpr.SuperCall("u_" + field, bytecodeArguments(mainblock, writer, true, true), current);
 		}
 		if (object instanceof LeekVariable v && v.getVariableType() == VariableType.CLASS) {
 			if (is_namespace_function) return bytecodeSystemCall(mainblock, writer, null);
 			var staticMethod = v.getClassDeclaration().getStaticMethod(field, mParameters.size());
 			if (staticMethod != null) {
 				var name = "u_" + v.getClassDeclaration().getStaticMethodName(field, mParameters.size());
-				return bytecodeStaticMethod(writer, name, staticMethod.block, bytecodeArguments(mainblock, writer, true, false));
+				return bytecodeStaticMethod(writer, name, staticMethod.block, bytecodeArguments(mainblock, writer, true, true));
 			}
 			var args = new ArrayList<JExpr>();
 			args.add(JExpr.of(field));
 			args.add(classVariable);
-			args.addAll(bytecodeArguments(mainblock, writer, false, false));
+			args.addAll(bytecodeArguments(mainblock, writer, false, true));
 			JExpr call = new JExpr.Call(writer.expr(mainblock, v), "callStaticField", args);
 			if (type != Type.ANY) call = new JExpr.Cast(writer.primitiveClass(type), call);
 			return call;
@@ -511,19 +513,19 @@ public class LeekFunctionCall extends Expression {
 		if (object instanceof LeekVariable v && v.getVariableType() == VariableType.THIS) {
 			var currentClass = mainblock.getWordCompiler().getCurrentClass();
 			if (currentClass.getMethodName(field, mParameters.size()) != null) {
-				return new JExpr.Call(null, "u_" + field, bytecodeArguments(mainblock, writer, true, false));
+				return new JExpr.Call(null, "u_" + field, bytecodeArguments(mainblock, writer, true, true));
 			}
 			if (this.functionType instanceof FunctionType) {
 				var args = new ArrayList<JExpr>();
 				args.add(writer.aiThis());
 				args.add(JExpr.nul());
-				args.addAll(bytecodeArguments(mainblock, writer, false, false));
+				args.addAll(bytecodeArguments(mainblock, writer, false, true));
 				return bytecodeConvertPrimitive(writer, new JExpr.Call(new JExpr.Read(writer.member(new JExpr.This(), field)), "run", args));
 			}
 			if (access.getVariable() != null) {
 				var args = new ArrayList<JExpr>();
 				args.add(new JExpr.Read(writer.member(new JExpr.This(), field)));
-				args.addAll(bytecodeArguments(mainblock, writer, false, false));
+				args.addAll(bytecodeArguments(mainblock, writer, false, true));
 				return new JExpr.Call(null, "execute", args);
 			}
 			var args = new ArrayList<JExpr>();
@@ -531,15 +533,15 @@ public class LeekFunctionCall extends Expression {
 			args.add(JExpr.of(field));
 			args.add(JExpr.of("u_" + field));
 			args.add(classVariable);
-			args.addAll(bytecodeArguments(mainblock, writer, false, false));
+			args.addAll(bytecodeArguments(mainblock, writer, false, true));
 			return new JExpr.Call(null, "callObjectAccess", args);
 		}
 		if (is_static_method) {
 			var name = "u_" + method.block.getClassDeclaration().getInternalName() + "_" + field + "_" + mParameters.size();
-			return bytecodeStaticMethod(writer, name, method.block, bytecodeArguments(mainblock, writer, true, false));
+			return bytecodeStaticMethod(writer, name, method.block, bytecodeArguments(mainblock, writer, true, true));
 		}
 		if (is_method) {
-			JExpr call = new JExpr.Call(writer.expr(mainblock, object), "u_" + field, bytecodeArguments(mainblock, writer, true, false));
+			JExpr call = new JExpr.Call(writer.expr(mainblock, object), "u_" + field, bytecodeArguments(mainblock, writer, true, true));
 			if (object.getType() instanceof ParameterizedClassType && functionType instanceof FunctionType ft && ft.returnType().containsTypeVariable()
 					&& this.type != Type.ANY && this.type != Type.VOID) {
 				call = new JExpr.Cast(writer.javaClass(this.type), call);
@@ -547,13 +549,17 @@ public class LeekFunctionCall extends Expression {
 			return call;
 		}
 		if (is_builtin_method) return bytecodeSystemCall(mainblock, writer, object);
+		// Méthode de bibliothèque possible : par l'aiguillage, qui retombe sur callObjectAccess
+		var dispatch = StandardDispatch.of(field, mParameters.size(), mainblock.getVersion());
 		var args = new ArrayList<JExpr>();
 		args.add(writer.expr(mainblock, object));
-		args.add(JExpr.of(field));
-		args.add(JExpr.of("u_" + field));
+		if (dispatch == null) {
+			args.add(JExpr.of(field));
+			args.add(JExpr.of("u_" + field));
+		}
 		args.add(classVariable);
-		args.addAll(bytecodeArguments(mainblock, writer, false, false));
-		JExpr call = new JExpr.Call(null, "callObjectAccess", args);
+		args.addAll(bytecodeArguments(mainblock, writer, false, dispatch == null));
+		JExpr call = dispatch != null ? writer.dispatchFunction(dispatch, args) : new JExpr.Call(null, "callObjectAccess", args);
 		if (type != Type.ANY) call = new JExpr.Cast(writer.primitiveClass(type), call);
 		return call;
 	}
@@ -741,6 +747,8 @@ public class LeekFunctionCall extends Expression {
 		boolean typedArguments = false;
 		// Appel optionnel `obj?.m(...)` émis en `(obj instanceof Object $o ? callObjectAccess($o, ...)`, à refermer
 		boolean closeOptionalCall = false;
+		// Appel par une méthode d'aiguillage (cf StandardDispatch) : paramètres Object, pas de varargs
+		boolean dispatched = false;
 
 		if (namespaceConstructorClass != null) {
 			// v5 (3c) : `new Ns.Class(args)` -> new_u_<internalName>(args).
@@ -890,9 +898,13 @@ public class LeekFunctionCall extends Expression {
 					if (parenthesis) { writer.addCode("("); castParenthesis = true; }
 					writer.addCode("(" + type.getJavaPrimitiveName(mainblock.getVersion()) + ") ");
 				}
-				writer.addCode("callObjectAccess(");
+				// Méthode de bibliothèque possible : par l'aiguillage, qui retombe sur callObjectAccess
+				var dispatch = StandardDispatch.of(field, mParameters.size(), mainblock.getVersion());
+				dispatched = dispatch != null;
+				writer.addCode((dispatched ? writer.dispatchFunction(dispatch) : "callObjectAccess") + "(");
 				object.writeJavaCode(mainblock, writer, false);
-				writer.addCode(", \"" + field + "\", \"u_" + field + "\", " + mainblock.getWordCompiler().getCurrentClassVariable());
+				if (!dispatched) writer.addCode(", \"" + field + "\", \"u_" + field + "\"");
+				writer.addCode(", " + mainblock.getWordCompiler().getCurrentClassVariable());
 			}
 		} else if (mExpression instanceof LeekArrayAccess) {
 			var object = ((LeekArrayAccess) mExpression).getTabular();
@@ -1022,7 +1034,7 @@ public class LeekFunctionCall extends Expression {
 			if (i < mParameters.size()) {
 				var parameter = mParameters.get(i);
 				// Java doesn't like a single null for Object... argument
-				if (argCount == 1 && parameter.getType() == Type.NULL && user_function == null && system_function == null && !unsafe && !is_method && !is_static_method) {
+				if (argCount == 1 && parameter.getType() == Type.NULL && user_function == null && system_function == null && !unsafe && !is_method && !is_static_method && !dispatched) {
 					writer.addCode("new Object[] { null }");
 					continue;
 				}
@@ -2098,7 +2110,7 @@ public class LeekFunctionCall extends Expression {
 		// On émet l'erreur ici plutôt que de renvoyer false : une méthode non résolue sur un
 		// type natif retombe sur un no-op silencieux, et le joueur qui migre n'aurait aucun
 		// signal. Même diagnostic que la forme libre et la forme namespace.
-		if (compiler.getVersion() > method.getMaxVersion() && !method.isOoDemoted()) {
+		if (method.isRemovedIn(compiler.getVersion())) {
 			var replacement = method.getReplacement(compiler.getVersion());
 			if (replacement != null) {
 				compiler.addError(new AnalyzeError(token, AnalyzeErrorLevel.ERROR, Error.REMOVED_FUNCTION_REPLACEMENT, new String[] {

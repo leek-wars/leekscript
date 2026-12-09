@@ -710,6 +710,19 @@ public class BytecodeWriter {
 		return genericFunctions;
 	}
 
+	// Méthodes d'aiguillage des appels de méthode de bibliothèque sur un receveur non typé (cf StandardDispatch)
+	private final java.util.TreeMap<String, leekscript.compiler.StandardDispatch.Dispatch> dispatchFunctions = new java.util.TreeMap<>();
+
+	/** L'appel de la méthode d'aiguillage `dispatch` (receveur, classe appelante, arguments), qu'il enregistre. */
+	public JExpr dispatchFunction(leekscript.compiler.StandardDispatch.Dispatch dispatch, List<JExpr> args) {
+		dispatchFunctions.put(dispatch.methodName(), dispatch);
+		return new JExpr.Self(dispatch.methodName(), DispatchFunctions.parameters(dispatch), Object.class, args);
+	}
+
+	public java.util.Collection<leekscript.compiler.StandardDispatch.Dispatch> getDispatchFunctions() {
+		return dispatchFunctions.values();
+	}
+
 	public boolean isStrictGenericFunction(String key) {
 		return strictGenericFunctions.contains(key);
 	}

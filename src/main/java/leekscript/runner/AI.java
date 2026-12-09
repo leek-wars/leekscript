@@ -44,7 +44,6 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
 import java.util.TreeMap;
@@ -165,8 +164,6 @@ public abstract class AI {
 
 	// Niveau d'accès (@Private, @Protected) des méthodes d'une classe utilisateur, lu une fois par méthode
 	private static final ClassValue<Map<Method, AccessLevel>> methodAccessCache = classValue(clazz -> new java.util.concurrent.ConcurrentHashMap<>());
-	// Classes d'aide de la bibliothèque standard (StringClass…) par nom de classe LeekScript
-	private static final Map<String, Optional<Class<?>>> standardHelperCache = new java.util.concurrent.ConcurrentHashMap<>();
 	private static final ClassValue<Map<String, Object>> singleFieldCache = classValue(clazz -> new java.util.concurrent.ConcurrentHashMap<>());
 	private static final Object FIELD_NOT_FOUND = new Object();
 
@@ -4421,27 +4418,21 @@ public abstract class AI {
 		// — statiquement `any`, donc résolu ici et non à la compilation — la ressuscite silencieusement.
 		// Le cap `maxVersion = 4` de la migration OO v5, lui, ne vise que la forme libre : la forme
 		// méthode est le remplacement annoncé et doit continuer de passer.
-		if (builtin == null || (version > builtin.getMaxVersion() && !builtin.isOoDemoted())) return null;
+		if (builtin == null || builtin.isRemovedIn(version)) return null;
 		Method method;
 		boolean isStatic = builtin.isStatic();
 		// getJavaName() : le nom leekscript (ex. `map`) peut différer de la méthode Java (`arrayMap`).
 		if (isStatic) {
 			// Méthode statique d'un helper : StringClass.length(ai, value, args...).
-			var helper = standardHelperCache.computeIfAbsent(stdClass, name -> {
-				try {
-					return Optional.of(Class.forName("leekscript.runner.classes." + name + "Class"));
-				} catch (ClassNotFoundException e) {
-					return Optional.empty();
-				}
-			});
-			if (helper.isEmpty()) {
+			var helper = LeekFunctions.standardHelper(stdClass);
+			if (helper == null) {
 				method = null;
 			} else {
 				Object[] full = new Object[args.length + 2];
 				full[0] = this;
 				full[1] = value;
 				System.arraycopy(args, 0, full, 2, args.length);
-				method = pickOverload(methodCache.get(helper.get()).get(builtin.getJavaName()), true, full);
+				method = pickOverload(methodCache.get(helper).get(builtin.getJavaName()), true, full);
 			}
 		} else {
 			Object[] full = new Object[args.length + 1];
