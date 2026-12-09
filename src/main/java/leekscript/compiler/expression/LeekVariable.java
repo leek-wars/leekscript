@@ -895,7 +895,7 @@ public class LeekVariable extends Expression {
 	private BytecodeWriter.Slot bytecodeSlot(MainLeekBlock mainblock, BytecodeWriter writer) {
 		if (isBytecodeGlobal(mainblock)) return bytecodeGlobalField(writer);
 		// Champ d'instance : le champ Java `x`, trouvé comme javac depuis la classe en cours
-		if (type == VariableType.FIELD) return writer.fieldNamed(token.getWord());
+		if (type == VariableType.FIELD) return bytecodeField(mainblock, writer, token.getWord());
 		if ((type != VariableType.LOCAL && type != VariableType.ARGUMENT) || declaration == null || mainblock.isRedefinedFunction(token.getWord()) || isWrapper() || isBox()) {
 			throw new Unsupported("variable " + type);
 		}
@@ -1375,10 +1375,24 @@ public class LeekVariable extends Expression {
 	 */
 	public static String qualifiedField(MainLeekBlock mainblock, String field) {
 		if (mainblock.getVersion() < 5) return field;
-		boolean shadowable = field.startsWith("u_")
+		return shadowable(mainblock, field) ? mainblock.getWordCompiler().getCurrentClassVariable() + ".this." + field : field;
+	}
+
+	/** Une variable Java du code généré peut masquer ce champ écrit sans receveur (cf qualifiedField). */
+	private static boolean shadowable(MainLeekBlock mainblock, String field) {
+		return field.startsWith("u_")
 			|| ((field.equals("ai") || field.equals("thiz") || field.equals("values"))
-				&& mainblock.getWordCompiler().getCurrentFunction() instanceof leekscript.compiler.bloc.AnonymousFunctionBlock);
-		return shadowable ? mainblock.getWordCompiler().getCurrentClassVariable() + ".this." + field : field;
+				&& mainblock.getWordCompiler().getCurrentFunction() instanceof AnonymousFunctionBlock);
+	}
+
+	/**
+	 * Le champ de l'objet courant pour le backend bytecode. Jusqu'à la v4, le Java de qualifiedField l'écrit sans
+	 * receveur : une variable Java homonyme (la locale `x` s'appelle `u_x`, `ai`, `thiz`, `values` de run) peut le
+	 * masquer, javac seul tranche alors.
+	 */
+	public static BytecodeWriter.Slot bytecodeField(MainLeekBlock mainblock, BytecodeWriter writer, String field) {
+		if (mainblock.getVersion() < 5 && shadowable(mainblock, field)) throw new Unsupported("champ " + field + " masquable par une variable Java");
+		return writer.fieldNamed(field);
 	}
 
 	/**

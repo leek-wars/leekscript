@@ -620,7 +620,7 @@ public class LeekObjectAccess extends Expression {
 	/** Le champ Java lu directement (`x` dans la classe, `o.x` sur un objet de classe connue), null sinon. */
 	private BytecodeWriter.Slot bytecodeDirectField(MainLeekBlock mainblock, BytecodeWriter writer) {
 		if (this.variable == null) return null;
-		if (bytecodeThisLike(writer)) return writer.fieldNamed(field.getWord());
+		if (bytecodeThisLike(writer)) return LeekVariable.bytecodeField(mainblock, writer, field.getWord());
 		if (object.getType() instanceof ClassType) return writer.member(bytecodeNarrowedObject(mainblock, writer), field.getWord());
 		return null;
 	}

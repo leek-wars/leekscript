@@ -334,7 +334,7 @@ public class LeekArrayAccess extends Expression {
 		} else if (declaredThisField() != null) {
 			// Champ d'instance déclaré : même code que `this.champ`. Tout autre nom passe par
 			// l'accès dynamique, sinon javac le résoudrait dans la portée Java de la classe générée.
-			writer.addCode(declaredThisField());
+			writer.addCode(LeekVariable.qualifiedField(mainblock, declaredThisField()));
 		} else if (mTabular.getType() instanceof LegacyArrayType) {
 			mTabular.writeJavaCode(mainblock, writer, true);
 			writer.addCode(".get(");
@@ -392,7 +392,7 @@ public class LeekArrayAccess extends Expression {
 		}
 		// `this['champ']` d'un champ déclaré : le champ Java, comme `this.champ` ; tout autre nom, l'accès dynamique
 		var thisField = declaredThisField();
-		if (thisField != null) return new JExpr.Read(writer.fieldNamed(thisField));
+		if (thisField != null) return new JExpr.Read(LeekVariable.bytecodeField(mainblock, writer, thisField));
 		if (mTabular.getType() instanceof LegacyArrayType) {
 			return new JExpr.Call(writer.expr(mainblock, mTabular), "get", List.of(writer.expr(mainblock, mCase)));
 		}

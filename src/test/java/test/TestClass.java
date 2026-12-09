@@ -751,6 +751,16 @@ public class TestClass extends TestCommon {
 		// v5 : les locales s'appellent `u_<nom>` en Java, un champ `u_x` ne doit pas être masqué par la locale `x`
 		// (jusqu'à la v4, les IA existantes gardent la valeur qu'elles lisaient)
 		code_v4("class A { u_x = 5 m() { var x = 2 return this.u_x } } return new A().m()").equals("2");
+		code_v4("class A { u_x = 5 m() { var x = 2 return u_x } } return new A().m()").equals("2");
+		code_v4("class A { u_x = 5 m() { var x = 2 return this['u_x'] } } return new A().m()").equals("2");
+		code_v4("class A { u_x = 5 m() { var x = 2 u_x += 3 this.u_x++ return [x, this.u_x] } } return new A().m()").equals("[5, 5]");
+		code_v4("class A { u_x = 5 m(x) { return this.u_x } } return new A().m(7)").equals("7");
+		code_v4("class A { u_x = 5 m() { for (var x in [8]) { return this.u_x } } } return new A().m()").equals("8");
+		code_v4("class A { u_x = 5 m() { var y = 2 return this.u_x } } return new A().m()").equals("5");
+		code_v4("class A { u_x = 5 m() { if (true) { var x = 2 } return this.u_x } } return new A().m()").equals("5");
+		code_v4("class A { u_x = 5 m() { var x = 2 var f = function() { return this.u_x } return f() } } return new A().m()").equals("2");
+		code_v4("class A { values = 1 m() { var f = function(a) { return values == null } return f(1) } } return new A().m()").equals("false");
+		code_v4("class A { ai = 3 thiz = 4 m() { var f = function() { return [ai == 3, thiz] } return f() } } return new A().m()").equals("[false, null]");
 		section("Field named u_x");
 		code_v5_("class A { u_x = 5 m() { var x = 2 return this.u_x } } return new A().m()").equals("5");
 		code_v5_("class A { u_x = 5 m() { var x = 2 return u_x } } return new A().m()").equals("5");
