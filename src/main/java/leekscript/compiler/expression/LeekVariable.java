@@ -472,6 +472,10 @@ public class LeekVariable extends Expression {
 	private ClassDeclarationInstruction enumThis = null;
 
 	/** La déclaration de la globale que désigne cette variable, null sinon. */
+	public LeekGlobalDeclarationInstruction getGlobalDeclaration() {
+		return global();
+	}
+
 	private LeekGlobalDeclarationInstruction global() {
 		if (globalDeclaration != null) return globalDeclaration;
 		return variable != null && variable != this ? variable.globalDeclaration : null;

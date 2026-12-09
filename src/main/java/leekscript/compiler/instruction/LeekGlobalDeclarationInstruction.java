@@ -17,7 +17,6 @@ import leekscript.compiler.expression.LeekBoolean;
 import leekscript.compiler.expression.LeekExpression;
 import leekscript.compiler.expression.LeekExpressionException;
 import leekscript.compiler.expression.LeekNumber;
-import leekscript.compiler.expression.LeekParenthesis;
 import leekscript.compiler.expression.LeekString;
 import leekscript.compiler.expression.Operators;
 import leekscript.compiler.expression.LeekType;
@@ -27,7 +26,6 @@ import leekscript.common.Annotation;
 import leekscript.common.Error;
 
 import java.util.EnumSet;
-import java.util.Set;
 import leekscript.compiler.bytecode.BytecodeWriter;
 import leekscript.compiler.bytecode.JExpr;
 import leekscript.compiler.bytecode.Unsupported;
@@ -219,8 +217,9 @@ public class LeekGlobalDeclarationInstruction extends LeekInstruction implements
 
 	@Override
 	public void analyze(WordCompiler compiler) throws LeekCompilerException {
+		if (analyzedEarly) return; // cf analyzeEarly
 		if (mValue != null) {
-			if (!analyzedEarly) mValue.analyze(compiler);
+			mValue.analyze(compiler);
 			if (leekType != null && compiler.getMainBlock().hasEnums()) leekscript.compiler.expression.EnumCases.checkMix(compiler, mValue.getLocation(), leekType.getEnum(), leekType.getType(), true, mValue);
 
 			// Vérification du type de l'expression
@@ -251,41 +250,37 @@ public class LeekGlobalDeclarationInstruction extends LeekInstruction implements
 		}
 	}
 
-	public LeekVariable getVariable() {
-		return variable;
+	public boolean isAnalyzedEarly() {
+		return analyzedEarly;
 	}
 
 	/**
 	 * v5 strict : analyse d'avance une valeur simple, pour que la globale ait son type avant l'analyse
 	 * des fonctions, qui précède celle du bloc principal où elle est déclarée : sinon une fonction la
 	 * voit en `any` et son code passe par les opérations génériques (`less(i, g_N)`, `get(g_xs, i)`).
-	 * Simple : littéraux, tableaux non vides, arithmétique, globales déjà typées ainsi (`typed`). Rien
-	 * qui dépende des fonctions, pas encore analysées. Rend vrai si la globale a pris son type.
+	 * Simple : littéraux, tableaux non vides, arithmétique, globales déjà analysées ainsi. Rien qui
+	 * dépende des fonctions, pas encore analysées.
 	 */
-	public boolean analyzeEarly(WordCompiler compiler, Set<LeekVariable> typed) throws LeekCompilerException {
-		if (leekType != null || mValue == null || variable == null) return false;
-		if (module != null && !module.isMain()) return false;
-		if (!isSimple(mValue, typed)) return false;
-		mValue.analyze(compiler);
+	public void analyzeEarly(WordCompiler compiler) throws LeekCompilerException {
+		if (leekType != null || mValue == null || variable == null) return;
+		if (module != null && !module.isMain()) return;
+		if (!isSimple(mValue)) return;
+		analyze(compiler);
 		analyzedEarly = true;
-		type = mValue.getType();
-		variable.setType(type);
-		return true;
 	}
 
-	private static boolean isSimple(Expression e, Set<LeekVariable> typed) {
-		return switch (e) {
+	private static boolean isSimple(Expression e) {
+		return switch (e.trim()) {
 			case LeekNumber n -> true;
 			case LeekString str -> true;
 			case LeekBoolean b -> true;
-			case LeekParenthesis p -> isSimple(p.getExpression(), typed);
-			case LeekVariable v -> typed.contains(v.getVariable());
+			case LeekVariable v -> v.getGlobalDeclaration() != null && v.getGlobalDeclaration().isAnalyzedEarly();
 			// Un tableau vide serait un Array<never> : un push dans une fonction deviendrait une erreur
-			case LeekArray a -> !a.getValues().isEmpty() && a.getValues().stream().allMatch(value -> isSimple(value, typed));
+			case LeekArray a -> !a.isEmpty() && a.getValues().stream().allMatch(LeekGlobalDeclarationInstruction::isSimple);
 			case LeekExpression x -> switch (x.getOperator()) {
-				case Operators.UNARY_MINUS -> x.getExpression1() == null && isSimple(x.getExpression2(), typed);
+				case Operators.UNARY_MINUS -> x.getExpression1() == null && isSimple(x.getExpression2());
 				case Operators.ADD, Operators.MINUS, Operators.MULTIPLIE, Operators.DIVIDE ->
-					x.getExpression1() != null && x.getExpression2() != null && isSimple(x.getExpression1(), typed) && isSimple(x.getExpression2(), typed);
+					x.getExpression1() != null && x.getExpression2() != null && isSimple(x.getExpression1()) && isSimple(x.getExpression2());
 				default -> false;
 			};
 			default -> false;

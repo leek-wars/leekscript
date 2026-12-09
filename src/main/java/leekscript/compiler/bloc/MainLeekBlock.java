@@ -1607,12 +1607,7 @@ public class MainLeekBlock extends AbstractLeekBlock {
 		// principal qui les déclare (cf LeekGlobalDeclarationInstruction.analyzeEarly). Pas en v4 : en
 		// strict, une `var` initialisée par une globale y prendrait son type, et le résultat changerait.
 		if (isStrict() && getVersion() >= 5) {
-			var names = new HashMap<String, Integer>();
-			for (var global : mGlobalesDeclarations) names.merge(global.getName(), 1, Integer::sum);
-			var typed = new HashSet<LeekVariable>();
-			for (var global : mGlobalesDeclarations) {
-				if (names.get(global.getName()) == 1 && global.analyzeEarly(compiler, typed)) typed.add(global.getVariable());
-			}
+			for (var global : mGlobalesDeclarations) global.analyzeEarly(compiler);
 		}
 		for (var clazz : mUserClassesList) {
 			clazz.analyze(compiler);

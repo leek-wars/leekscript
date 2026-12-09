@@ -236,9 +236,12 @@ public class TestGlobals extends TestCommon {
 		code_strict_v5_("global s = 'a' function f() { return s + 'b' } return f()").equals("\"ab\"");
 		// Une globale lue dans une fonction avant sa déclaration : sa valeur par défaut, typée
 		code_strict_v5_("function f() { return N } var a = f() global N = 5 return [a, f()]").equals("[0, 5]");
-		// Valeur non simple (appel, tableau mixte) ou déclarée deux fois : pas de pré-typage
+		// Valeur non simple (appel de fonction) : pas d'analyse d'avance, la fonction voit la globale en any
 		code_strict_v5_("function g() { return 5 } global N = g() function f() { var x = N x = x / 2 return x } return f()").equals("2.5");
+		// Tableau mixte : Array<integer | real>, une case lue reste un entier ou un réel
 		code_strict_v5_("global xs = [1, 2.5] function f() { var x = xs[0] x = x / 2 return x } return f()").equals("0.5");
+		// Tableau vide : pas d'analyse d'avance (un Array<never> refuserait le push de la fonction)
+		code_strict_v5_("global xs = [] function f() { xs.push(1) return xs } return f()").equals("[1]");
 		// Une globale réaffectée hors de son type garde la règle du strict (conversion au type de la valeur)
 		code_strict_v5_("global N = 5 function f() { N = 2.5 return N } return f()").equals("2");
 	}

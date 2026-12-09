@@ -4,7 +4,6 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
-import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -14,6 +13,7 @@ import java.util.List;
 import java.util.Set;
 
 import leekscript.AILog;
+import leekscript.Util;
 import leekscript.runner.AI;
 import leekscript.runner.LeekRunException;
 import leekscript.common.LanguageFeature;
@@ -67,19 +67,16 @@ public class ClassLeekValue extends FunctionLeekValue<Object> {
 	public Class<?> clazz;
 	// Le constructeur Java de la classe (paramètre : son propriétaire), cherché une fois : getConstructor
 	// refait une recherche par réflexion et copie un Constructor à chaque appel, soit à chaque `new`
-	private record JavaConstructor(Class<?> owner, Constructor<?> constructor) {}
-	private JavaConstructor javaConstructor;
+	private Constructor<?> javaConstructor;
 
-	private Object newJavaInstance(Object owner) throws InstantiationException, IllegalAccessException, InvocationTargetException, NoSuchMethodException {
-		var cached = javaConstructor;
-		if (cached == null || cached.owner != owner.getClass()) {
-			var constructor = clazz.getConstructor(owner.getClass());
-			// Sans le drapeau, chaque newInstance refait un contrôle d'accès ; un constructeur public d'une
-			// classe publique est déjà accessible
-			if (Modifier.isPublic(clazz.getModifiers())) constructor.trySetAccessible();
-			javaConstructor = cached = new JavaConstructor(owner.getClass(), constructor);
+	/** Une instance Java de la classe, liée à son propriétaire (le module qui la déclare, sinon l'IA). */
+	private Object newJavaInstance() throws InstantiationException, IllegalAccessException, InvocationTargetException, NoSuchMethodException {
+		var owner = this.owner != null ? this.owner : ai;
+		if (javaConstructor == null) {
+			javaConstructor = clazz.getConstructor(owner.getClass());
+			Util.skipAccessCheck(javaConstructor);
 		}
-		return cached.constructor.newInstance(owner);
+		return javaConstructor.newInstance(owner);
 	}
 
 	private Object fieldsArray;
@@ -217,8 +214,7 @@ public class ClassLeekValue extends FunctionLeekValue<Object> {
 		var object = enumObjects[i];
 		if (object == null) {
 			try {
-				var owner = this.owner != null ? this.owner : ai;
-				object = newJavaInstance(owner);
+				object = newJavaInstance();
 			} catch (ReflectiveOperationException e) {
 				AI.rethrowInvocation(e);
 				throw new IllegalStateException(e);
@@ -803,8 +799,7 @@ public class ClassLeekValue extends FunctionLeekValue<Object> {
 		ai.ops(1);
 		Object object = null;
 		try {
-			var owner = this.owner != null ? this.owner : ai;
-			object = newJavaInstance(owner);
+			object = newJavaInstance();
 		} catch (InstantiationException | IllegalAccessException | IllegalArgumentException | InvocationTargetException | NoSuchMethodException | SecurityException e1) {
 			// Erreur normale (trop d'opés ou RAM) ou de la JVM
 			AI.rethrowInvocation(e1);

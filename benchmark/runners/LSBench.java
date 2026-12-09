@@ -51,13 +51,14 @@ public class LSBench {
 		LeekScript.setFileSystem(new NativeFileSystem(root.toString(), 0));
 		var relative = NativeFileSystem.relativePath(root, file);
 
+		var options = new Options(version, strict, false, ops, null, true);
 		long t0 = System.nanoTime();
-		AI ai = LeekScript.compileFile(relative, "AI", new Options(version, strict, false, ops, null, true));
+		AI ai = LeekScript.compileFile(relative, "AI", options);
 		long compile = System.nanoTime() - t0;
 		// Deuxième compilation dans la même JVM : le compilateur est chargé et chauffé, comme dans un
 		// serveur de combats qui compile des IA à la chaîne.
 		long t1 = System.nanoTime();
-		LeekScript.compileFile(relative, "AI", new Options(version, strict, false, ops, null, true));
+		LeekScript.compileFile(relative, "AI", options);
 		long compileWarm = System.nanoTime() - t1;
 
 		long[] times = new long[runs];

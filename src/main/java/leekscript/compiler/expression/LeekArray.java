@@ -37,7 +37,7 @@ public class LeekArray extends Expression {
 		return mValues.isEmpty();
 	}
 
-	public java.util.List<Expression> getValues() {
+	public List<Expression> getValues() {
 		return mValues;
 	}
 

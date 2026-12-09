@@ -207,7 +207,8 @@ def main():
 		'cores': os.cpu_count(),
 		'leekscript': subprocess.run(['git', '-C', ROOT, 'rev-parse', '--short', 'HEAD'], capture_output=True, text=True).stdout.strip(),
 		'runs': a.runs,
-		'versions': {k: version_of([v, '--version']) for k, v in TOOLS.items() if v and k not in ('javac',)},
+		'ls_runs': a.ls_runs,
+		'versions': {k: version_of([v, '--version']) for k, v in TOOLS.items() if v and k != 'javac'},
 	}
 	os.makedirs(os.path.join(HERE, 'results'), exist_ok=True)
 	path = os.path.join(HERE, 'results', f"{meta['machine']}-{meta['date'][:16].replace(':', '')}.json")
