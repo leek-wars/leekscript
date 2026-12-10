@@ -981,12 +981,17 @@ public class MainLeekBlock extends AbstractLeekBlock {
 	 * qu'un include (le chemin seul ne distingue pas deux fichiers homonymes partout). Rend le nom
 	 * du champ statique qui le porte, ou null si le fichier, ou le total des fichiers lus, est trop gros.
 	 */
+	/** Un fichier de `length` caractères tient-il, `total` étant déjà lus (compilation ou exécution) ? */
+	public static boolean fileFits(int length, int total) {
+		return length <= MAX_FILE_CONTENT && total + length <= MAX_FILE_CONTENTS;
+	}
+
 	public String addFileContent(AIFile file) {
 		var key = file.getKey();
 		var field = mFileFields.get(key);
 		if (field != null) return field;
 		var content = file.getCode();
-		if (content.length() > MAX_FILE_CONTENT || mFileContentsLength + content.length() > MAX_FILE_CONTENTS) return null;
+		if (!fileFits(content.length(), mFileContentsLength)) return null;
 		field = "file_" + mFileContents.size();
 		mFileFields.put(key, field);
 		mFileIndexes.put(field, mFileContents.size());

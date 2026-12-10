@@ -21,13 +21,14 @@ import leekscript.runner.classes.SystemClass;
 public class LeekRuntimeFileContent extends Expression {
 
 	private final Expression path;
-	// Chemin absolu du fichier de l'appel (include compris), comme getSourceFile()
-	private final String callerPath;
+	// Dossier absolu du fichier de l'appel (include compris), « / » final compris
+	private final String callerFolder;
 
 	public LeekRuntimeFileContent(Expression path) {
 		this.path = path;
 		var file = path.getLocation().getFile();
-		this.callerPath = SystemClass.sourcePath(file == null || file.getPath() == null ? "" : file.getPath());
+		var callerPath = SystemClass.sourcePath(file == null || file.getPath() == null ? "" : file.getPath());
+		this.callerFolder = callerPath.substring(0, callerPath.lastIndexOf('/') + 1);
 	}
 
 	@Override
@@ -52,14 +53,14 @@ public class LeekRuntimeFileContent extends Expression {
 
 	@Override
 	public void writeJavaCode(MainLeekBlock mainblock, JavaWriter writer, boolean parenthesis) {
-		writer.addCode("runtimeFileContent(" + LeekFileContent.javaString(callerPath) + ", ");
+		writer.addCode("runtimeFileContent(" + LeekFileContent.javaString(callerFolder) + ", ");
 		writer.compileConvert(mainblock, 0, path, Type.ANY, false);
 		writer.addCode(")");
 	}
 
 	@Override
 	public JExpr toBytecode(MainLeekBlock mainblock, BytecodeWriter writer) {
-		return new JExpr.Call(null, "runtimeFileContent", List.of(BytecodeWriter.longString(callerPath), writer.compileConvert(mainblock, 0, path, Type.ANY)));
+		return new JExpr.Call(null, "runtimeFileContent", List.of(BytecodeWriter.longString(callerFolder), writer.compileConvert(mainblock, 0, path, Type.ANY)));
 	}
 
 	@Override

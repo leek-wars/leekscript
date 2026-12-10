@@ -1783,19 +1783,20 @@ public class LeekFunctionCall extends Expression {
 	}
 
 	/**
-	 * Fonction à argument fichier : le chemin, un littéral, est résolu comme un include
-	 * (relatif au fichier appelant) et remplacé par le contenu du fichier.
+	 * Fonction à argument fichier : un chemin littéral est résolu comme un include (relatif au
+	 * fichier appelant) et remplacé par le contenu du fichier ; un chemin calculé, qui peut être une
+	 * chaîne, est lu à l'exécution (LeekRuntimeFileContent).
 	 */
 	private void inlineFileArgument(WordCompiler compiler) throws LeekCompilerException {
-		if (mParameters.isEmpty() || mParameters.get(0) instanceof LeekFileContent || mParameters.get(0) instanceof LeekRuntimeFileContent) return;
-		// Chemin calculé : le fichier est lu à l'exécution (AI.runtimeFileContent), s'il peut être une chaîne
-		if (!(mParameters.get(0) instanceof LeekString path)) {
-			var computed = mParameters.get(0);
-			if (Type.STRING_OR_NULL.accepts(computed.getType()) == Type.CastType.INCOMPATIBLE) {
-				compiler.addError(new AnalyzeError(computed.getLocation(), AnalyzeErrorLevel.ERROR, Error.FILE_PATH_EXPECTED));
-				return;
+		if (mParameters.isEmpty()) return;
+		var argument = mParameters.get(0);
+		if (argument instanceof LeekFileContent || argument instanceof LeekRuntimeFileContent) return;
+		if (!(argument instanceof LeekString path)) {
+			if (Type.STRING_OR_NULL.accepts(argument.getType()) == Type.CastType.INCOMPATIBLE) {
+				compiler.addError(new AnalyzeError(argument.getLocation(), AnalyzeErrorLevel.ERROR, Error.FILE_PATH_EXPECTED));
+			} else {
+				mParameters.set(0, new LeekRuntimeFileContent(argument));
 			}
-			mParameters.set(0, new LeekRuntimeFileContent(computed));
 			return;
 		}
 		// Le fichier du jeton, pas celui du compilateur : une fonction incluse s'analyse avec le

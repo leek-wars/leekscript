@@ -803,6 +803,14 @@ public abstract class AIModule {
 		ai.opsNoCheck(a0);
 	}
 
+	protected final java.lang.String playerFile(java.lang.String a0, java.lang.String a1, leekscript.runner.AI.PlayerFileLookup a2) throws leekscript.runner.LeekRunException {
+		return ai.playerFile(a0, a1, a2);
+	}
+
+	protected final void playerFileWarning(leekscript.common.Error a0, java.lang.String a1) throws leekscript.runner.LeekRunException {
+		ai.playerFileWarning(a0, a1);
+	}
+
 	public final double pow(double a0, double a1) throws leekscript.runner.LeekRunException {
 		return ai.pow(a0, a1);
 	}

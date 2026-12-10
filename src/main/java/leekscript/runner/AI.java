@@ -4739,60 +4739,82 @@ public abstract class AI {
 		return file;
 	}
 
-	// Fichiers lus pendant l'exécution par fileRead / getLoadout à chemin calculé : par chemin demandé (null :
-	// refusé, signalé une fois), et les fichiers déjà comptés dans le plafond total, quelle que soit l'écriture du chemin
-	private java.util.Map<String, String> readFiles;
-	private java.util.Set<String> countedFiles;
+	// Fichiers lus pendant l'exécution (fileRead / getLoadout à chemin calculé, et en JS / Python) : par
+	// chemin demandé (null : refusé, signalé une fois), et ceux déjà comptés, quelle que soit l'écriture du chemin
+	private Map<String, String> readFiles;
+	private Set<String> countedFiles;
 	private int readFilesLength;
 	/** Une recherche dans les fichiers du joueur (accès au disque ou à la base) : chaque nouveau chemin la paie. */
 	public static final int FILE_LOOKUP_OPERATIONS = 1000;
 	/** Chemins différents qu'une IA peut demander pendant un combat ; au-delà, refusés sans recherche. */
 	public static final int MAX_RUNTIME_FILE_PATHS = 100;
 
+	/** Un fichier du joueur trouvé : son identité (le même fichier sous plusieurs chemins) et son contenu. */
+	public record PlayerFile(String identity, String content) {}
+
+	/** La recherche d'un fichier du joueur, propre au langage ; null s'il est introuvable. */
+	public interface PlayerFileLookup {
+		PlayerFile find() throws Exception;
+	}
+
 	/**
 	 * Contenu d'un fichier du joueur dont le chemin n'est connu qu'à l'exécution (fileRead, getLoadout) :
-	 * relatif au fichier qui fait l'appel (`callerPath`, absolu), absolu s'il commence par « / », dans
-	 * les fichiers du propriétaire de l'IA seulement. Mêmes plafonds qu'un fichier lu à la compilation ;
-	 * coûte une recherche par nouveau chemin, puis sa longueur en opérations. Null, avec un
-	 * avertissement, s'il est introuvable ou trop gros, ou au-delà de MAX_RUNTIME_FILE_PATHS chemins.
+	 * `callerFolder` est le dossier absolu du fichier qui fait l'appel ; un chemin qui commence par « / »
+	 * part de la racine. Les fichiers du propriétaire de l'IA seulement.
 	 */
-	public String runtimeFileContent(String callerPath, Object path) throws LeekRunException {
+	public String runtimeFileContent(String callerFolder, Object path) throws LeekRunException {
 		String name = path instanceof String s ? s : string(path);
-		String absolute = name.startsWith("/") ? name : callerPath.substring(0, callerPath.lastIndexOf('/') + 1) + name;
+		String absolute = name.startsWith("/") ? name : callerFolder + name;
+		return playerFile(absolute, name, () -> {
+			if (file == null) return null;
+			var resolved = file.getFolder().resolve(absolute);
+			return resolved == null ? null : new PlayerFile(resolved.getKey(), resolved.getCode());
+		});
+	}
+
+	/**
+	 * Lecture d'un fichier du joueur pendant le combat, commune à LeekScript et à JS / Python : une seule
+	 * recherche par chemin (`key`), payée FILE_LOOKUP_OPERATIONS, au plus MAX_RUNTIME_FILE_PATHS chemins ;
+	 * mêmes plafonds par fichier qu'à la compilation, et un total propre à l'exécution ; le contenu coûte
+	 * sa longueur en opérations, une fois par fichier. Null, avec un avertissement, s'il est introuvable
+	 * ou trop gros (une recherche qui échoue, un « .. » qui sort de la racine : introuvable).
+	 */
+	protected String playerFile(String key, String name, PlayerFileLookup lookup) throws LeekRunException {
 		if (readFiles == null) {
-			readFiles = new java.util.HashMap<>();
-			countedFiles = new java.util.HashSet<>();
+			readFiles = new HashMap<>();
+			countedFiles = new HashSet<>();
 		}
-		if (readFiles.containsKey(absolute)) return readFiles.get(absolute);
+		var cached = readFiles.get(key);
+		if (cached != null || readFiles.containsKey(key)) return cached;
 		if (readFiles.size() >= MAX_RUNTIME_FILE_PATHS) {
-			addSystemLog(AILog.WARNING, Error.FILE_NOT_FOUND, new Object[] { name });
+			playerFileWarning(Error.FILE_NOT_FOUND, name);
 			return null;
 		}
 		ops(FILE_LOOKUP_OPERATIONS);
-		AIFile resolved = null;
+		PlayerFile found = null;
 		try {
-			// Un « .. » qui sort de la racine n'y mène nulle part : introuvable
-			if (file != null) resolved = file.getFolder().resolve(absolute);
+			found = lookup.find();
 		} catch (Exception e) {}
-		String content = resolved == null ? null : resolved.getCode();
-		boolean counted = content != null && countedFiles.contains(resolved.getPath());
-		Error refusal = null;
-		if (content == null) {
-			refusal = Error.FILE_NOT_FOUND;
-		} else if (content.length() > leekscript.compiler.bloc.MainLeekBlock.MAX_FILE_CONTENT || (!counted && readFilesLength + content.length() > leekscript.compiler.bloc.MainLeekBlock.MAX_FILE_CONTENTS)) {
-			refusal = Error.FILE_TOO_LARGE;
+		String content = found == null ? null : found.content();
+		if (content != null && !countedFiles.contains(found.identity())) {
+			if (leekscript.compiler.bloc.MainLeekBlock.fileFits(content.length(), readFilesLength)) {
+				ops(content.length());
+				readFilesLength += content.length();
+				countedFiles.add(found.identity());
+			} else {
+				playerFileWarning(Error.FILE_TOO_LARGE, name);
+				content = null;
+			}
+		} else if (content == null) {
+			playerFileWarning(Error.FILE_NOT_FOUND, name);
 		}
-		if (refusal != null) {
-			addSystemLog(AILog.WARNING, refusal, new Object[] { name });
-			content = null;
-		} else if (!counted) {
-			// Le même fichier sous une autre écriture du chemin n'est ni recompté ni repayé
-			ops(content.length());
-			readFilesLength += content.length();
-			countedFiles.add(resolved.getPath());
-		}
-		readFiles.put(absolute, content);
+		readFiles.put(key, content);
 		return content;
+	}
+
+	/** Avertissement d'un fichier refusé (le journal et la trace du langage de l'IA). */
+	protected void playerFileWarning(Error error, String name) throws LeekRunException {
+		addSystemLog(AILog.WARNING, error, new Object[] { name });
 	}
 
 	public int getNextObjectID() {
