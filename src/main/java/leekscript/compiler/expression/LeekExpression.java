@@ -1474,6 +1474,9 @@ public class LeekExpression extends Expression {
 		if (mExpression1 != null) mExpression1.preAnalyze(compiler);
 		if (mExpression2 != null) mExpression2.preAnalyze(compiler);
 
+		// `@x` partage la boîte de x : une closure qui la capture ne peut pas en garder une copie
+		if (mOperator == Operators.REFERENCE && mExpression2 instanceof LeekVariable v && v.getDeclaration() != null) v.getDeclaration().setSharedBox();
+
 		var target = assignTarget();
 		// Une écriture dans une boucle périme ses affinages dès l'entrée (cf AbstractLeekBlock.invalidateLoopEffects)
 		if (target != null) compiler.getMainBlock().addPreAnalyzedWrite(target);

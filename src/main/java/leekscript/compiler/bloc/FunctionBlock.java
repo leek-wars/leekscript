@@ -670,7 +670,8 @@ public class FunctionBlock extends AbstractLeekBlock implements Annotatable, Tes
 					sb.append("final var u_").append(parameter).append(" = new Box<" + declaration.getType().getJavaName(mainblock.getVersion()) + ">(").append(writer.getAIThis()).append(", p_").append(parameter).append(");");
 				}
 			} else {
-				sb.append("var u_").append(parameter).append(" = ");
+				// Capturé par valeur : `final Long u_x = p_x;` (cf getSlotJavaName)
+				sb.append(declaration.getParameterDeclaration(mainblock.getVersion())).append(" u_").append(parameter).append(" = ");
 				if (mReferences.get(i)) {
 					sb.append("(p_").append(parameter).append(" instanceof Box) ? (Box) p_").append(parameter).append(" : new Box(" + writer.getAIThis());
 					if (v1) {
@@ -692,6 +693,9 @@ public class FunctionBlock extends AbstractLeekBlock implements Annotatable, Tes
 				}
 			}
 		}
+		// Les opérations des Box que les paramètres capturés par valeur n'ont plus
+		int byValue = countCapturedByValue(mParameterDeclarations, paramCount);
+		if (byValue > 0 && writer.isOperationsEnabled()) sb.append("ops(").append(byValue).append(");");
 		writer.addLine(sb.toString(), getLocation());
 
 		// Paramètres avec valeur par défaut (non passés en argument)
@@ -714,9 +718,12 @@ public class FunctionBlock extends AbstractLeekBlock implements Annotatable, Tes
 					writer.addLine(");");
 				} else {
 					// Type explicite : `var u_x = null;` n'est pas inférable par javac.
-					writer.addCode(declaration.getType().getJavaPrimitiveName(mainblock.getVersion()) + " u_" + parameter + " = ");
+					boolean slotByValue = declaration.isCapturedByValue();
+					writer.addCode((slotByValue ? "final " : "") + declaration.getSlotJavaName(mainblock.getVersion()) + " u_" + parameter + " = ");
 					writer.compileDefaultValue(mainblock, i, defaultValue, declaration.getType());
-					writer.addLine(";");
+					writer.addCode(";");
+					if (slotByValue) writer.addCounter(1);
+					writer.addLine("");
 				}
 				writer.addCounter(defaultValue.operations);
 			}
@@ -730,6 +737,13 @@ public class FunctionBlock extends AbstractLeekBlock implements Annotatable, Tes
 		writer.addLine("}");
 	}
 
+
+	/** Nombre des `count` premiers paramètres capturés par valeur : chacun coûte l'opération de la Box qu'il n'a plus. */
+	public static int countCapturedByValue(List<LeekVariableDeclarationInstruction> declarations, int count) {
+		int n = 0;
+		for (int i = 0; i < count; i++) if (declarations.get(i).isCapturedByValue()) n++;
+		return n;
+	}
 
 	/** Les paramètres Java de l'arité `paramCount` (cf writeJavaCodeForArity). */
 	public List<Class<?>> bytecodeParameters(BytecodeWriter writer, int paramCount) {
@@ -804,10 +818,17 @@ public class FunctionBlock extends AbstractLeekBlock implements Annotatable, Tes
 					// `var u_x = new Box<T>(ai, copy(p_x));`
 					var box = writer.declare(declaration, Box, mParameters.get(i), writer.boxGeneric(Box, javaName));
 					writer.emitStatement(new JExpr.Assign(box, new JExpr.New(Box, List.of(writer.aiThis(), JExpr.call("copy", p)))));
+				} else if (declaration.hasBoxedSlot()) {
+					// Capturé par valeur : `final Long u_x = p_x;`
+					var local = writer.declare(declaration, writer.slotClass(declaration), mParameters.get(i), writer.genericNamed(declaration.getSlotJavaName(mainblock.getVersion())));
+					writer.emitStatement(new JExpr.Assign(local, p));
 				} else {
 					writer.alias(declaration, BytecodeWriter.parameterSlot(parameters, i), parameters.get(i), mParameters.get(i), writer.genericNamed(declaration.getType().getJavaPrimitiveName(mainblock.getVersion())));
 				}
 			}
+			// Les opérations des Box que les paramètres capturés par valeur n'ont plus
+			int byValue = countCapturedByValue(mParameterDeclarations, paramCount);
+			if (byValue > 0) writer.counter(byValue);
 			// Paramètres absents : leur valeur par défaut, chacune sur sa ligne Java sans ligne LeekScript ;
 			// ses opérations ouvrent la ligne suivante (celles du dernier, la 1re instruction du corps)
 			int previousOps = -1;
@@ -832,8 +853,9 @@ public class FunctionBlock extends AbstractLeekBlock implements Annotatable, Tes
 					writer.emitStatement(new JExpr.Assign(box, new JExpr.New(Box, List.of(writer.aiThis(), writer.expr(mainblock, defaultValue)))));
 					continue;
 				}
-				var local = writer.declare(declaration, writer.primitiveClass(declaration.getType()), mParameters.get(i));
+				var local = writer.declare(declaration, writer.slotClass(declaration), mParameters.get(i));
 				writer.emitStatement(new JExpr.Assign(local, writer.compileDefaultValue(mainblock, i, defaultValue, declaration.getType())));
+				if (declaration.isCapturedByValue()) writer.counter(1);
 			}
 			writer.pendingLine();
 			if (previousOps >= 0) writer.counter(previousOps);

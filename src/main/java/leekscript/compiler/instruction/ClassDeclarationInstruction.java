@@ -18,6 +18,7 @@ import leekscript.compiler.Location;
 import leekscript.compiler.WordCompiler;
 import leekscript.compiler.AnalyzeError.AnalyzeErrorLevel;
 import leekscript.compiler.bloc.ClassMethodBlock;
+import leekscript.compiler.bloc.FunctionBlock;
 import leekscript.compiler.bloc.MainLeekBlock;
 import leekscript.compiler.exceptions.LeekCompilerException;
 import leekscript.compiler.expression.ConstantFolder;
@@ -871,7 +872,7 @@ public class ClassDeclarationInstruction extends LeekInstruction implements leek
 			writer.addCode("private Object " + className + "$body_" + bodyBlock.getMaxParameters() + "(");
 			for (int a = 0; a < bodyBlock.getMaxParameters(); ++a) {
 				var arg = bodyBlock.getParametersDeclarations().get(a);
-				var letter = arg.isCaptured() ? "p" : "u";
+				var letter = parameterPrefix(arg);
 				if (a > 0) writer.addCode(", ");
 				writer.addCode(arg.getType().getJavaPrimitiveName(mainblock.getVersion()));
 				writer.addCode(" " + letter + "_" + arg.getToken());
@@ -879,12 +880,15 @@ public class ClassDeclarationInstruction extends LeekInstruction implements leek
 			writer.addLine(") throws LeekRunException {");
 
 			// Captures : box les paramètres capturés
+			writeByValueOperations(writer, bodyBlock, bodyBlock.getMaxParameters());
 			for (int a = 0; a < bodyBlock.getParametersDeclarations().size(); ++a) {
 				var arg = bodyBlock.getParametersDeclarations().get(a);
 				if (arg.isCaptured()) {
 					writer.addCode("final var u_" + arg.getToken() + " = new Box<" + arg.getType().getJavaName(mainblock.getVersion()) + ">(" + writer.getAIThis() + ", ");
 					writer.addCode("p_" + arg.getToken());
 					writer.addLine(");");
+				} else if (arg.isCapturedByValue()) {
+					writeByValueSlot(mainblock, writer, arg);
 				}
 			}
 
@@ -906,7 +910,7 @@ public class ClassDeclarationInstruction extends LeekInstruction implements leek
 			if (block != null) {
 				for (int a = 0; a < construct.getKey(); ++a) {
 					var arg = block.getParametersDeclarations().get(a);
-					var letter = arg.isCaptured() ? "p" : "u";
+					var letter = parameterPrefix(arg);
 					if (a > 0) writer.addCode(", ");
 					writer.addCode(arg.getType().getJavaPrimitiveName(mainblock.getVersion()));
 					writer.addCode(" " + letter + "_" + arg.getToken());
@@ -921,6 +925,7 @@ public class ClassDeclarationInstruction extends LeekInstruction implements leek
 			// Émis dans l'ordre pour qu'une valeur par défaut puisse référencer
 			// les paramètres précédents (ex: constructor(x = 1, y = x)).
 			if (block != null) {
+				writeByValueOperations(writer, block, construct.getKey());
 				for (int a = 0; a < block.getParametersDeclarations().size(); ++a) {
 					var arg = block.getParametersDeclarations().get(a);
 					if (arg.isCaptured()) {
@@ -936,11 +941,15 @@ public class ClassDeclarationInstruction extends LeekInstruction implements leek
 						if (a >= construct.getKey()) {
 							var defaultValue = block.getDefaultValues().get(a);
 							// Nom primitif (real/int/bool) : `double u_x` et non `Double u_x`, que
-							// l'initialisation par un `long` ferait crasher.
-							writer.addCode("final " + arg.getType().getJavaPrimitiveName(mainblock.getVersion()) + " u_" + arg.getName() + " = ");
+							// l'initialisation par un `long` ferait crasher. Capturé par valeur, la boîte
+							// (`Double u_x`, cf getSlotJavaName) : compileDefaultValue convertit au type.
+							writer.addCode("final " + arg.getSlotJavaName(mainblock.getVersion()) + " u_" + arg.getName() + " = ");
 							writer.compileDefaultValue(mainblock, a, defaultValue, arg.getType());
 							writer.addLine(";");
+							if (arg.isCapturedByValue()) writer.addCounter(1);
 							writer.addCounter(defaultValue.operations);
+						} else if (arg.isCapturedByValue()) {
+							writeByValueSlot(mainblock, writer, arg);
 						}
 					}
 				}
@@ -984,7 +993,7 @@ public class ClassDeclarationInstruction extends LeekInstruction implements leek
 				writer.addCode("public " + block.getType().returnType().getJavaPrimitiveName(mainblock.getVersion()) + " u_" + methodName + "(");
 				for (int a = 0; a < version.getKey(); ++a) {
 					var arg = block.getParametersDeclarations().get(a);
-					var letter = arg.isCaptured() ? "p" : "u";
+					var letter = parameterPrefix(arg);
 					if (a > 0) writer.addCode(", ");
 					writer.addCode(arg.getType().getJavaPrimitiveName(mainblock.getVersion()));
 					writer.addCode(" " + letter + "_" + arg.getToken());
@@ -995,6 +1004,7 @@ public class ClassDeclarationInstruction extends LeekInstruction implements leek
 				}
 
 				// Captures
+				writeByValueOperations(writer, block, version.getKey());
 				for (int a = 0; a < block.getParametersDeclarations().size(); ++a) {
 					var arg = block.getParametersDeclarations().get(a);
 					if (arg.isCaptured()) {
@@ -1011,11 +1021,15 @@ public class ClassDeclarationInstruction extends LeekInstruction implements leek
 						if (a >= version.getKey()) {
 							var defaultValue = block.getDefaultValues().get(a);
 							// Nom primitif (real/int/bool) : `double u_x` et non `Double u_x`, que
-							// l'initialisation par un `long` ferait crasher.
-							writer.addCode("final " + arg.getType().getJavaPrimitiveName(mainblock.getVersion()) + " u_" + arg.getName() + " = ");
+							// l'initialisation par un `long` ferait crasher. Capturé par valeur, la boîte
+							// (`Double u_x`, cf getSlotJavaName) : compileDefaultValue convertit au type.
+							writer.addCode("final " + arg.getSlotJavaName(mainblock.getVersion()) + " u_" + arg.getName() + " = ");
 							writer.compileDefaultValue(mainblock, a, defaultValue, arg.getType());
 							writer.addLine(";");
+							if (arg.isCapturedByValue()) writer.addCounter(1);
 							writer.addCounter(defaultValue.operations);
+						} else if (arg.isCapturedByValue()) {
+							writeByValueSlot(mainblock, writer, arg);
 						}
 					}
 				}
@@ -1070,7 +1084,7 @@ public class ClassDeclarationInstruction extends LeekInstruction implements leek
 				for (int a = 0; a < version.getKey(); ++a) {
 					var arg = block.getParametersDeclarations().get(a);
 					if (i++ > 0) writer.addCode(", ");
-					var letter = arg.isCaptured() ? "p" : "u";
+					var letter = parameterPrefix(arg);
 					writer.addCode(arg.getType().getJavaPrimitiveName(mainblock.getVersion()));
 					writer.addCode(" " + letter + "_" + arg.getToken());
 				}
@@ -1080,6 +1094,7 @@ public class ClassDeclarationInstruction extends LeekInstruction implements leek
 				}
 
 				// Captures
+				writeByValueOperations(writer, block, version.getKey());
 				for (int a = 0; a < block.getParametersDeclarations().size(); ++a) {
 					var arg = block.getParametersDeclarations().get(a);
 					if (arg.isCaptured()) {
@@ -1096,11 +1111,15 @@ public class ClassDeclarationInstruction extends LeekInstruction implements leek
 						if (a >= version.getKey()) {
 							var defaultValue = block.getDefaultValues().get(a);
 							// Nom primitif (real/int/bool) : `double u_x` et non `Double u_x`, que
-							// l'initialisation par un `long` ferait crasher.
-							writer.addCode("final " + arg.getType().getJavaPrimitiveName(mainblock.getVersion()) + " u_" + arg.getName() + " = ");
+							// l'initialisation par un `long` ferait crasher. Capturé par valeur, la boîte
+							// (`Double u_x`, cf getSlotJavaName) : compileDefaultValue convertit au type.
+							writer.addCode("final " + arg.getSlotJavaName(mainblock.getVersion()) + " u_" + arg.getName() + " = ");
 							writer.compileDefaultValue(mainblock, a, defaultValue, arg.getType());
 							writer.addLine(";");
+							if (arg.isCapturedByValue()) writer.addCounter(1);
 							writer.addCounter(defaultValue.operations);
+						} else if (arg.isCapturedByValue()) {
+							writeByValueSlot(mainblock, writer, arg);
 						}
 					}
 				}
@@ -1539,12 +1558,31 @@ public class ClassDeclarationInstruction extends LeekInstruction implements leek
 		return new ClassStubs.ClassSpec(owner, name, superName, fieldSpecs, methodSpecs, List.of(List.of(), List.of(name, "int")));
 	}
 
+	/** Nom Java d'un paramètre dans la signature : `p_x` s'il est recopié dans un emplacement `u_x` (Box, ou boîte d'un primitif capturé par valeur). */
+	private static String parameterPrefix(LeekVariableDeclarationInstruction arg) {
+		return arg.isCaptured() || arg.hasBoxedSlot() ? "p" : "u";
+	}
+
+	/** Paramètre reçu, primitif capturé par valeur : `final Long u_x = p_x;` (cf getSlotJavaName). */
+	private static void writeByValueSlot(MainLeekBlock mainblock, JavaWriter writer, LeekVariableDeclarationInstruction arg) {
+		if (arg.hasBoxedSlot()) writer.addCode("final " + arg.getSlotJavaName(mainblock.getVersion()) + " u_" + arg.getName() + " = p_" + arg.getName() + ";");
+	}
+
+	/** Les opérations des Box que les `count` paramètres reçus capturés par valeur n'ont plus, avant les valeurs par défaut. */
+	private static void writeByValueOperations(JavaWriter writer, ClassMethodBlock block, int count) {
+		int n = FunctionBlock.countCapturedByValue(block.getParametersDeclarations(), count);
+		if (n > 0) writer.addCounter(n);
+	}
+
 	/**
 	 * Paramètres d'une méthode : les `count` premiers lus dans leurs emplacements, les suivants
 	 * initialisés par leur valeur par défaut (`final T u_x = …;` puis ses opérations).
 	 */
 	private static void bytecodeArguments(MainLeekBlock mainblock, BytecodeWriter writer, ClassMethodBlock block, int count, List<Class<?>> parameters) {
 		var declarations = block.getParametersDeclarations();
+		// Les opérations des Box que les paramètres reçus capturés par valeur n'ont plus (cf writeByValueOperations)
+		int byValue = FunctionBlock.countCapturedByValue(declarations, count);
+		if (byValue > 0) writer.counter(byValue);
 		for (int a = 0; a < declarations.size(); a++) {
 			var arg = declarations.get(a);
 			if (arg.isCaptured()) {
@@ -1562,12 +1600,18 @@ public class ClassDeclarationInstruction extends LeekInstruction implements leek
 				writer.emitStatement(new JExpr.Assign(box, new JExpr.New(leekscript.runner.values.Box.class, boxArgs)));
 				continue;
 			}
-			if (a < count) {
+			if (a < count && arg.hasBoxedSlot()) {
+				// Primitif capturé par valeur : `final Long u_x = p_x;`
+				var p = writer.alias(new Object(), BytecodeWriter.parameterSlot(parameters, a), parameters.get(a), "p_" + arg.getName());
+				var local = writer.declare(arg, writer.slotClass(arg), arg.getName(), writer.genericNamed(arg.getSlotJavaName(mainblock.getVersion())));
+				writer.emitStatement(new JExpr.Assign(local, new JExpr.Read(p)));
+			} else if (a < count) {
 				writer.alias(arg, BytecodeWriter.parameterSlot(parameters, a), parameters.get(a), arg.getName(), writer.genericNamed(arg.getType().getJavaPrimitiveName(mainblock.getVersion())));
 			} else {
 				var defaultValue = block.getDefaultValues().get(a);
-				var local = writer.declare(arg, writer.primitiveClass(arg.getType()), arg.getName());
+				var local = writer.declare(arg, writer.slotClass(arg), arg.getName());
 				writer.emitStatement(new JExpr.Assign(local, writer.compileDefaultValue(mainblock, a, defaultValue, arg.getType())));
+				if (arg.isCapturedByValue()) writer.counter(1);
 				writer.counter(defaultValue.operations);
 			}
 		}

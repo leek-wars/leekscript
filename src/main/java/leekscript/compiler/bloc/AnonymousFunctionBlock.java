@@ -78,6 +78,7 @@ public class AnonymousFunctionBlock extends AbstractLeekBlock {
 		var type = leekType == null ? Type.ANY : leekType.getType();
 		var declaration = new LeekVariableDeclarationInstruction(compiler, token, this, type);
 		declaration.setDeclaredType(leekType);
+		if (is_reference) declaration.setSharedBox();
 		mParameterDeclarations.add(declaration);
 		addVariable(new LeekVariable(token, VariableType.ARGUMENT, type, declaration));
 		this.type.add_argument(type, false);
@@ -151,7 +152,8 @@ public class AnonymousFunctionBlock extends AbstractLeekBlock {
 				sb.append("new Box(" + writer.getAIThis() + ", ");
 				sb.append(getArgument(i, writer, mainblock) + "));");
 			} else {
-				sb.append("var u_").append(parameter).append(" = ");
+				// Capturé par valeur : `final Long u_x = …;` (cf getSlotJavaName)
+				sb.append(declaration.getParameterDeclaration(mainblock.getVersion())).append(" u_").append(parameter).append(" = ");
 
 				if (mainblock.getWordCompiler().getVersion() >= 2) {
 					sb.append(getArgument(i, writer, mainblock) + ";");
@@ -165,6 +167,9 @@ public class AnonymousFunctionBlock extends AbstractLeekBlock {
 				}
 			}
 		}
+		// Les opérations des Box que les paramètres capturés par valeur n'ont plus
+		int byValue = FunctionBlock.countCapturedByValue(mParameterDeclarations, mParameters.size());
+		if (byValue > 0 && writer.isOperationsEnabled()) sb.append("ops(").append(byValue).append(");");
 		writer.addLine(sb.toString(), getLocation());
 		writer.addCounter(1);
 		super.writeJavaCode(mainblock, writer, false);
@@ -212,10 +217,12 @@ public class AnonymousFunctionBlock extends AbstractLeekBlock {
 			} else {
 				var declared = declaration.getType();
 				var generic = declared != Type.ANY ? writer.genericNamed(declared.getJavaName(mainblock.getVersion())) : null;
-				var local = writer.declare(declaration, writer.typeOf(argument), mParameters.get(i), generic);
+				var local = writer.declare(declaration, declaration.hasBoxedSlot() ? writer.slotClass(declaration) : writer.typeOf(argument), mParameters.get(i), generic);
 				writer.emitStatement(new JExpr.Assign(local, argument));
 			}
 		}
+		int byValue = FunctionBlock.countCapturedByValue(mParameterDeclarations, mParameters.size());
+		if (byValue > 0) writer.counter(byValue);
 		writer.pendingLine();
 		writer.counter(1);
 		writeBlockBytecode(mainblock, writer);

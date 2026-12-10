@@ -57,6 +57,9 @@ public enum LanguageFeature {
 	/** L'affinage du type d'un champ ne survit pas à un appel qui a pu le réassigner. */
 	SAFE_FIELD_NARROWING(5),
 
+	/** Une variable capturée par une closure et jamais réécrite y est copiée, sans Box (même compte d'opérations). */
+	CAPTURE_BY_VALUE(5),
+
 	/** Un constructeur qui appelle {@code super(...)} n'appelle pas en plus le constructeur sans argument du parent. */
 	EXPLICIT_SUPER_CONSTRUCTOR(5),
 

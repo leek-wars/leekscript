@@ -336,6 +336,8 @@ public class LeekVariable extends Expression {
 			if (v.hasAnnotation(Annotation.DEPRECATED)) {
 				compiler.addError(new AnalyzeError(token, AnalyzeErrorLevel.WARNING, Error.ANNOTATION_DEPRECATED_CALL, new String[] { v.getName() }));
 			}
+			// Lue dans sa propre valeur (`var f = function() { … f() … }`) : la closure la lit avant qu'elle soit posée
+			if (v.getDeclaration() != null && v.getDeclaration().isInitializing()) v.getDeclaration().setSharedBox();
 			if (v.getDeclaration() != null && v.getDeclaration().getFunction() != compiler.getCurrentFunction()) {
 				v.getDeclaration().setCaptured();
 				if (v.isReassigned()) v.trackNarrowing(compiler.getMainBlock());
@@ -525,7 +527,10 @@ public class LeekVariable extends Expression {
 	 * Variable déclarée, réécrite quelque part après sa déclaration (affectation, incrément,
 	 * itérateur d'un foreach sans `var`). Posé au preAnalyze, donc connu de toute l'analyse.
 	 */
-	public void setReassigned() { flags |= REASSIGNED; }
+	public void setReassigned() {
+		flags |= REASSIGNED;
+		if (declaration != null) declaration.setSharedBox();
+	}
 	public boolean isReassigned() { return (flags & REASSIGNED) != 0; }
 
 	/**

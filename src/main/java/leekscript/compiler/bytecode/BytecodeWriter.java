@@ -26,6 +26,7 @@ import leekscript.common.LanguageFeature;
 import leekscript.common.Type;
 import leekscript.compiler.Options;
 import leekscript.compiler.bloc.MainLeekBlock;
+import leekscript.compiler.instruction.LeekVariableDeclarationInstruction;
 import leekscript.compiler.expression.Expression;
 
 /**
@@ -160,6 +161,9 @@ public class BytecodeWriter {
 	private MethodState method = new MethodState();
 	private CodeBuilder cb;
 	private final IdentityHashMap<Object, LocalVar> locals = new IdentityHashMap<>();
+	// Locales des variables capturées par valeur, et si leur unique écriture (la déclaration) a eu lieu :
+	// une autre, que l'analyse aurait manquée, copierait une valeur périmée dans les closures (cf store)
+	private final IdentityHashMap<LocalVar, Boolean> finalLocals = new IdentityHashMap<>();
 
 	/** Cibles de break / continue des boucles englobantes. */
 	public record Loop(Label breakLabel, Label continueLabel) {}
@@ -522,6 +526,8 @@ public class BytecodeWriter {
 	public LocalVar alias(Object declaration, int slot, Class<?> type, String name, GType generic) {
 		var v = new LocalVar(slot, type, name, method, generic);
 		locals.put(declaration, v);
+		// Un paramètre est déjà écrit
+		if (declaration instanceof LeekVariableDeclarationInstruction d && d.isCapturedByValue()) finalLocals.put(v, true);
 		return v;
 	}
 
@@ -782,6 +788,7 @@ public class BytecodeWriter {
 		var v = new LocalVar(method.nextSlot, type, name, method, generic);
 		method.nextSlot += TypeKind.from(JTypes.desc(type)).slotSize();
 		locals.put(declaration, v);
+		if (declaration instanceof LeekVariableDeclarationInstruction d && d.isCapturedByValue()) finalLocals.put(v, false);
 		return v;
 	}
 
@@ -1549,6 +1556,7 @@ public class BytecodeWriter {
 		var k = kind(v.type());
 		switch (v) {
 			case LocalVar l -> {
+				if (finalLocals.replace(l, true) == Boolean.TRUE) throw new Unsupported("écriture d'une variable capturée par valeur");
 				if (keep) { if (k.slotSize() == 2) cb.dup2(); else cb.dup(); }
 				cb.storeLocal(k, l.slot());
 			}
@@ -2312,6 +2320,11 @@ public class BytecodeWriter {
 	/** Classe Java du type LeekScript, telle que JavaWriter l'écrit (getJavaPrimitiveName). */
 	public Class<?> primitiveClass(Type type) {
 		return typeNamed(type.getJavaPrimitiveName(version));
+	}
+
+	/** Classe de l'emplacement d'une locale ou d'un paramètre hors Box (cf LeekVariableDeclarationInstruction.getSlotJavaName). */
+	public Class<?> slotClass(LeekVariableDeclarationInstruction declaration) {
+		return typeNamed(declaration.getSlotJavaName(version));
 	}
 
 	/** Classe Java boxée du type LeekScript (getJavaName). */

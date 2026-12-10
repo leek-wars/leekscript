@@ -854,4 +854,49 @@ public class TestFunction extends TestCommon {
 		code("var f = function() { var g = max return g(1, 7) == 7 } return f()").equals("true");
 		code("var f = abs var g = abs return f == g").equals("true");
 	}
+
+	@Test
+	public void testCaptureByValue() throws Exception {
+		section("Capture par valeur (v5) : mêmes résultats et opérations qu'avec une Box");
+		var make = "function make(a, b) { var c = a + b var f = function(x) { return [a, b, c, x] } return f } return make(3, 400)(1000)";
+		code_v4_(make).equals("[3, 400, 403, 1000]");
+		code_v4_(make).ops(15);
+		// Réécrite dans la closure ou après sa création : la Box reste partagée
+		code_v4_("function counter(n) { var inc = function() { n += 1 return n } inc() inc() return n } return counter(5)").equals("7");
+		code_v4_("function counter(n) { var inc = function() { n += 1 return n } inc() inc() return n } return counter(5)").ops(7);
+		code_v4_("function g(a) { var b = a * 2 var f = function() { return [a, b] } b = 100 return f() } return g(3)").equals("[3, 100]");
+		code_v4_("function g(a) { var b = a * 2 var f = function() { return [a, b] } b = 100 return f() } return g(3)").ops(12);
+		// Closures imbriquées
+		var outer = "function outer(p, q) { var r = p + q return function(x) { var s = x * 2 return function(y) { return [p, q, r, s, x, y] } } } return outer(1000, 2)(3)(4)";
+		code_v4_(outer).equals("[1000, 2, 1002, 6, 3, 4]");
+		code_v4_(outer).ops(23);
+		// Valeur par défaut
+		code_v4_("function d(a, b = 7) { return function() { return [a, b] } } return [d(1)(), d(1, 500)()]").equals("[[1, 7], [1, 500]]");
+		code_v4_("function d(a, b = 7) { return function() { return [a, b] } } return [d(1)(), d(1, 500)()]").ops(20);
+		// Constructeur (paramètre recopié dans init puis dans le corps), méthode, méthode statique
+		var classe = "class P { x constructor(a, b = 2) { var f = function() { return a * b } this.x = f() } m(k, l = 3) { return function() { return k + l + this.x } } static s(u) { return function() { return u } } } var p = new P(500) return [p.x, p.m(1)(), P.s(700)()]";
+		code_v4_(classe).equals("[1000, 1004, 700]");
+		code_v4_(classe).ops(31);
+		// Une variable par tour de boucle
+		code_v5_("var fs = [] for (var i = 0; i < 3; i++) { var j = i * 1000 fs.push(function() { return j }) } return [fs[0](), fs[1](), fs[2]()]").equals("[0, 1000, 2000]");
+		code_v5_("var fs = [] for (var i = 0; i < 3; i++) { var j = i * 1000 fs.push(function() { return j }) } return [fs[0](), fs[1](), fs[2]()]").ops(39);
+		// Typés : le primitif est emballé une fois, ses closures en partagent la référence
+		var typed = "function make(integer a, real b) { integer c = a * 2 var f = function(integer x) { return [a, b, c, x] } return f } return make(300, 1.5)(1000)";
+		code_strict_v5_(typed).equals("[300, 1.5, 600, 1000]");
+		code_strict_v5_(typed).ops(16);
+		// Un réel initialisé par un entier reste un réel une fois capturé, comme sans capture
+		code_strict_v5_("real r = 3 integer i = 2 real s = i var f = function() { return [r, s] } return f()").equals("[3.0, 2.0]");
+		// Gardent leur Box : fonction qui s'appelle par sa variable, `@x`, foreach sans `var`
+		code_v5_("var fib = function(n) { return n < 2 ? n : fib(n - 1) + fib(n - 2) } var g = function() { return fib(10) } return g()").equals("55");
+		code_v5_("function h() { var fact = function(n) { return n <= 1 ? 1 : n * fact(n - 1) } return fact(10) } return h()").equals("3628800");
+		code_v5_("var u = 300 var w = @u var f = function() { return [u, w] } return f()").equals("[300, 300]");
+		code_v5_("var x = 0 var f = function() { return x } for (x in [1, 2, 3]) {} return f()").equals("3");
+		// Une fonction capturée qui ne se lit pas elle-même passe par valeur
+		code_v5_("var dbl = function(x) { return x * 2 } var g = function(y) { return dbl(y) + 1 } return g(20)").equals("41");
+		// Défauts réels (fonction, méthode, méthode statique, constructeur) et comparaison de deux entiers emballés
+		code_strict_v5_("function d(real b = 2) { return function() { return b } } return d()()").equals("2.0");
+		code_strict_v5_("class R { m(real b = 2) { return function() { return b } } static s(real c = 3) { return function() { return c } } constructor(real z = 4) { var t = function() { return z } this.v = t() } v } return [new R().m()(), R.s()(), new R().v]").equals("[2.0, 3.0, 4.0]");
+		code_strict_v5_("function e(integer a, integer b) { return function() { return [a == b, a === b, a != b] } } return [e(1000, 1000)(), e(1000, 1001)()]").equals("[[true, true, false], [false, false, true]]");
+		code_v5_("function e(a, b) { return function() { return [a == b, a === b] } } return e(1000, 1000)()").equals("[true, true]");
+	}
 }

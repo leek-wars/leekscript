@@ -36,6 +36,13 @@ public class LeekVariableDeclarationInstruction extends LeekInstruction implemen
 	private final Token token;
 	private Expression mValue = null;
 	private boolean captured = false;
+	// Écrite après sa déclaration (cf LeekVariable.setReassigned), ou partagée par référence
+	// (`@x`, `var y = @x`, paramètre `@x`), ou lue dans sa propre valeur (fonction qui
+	// s'appelle par sa variable) : sa capture garde une Box (cf isCapturedByValue)
+	private boolean sharedBox = false;
+	// Valeur en cours d'analyse, la variable déjà déclarée (cf preAnalyze) : une lecture y est une auto-référence
+	private boolean initializing = false;
+	private final boolean valueCapture;
 	private AbstractLeekBlock function;
 	private boolean box = false;
 	private boolean iterator = false;
@@ -52,6 +59,7 @@ public class LeekVariableDeclarationInstruction extends LeekInstruction implemen
 		this.token = token;
 		this.function = function;
 		this.box = compiler.getVersion() == 1;
+		this.valueCapture = LanguageFeature.CAPTURE_BY_VALUE.enabledIn(compiler.getVersion());
 		this.type = type;
 	}
 
@@ -59,6 +67,7 @@ public class LeekVariableDeclarationInstruction extends LeekInstruction implemen
 		this.token = token;
 		this.function = function;
 		this.box = compiler.getVersion() == 1;
+		this.valueCapture = LanguageFeature.CAPTURE_BY_VALUE.enabledIn(compiler.getVersion());
 		this.type = leekType == null ? Type.ANY : leekType.getType();
 		this.leekType = leekType;
 	}
@@ -106,7 +115,7 @@ public class LeekVariableDeclarationInstruction extends LeekInstruction implemen
 	}
 
 	public boolean isBox() {
-		return this.box || this.captured;
+		return this.box || isCaptured();
 	}
 
 	public boolean isWrapper() {
@@ -138,9 +147,26 @@ public class LeekVariableDeclarationInstruction extends LeekInstruction implemen
 		return iterator;
 	}
 
-	/** Itérateur de foreach dont l'emplacement Java est la boîte d'un primitif (cf getIteratorJavaName). */
+	/**
+	 * Emplacement Java qui est la boîte d'un primitif : itérateur de foreach (cf getIteratorJavaName),
+	 * ou primitif capturé par valeur (cf getSlotJavaName).
+	 */
 	public boolean hasBoxedSlot() {
-		return iterator && variable.getType().isPrimitive();
+		return iterator ? variable.getType().isPrimitive() : type.isPrimitive() && isCapturedByValue();
+	}
+
+	/**
+	 * Type Java de l'emplacement d'une locale ou d'un paramètre hors Box : primitif, sauf capturé par
+	 * valeur (`Long u_x`) : ses closures en gardent la référence (4 octets) et non une copie du
+	 * primitif (8 octets) dans chacune, et le nombre n'est emballé qu'une fois.
+	 */
+	public String getSlotJavaName(int version) {
+		return hasBoxedSlot() ? type.getJavaName(version) : type.getJavaPrimitiveName(version);
+	}
+
+	/** Début de la déclaration Java d'un paramètre recopié dans `u_x` : `final Long`, `final Object`… ou `var`. */
+	public String getParameterDeclaration(int version) {
+		return isCapturedByValue() ? "final " + getSlotJavaName(version) : "var";
 	}
 
 	@Override
@@ -154,7 +180,7 @@ public class LeekVariableDeclarationInstruction extends LeekInstruction implemen
 
 	@Override
 	public void writeJavaCode(MainLeekBlock mainblock, JavaWriter writer, boolean parenthesis) {
-		if (this.captured) {
+		if (isCaptured()) {
 			if (mValue != null && mValue.trim() instanceof LeekAnonymousFunction) {
 				writer.addCode("final var u_" + token.getWord() + " = new Wrapper<" + type.getJavaName(mainblock.getVersion()) + ">(new Box(" + writer.getAIThis() + ", null)); u_" + token.getWord() + ".set(");
 				mValue.writeJavaCode(mainblock, writer, false);
@@ -228,7 +254,9 @@ public class LeekVariableDeclarationInstruction extends LeekInstruction implemen
 					writer.addLine(");", getLocation());
 				}
 			} else {
-				writer.addCode(this.type.getJavaPrimitiveName(mainblock.getVersion()));
+				// Capturée par valeur : `final` fait refuser par javac toute écriture que l'analyse aurait manquée
+				if (isCapturedByValue()) writer.addCode("final ");
+				writer.addCode(getSlotJavaName(mainblock.getVersion()));
 				writer.addCode(" u_" + token.getWord() + " = ");
 				// Sous ops(), un type référence est casté ici : la valeur peut rester un Object
 				var castHere = writer.isOperationsEnabled() && this.type != Type.ANY && !this.type.isPrimitive();
@@ -313,7 +341,7 @@ public class LeekVariableDeclarationInstruction extends LeekInstruction implemen
 			return;
 		}
 		writer.line(getLocation());
-		if (this.captured) {
+		if (isCaptured()) {
 			if (mValue instanceof LeekExpression e && e.getOperator() == Operators.REFERENCE) {
 				writeCapturedReferenceBytecode(mainblock, writer, e.getExpression2());
 				return;
@@ -347,7 +375,7 @@ public class LeekVariableDeclarationInstruction extends LeekInstruction implemen
 			if (castHere) value = new JExpr.Cast(javaType, value);
 		}
 		// Déclarée après sa valeur : `var x = x` lit l'ancienne variable, comme en Java
-		var local = writer.declare(this, javaType, token.getWord(), writer.genericNamed(this.type.getJavaPrimitiveName(mainblock.getVersion())));
+		var local = writer.declare(this, writer.slotClass(this), token.getWord(), writer.genericNamed(getSlotJavaName(mainblock.getVersion())));
 		writer.emitStatement(new JExpr.Assign(local, value));
 	}
 
@@ -360,8 +388,28 @@ public class LeekVariableDeclarationInstruction extends LeekInstruction implemen
 		return this.function;
 	}
 
+	/** Capturée par une closure et rangée dans une Box que les closures partagent (cf isCapturedByValue). */
 	public boolean isCaptured() {
-		return captured;
+		return captured && !isCapturedByValue();
+	}
+
+	/**
+	 * v5 : capturée par une closure mais jamais réécrite ni partagée par référence, comme une
+	 * variable effectivement finale en Java : la closure en garde une copie (champ `val$` de sa
+	 * classe), sans Box. Le Box coûtait une opération à sa création : son site en écrit une à la
+	 * place.
+	 */
+	public boolean isCapturedByValue() {
+		return captured && valueCapture && !box && !iterator && !sharedBox;
+	}
+
+	/** Réécrite, partagée par référence (`@x`) ou lue dans sa propre valeur : sa capture garde une Box. */
+	public void setSharedBox() {
+		this.sharedBox = true;
+	}
+
+	public boolean isInitializing() {
+		return initializing;
 	}
 
 	@Override
@@ -373,9 +421,14 @@ public class LeekVariableDeclarationInstruction extends LeekInstruction implemen
 	public void preAnalyze(WordCompiler compiler) throws LeekCompilerException {
 		// System.out.println("VD preAnalyze " + token.getWord());
 		this.function = compiler.getCurrentFunction();
+		if (mValue instanceof LeekExpression e && e.getOperator() == Operators.REFERENCE) setSharedBox();
 		if (mValue != null && mValue.getType() instanceof FunctionType) {
+			// Déclarée avant sa valeur : une closure de la valeur qui la lit (fonction récursive) la lirait
+			// avant qu'elle ne soit posée, cf LeekVariable.preAnalyze
 			registerVariable(compiler, this.type);
+			initializing = true;
 			mValue.preAnalyze(compiler);
+			initializing = false;
 		} else {
 			if (mValue != null) mValue.preAnalyze(compiler);
 			registerVariable(compiler, this.type);
