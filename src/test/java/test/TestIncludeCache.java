@@ -164,6 +164,35 @@ public class TestIncludeCache {
 	}
 
 	@Test
+	public void fileReadComputedPath() throws Exception {
+		write("data/a.json", "A");
+		write("data/b.json", "B");
+		write("top.json", "T");
+		assertBothBackends("[\"A\", \"B\", \"T\", \"A\"]", "var names = ['a', 'b'];\nreturn [fileRead('data/' + names[0] + '.json'), fileRead('data/' + names[1] + '.json'), fileRead('/top' + '.json'), fileRead('data/' + names[0] + '.json')];");
+	}
+
+	@Test
+	public void fileReadComputedPathRelativeToIncludedFile() throws Exception {
+		write("lib/conf.leek", "function conf(name) { return fileRead(name + '.json'); }");
+		write("lib/x.json", "X");
+		write("x.json", "racine");
+		assertBothBackends("[\"X\", \"racine\"]", "include('lib/conf');\nreturn [conf('x'), conf('../x')];");
+	}
+
+	@Test
+	public void fileReadComputedPathMissingOrOutside() throws Exception {
+		write("big.json", "x".repeat(70_000));
+		assertBothBackends("[null, null, null, null, null]", "var p = 'nope';\nreturn [fileRead(p + '.json'), fileRead('../../' + p), fileRead('/../' + p), fileRead(p.substring(0, 0) + 'big.json'), fileRead(12)];");
+	}
+
+	@Test
+	public void fileReadComputedPathCostsItsLength() throws Exception {
+		write("data/n.txt", "x".repeat(5000));
+		String main = writeMain("var p = 'data/n.txt';\nvar a = getOperations();\nfileRead(p);\nvar b = getOperations();\nfileRead(p);\nreturn [b - a >= 5000, getOperations() - b < 5000];");
+		assertEquals("[true, true]", run(main));
+	}
+
+	@Test
 	public void fileReadTooLarge() throws Exception {
 		write("big.json", "x".repeat(70_000));
 		assertTrue(compileAndCollectErrors(writeMain("return fileRead('big.json');")).contains(Error.FILE_TOO_LARGE));
@@ -1497,6 +1526,15 @@ public class TestIncludeCache {
 		Files.createDirectories(p.getParent());
 		Files.writeString(p, content);
 		return p;
+	}
+
+	/** Le programme `content` joué par javac puis par le backend bytecode, chacun sous son propre fichier (pas de cache partagé). */
+	private void assertBothBackends(String expected, String content) throws Exception {
+		for (boolean bytecode : new boolean[] { false, true }) {
+			String name = (bytecode ? "MainB_" : "MainJ_") + uniqueId;
+			write(name + ".leek", content);
+			assertEquals(expected, BackendDiff.withBackend(bytecode, () -> run(name)), bytecode ? "bytecode" : "javac");
+		}
 	}
 
 	private String writeMain(String content) throws IOException {

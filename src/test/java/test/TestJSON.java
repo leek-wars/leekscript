@@ -136,7 +136,8 @@ public class TestJSON extends TestCommon {
 		section("fileRead()");
 		// Lecture réelle et cache : TestIncludeCache (le système de fichiers des ressources n'a pas de dossiers).
 		code_v4_("return fileRead('nope.json')").error(Error.FILE_NOT_FOUND);
-		code_v4_("var p = 'a.json' return fileRead(p)").error(Error.FILE_PATH_EXPECTED);
+		// Chemin calculé : lu à l'exécution, introuvable hors des fichiers d'une IA
+		code_v4_("var p = 'a.json' return fileRead(p)").equals("null");
 		code_v4_("var f = fileRead return f").error(Error.FILE_PATH_EXPECTED);
 	}
 

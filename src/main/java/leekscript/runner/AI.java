@@ -4739,6 +4739,44 @@ public abstract class AI {
 		return file;
 	}
 
+	// Fichiers lus pendant l'exécution par fileRead / getLoadout à chemin calculé (null : refusé, signalé une fois)
+	private java.util.Map<String, String> readFiles;
+	private int readFilesLength;
+
+	/**
+	 * Contenu d'un fichier du joueur dont le chemin n'est connu qu'à l'exécution (fileRead, getLoadout) :
+	 * relatif au fichier qui fait l'appel (`callerPath`, absolu), absolu s'il commence par « / », dans
+	 * les fichiers du propriétaire de l'IA seulement. Mêmes plafonds qu'un fichier lu à la compilation ;
+	 * coûte sa longueur en opérations. Null, avec un avertissement, s'il est introuvable ou trop gros.
+	 */
+	public String runtimeFileContent(String callerPath, Object path) throws LeekRunException {
+		String name = path instanceof String s ? s : string(path);
+		String absolute = name.startsWith("/") ? name : callerPath.substring(0, callerPath.lastIndexOf('/') + 1) + name;
+		if (readFiles == null) readFiles = new java.util.HashMap<>();
+		if (readFiles.containsKey(absolute)) return readFiles.get(absolute);
+		String content = null;
+		try {
+			// Un « .. » qui sort de la racine n'y mène nulle part : introuvable
+			var resolved = file == null ? null : file.getFolder().resolve(absolute);
+			if (resolved != null) content = resolved.getCode();
+		} catch (Exception e) {}
+		Error refusal = null;
+		if (content == null) {
+			refusal = Error.FILE_NOT_FOUND;
+		} else if (content.length() > leekscript.compiler.bloc.MainLeekBlock.MAX_FILE_CONTENT || readFilesLength + content.length() > leekscript.compiler.bloc.MainLeekBlock.MAX_FILE_CONTENTS) {
+			refusal = Error.FILE_TOO_LARGE;
+		}
+		if (refusal != null) {
+			addSystemLog(AILog.WARNING, refusal, new Object[] { name });
+			content = null;
+		} else {
+			ops(content.length());
+			readFilesLength += content.length();
+		}
+		readFiles.put(absolute, content);
+		return content;
+	}
+
 	public int getNextObjectID() {
 		return objectID++;
 	}

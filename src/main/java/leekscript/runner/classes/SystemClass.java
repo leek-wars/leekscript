@@ -109,7 +109,7 @@ public class SystemClass {
 		return path.startsWith("/") ? path : "/" + path;
 	}
 
-	/** Identité : le compilateur passe déjà le contenu du fichier (cf. LeekFunctions.setFileArgument). */
+	/** Identité : le compilateur passe déjà le contenu du fichier, lu à la compilation ou, chemin calculé, à l'exécution (cf. LeekFunctions.setFileArgument). */
 	public static String fileRead(AI ai, String content) {
 		return content;
 	}

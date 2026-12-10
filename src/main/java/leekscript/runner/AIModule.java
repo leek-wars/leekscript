@@ -1059,6 +1059,10 @@ public abstract class AIModule {
 		return ai.runIA();
 	}
 
+	public final java.lang.String runtimeFileContent(java.lang.String a0, java.lang.Object a1) throws leekscript.runner.LeekRunException {
+		return ai.runtimeFileContent(a0, a1);
+	}
+
 	public final java.lang.Object set(java.lang.Object a0, java.lang.Object a1) throws leekscript.runner.LeekRunException {
 		return ai.set(a0, a1);
 	}
