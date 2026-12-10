@@ -28,6 +28,14 @@ public class SystemClass {
 		return ai.getMaxRAM() * AI.BYTES_PER_RAM_UNIT;
 	}
 
+	public static long getUsedDebug(AI ai) {
+		return ai.getLogs().getUsedSize();
+	}
+
+	public static long getMaxDebug(AI ai) {
+		return ai.getLogs().getMaxSize();
+	}
+
 	public static long getInstructionsCount(AI ai) {
 		return 0l;
 	}

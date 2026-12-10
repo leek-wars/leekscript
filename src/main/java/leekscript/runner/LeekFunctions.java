@@ -427,6 +427,8 @@ public class LeekFunctions {
 		method("debugC", "System", 100, true, Type.VOID, new Type[] { Type.ANY, Type.INT }).setImpure();
 		method("getUsedRAM", "System", 1, true, Type.INT, new Type[0]);
 		method("getMaxRAM", "System", 1, true, Type.INT, new Type[0]);
+		method("getUsedDebug", "System", 1, true, Type.INT, new Type[0]);
+		method("getMaxDebug", "System", 1, true, Type.INT, new Type[0]);
 		method("getDate", "System", 50, true, Type.STRING, new Type[0]);
 		method("getTime", "System", 50, true, Type.STRING, new Type[0]);
 		method("getTimestamp", "System", 5, true, Type.INT, new Type[0]);

@@ -16,6 +16,22 @@ public class TestSystem extends TestCommon {
 		section("debug()");
 		code("return debug(null)").equals("null");
 
+		section("getUsedDebug() / getMaxDebug()");
+		code("return getMaxDebug()").equals("500000");
+		code("return getUsedDebug()").equals("0");
+		// 20 par message en plus de son texte, comme la limite du journal
+		code("debug('abc') return getUsedDebug()").equals("23");
+		code("debug('abc') debugW('') debugE('x') debugC('yz', 1) return getUsedDebug()").equals("86");
+		code("return getUsedDebug()").ops(1);
+		code("return getMaxDebug()").ops(1);
+		// Plein : l'utilisé rejoint le maximum, et y reste
+		code_v2_("var s = 'x' for (var i = 0; i < 15; i++) { s += s } for (var i = 0; i < 20; i++) { debug(s) } return [getUsedDebug() == getMaxDebug(), debug('a'), getUsedDebug() == getMaxDebug()]").equals("[true, null, true]");
+		code_v3_("getUsedDebug(1)").error(Error.INVALID_PARAMETER_COUNT);
+		// Une fonction ou une variable du joueur du même nom reste prioritaire
+		code("function getUsedDebug() { return 'mine' } return getUsedDebug()").equals("\"mine\"");
+		code("var getMaxDebug = 12 return getMaxDebug").equals("12");
+		code("global getUsedDebug = 7 return getUsedDebug").equals("7");
+
 	}
 
 	@Test

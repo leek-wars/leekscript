@@ -42,5 +42,15 @@ public abstract class AILog {
 		return mSize >= MAX_LENGTH;
 	}
 
+	/** Place prise dans le journal, en caractères (getUsedDebug) : messages, marques et erreurs. */
+	public int getUsedSize() {
+		return mSize;
+	}
+
+	/** Place totale du journal, en caractères (getMaxDebug). Au-delà, plus rien ne s'affiche. */
+	public int getMaxSize() {
+		return MAX_LENGTH;
+	}
+
 	public abstract void setStream(Stream stream);
 }
