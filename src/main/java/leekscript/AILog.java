@@ -30,8 +30,8 @@ public abstract class AILog {
 	public abstract void addLog(int type, String message, int color);
 
 	public boolean addSize(int size) {
-		if (mSize + size > MAX_LENGTH) {
-			mSize = MAX_LENGTH;
+		if (mSize + size > getMaxSize()) {
+			mSize = getMaxSize();
 			return false;
 		}
 		mSize += size;
