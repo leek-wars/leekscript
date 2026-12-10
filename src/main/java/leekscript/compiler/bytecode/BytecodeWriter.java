@@ -582,6 +582,28 @@ public class BytecodeWriter {
 		method.alive = true;
 	}
 
+	/**
+	 * `try { <body> } catch (RuntimeException e) { <handler> }` : le gestionnaire reçoit la locale `e` ; le
+	 * code qui suit est atteint si le corps se termine normalement (le gestionnaire, lui, doit sortir).
+	 */
+	public void tryCatchRuntime(Runnable body, java.util.function.Consumer<LocalVar> handler) {
+		var start = newLabel();
+		var end = newLabel();
+		var catcher = newLabel();
+		var after = newLabel();
+		bind(start);
+		body.run();
+		boolean continues = isAlive();
+		bind(end);
+		if (continues) goto_(after);
+		bind(catcher);
+		var e = declare(new Object(), RuntimeException.class, "e");
+		cb.astore(e.slot());
+		handler.accept(e);
+		cb.exceptionCatch(start, end, catcher, JTypes.desc(RuntimeException.class));
+		if (continues) bind(after);
+	}
+
 	public void goto_(Label label) {
 		cb.goto_(label);
 		method.jumped(label);
@@ -721,6 +743,19 @@ public class BytecodeWriter {
 
 	public java.util.Collection<leekscript.compiler.StandardDispatch.Dispatch> getDispatchFunctions() {
 		return dispatchFunctions.values();
+	}
+
+	// Lectures `o.x` d'un champ des classes de l'utilisateur sur un receveur non typé, par nom de champ (cf UserDispatch)
+	private final java.util.TreeMap<String, List<leekscript.compiler.UserDispatch.FieldBranch>> fieldFunctions = new java.util.TreeMap<>();
+
+	/** L'appel de la méthode de lecture `o.name` (receveur, classe appelante), qu'il enregistre. */
+	public JExpr fieldFunction(String name, List<leekscript.compiler.UserDispatch.FieldBranch> branches, JExpr receiver, JExpr fromClass) {
+		fieldFunctions.put(name, branches);
+		return new JExpr.Self(leekscript.compiler.UserDispatch.fieldMethodName(name), List.of(Object.class, leekscript.runner.values.ClassLeekValue.class), Object.class, List.of(receiver, fromClass));
+	}
+
+	public java.util.Map<String, List<leekscript.compiler.UserDispatch.FieldBranch>> getFieldFunctions() {
+		return fieldFunctions;
 	}
 
 	public boolean isStrictGenericFunction(String key) {

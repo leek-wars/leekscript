@@ -13,6 +13,7 @@ import leekscript.compiler.AnalyzeError;
 import leekscript.compiler.Hover;
 import leekscript.compiler.Token;
 import leekscript.compiler.JavaWriter;
+import leekscript.compiler.UserDispatch;
 import leekscript.compiler.Location;
 import leekscript.compiler.WordCompiler;
 import leekscript.compiler.AnalyzeError.AnalyzeErrorLevel;
@@ -1055,6 +1056,7 @@ public class ClassDeclarationInstruction extends LeekInstruction implements leek
 		writer.addLine("public " + className + " new_" + className + "(Object... args) throws LeekRunException {");
 		writer.addLine("return (" + className + ") execute(" + className + ", args);");
 		writer.addLine("}");
+		for (var direct : UserDispatch.constructors(mainblock, this)) writeDirectConstructor(writer, direct);
 
 		// Static methods
 		for (Entry<String, HashMap<Integer, ClassDeclarationMethod>> method : staticMethods.entrySet()) {
@@ -1128,6 +1130,77 @@ public class ClassDeclarationInstruction extends LeekInstruction implements leek
 		}
 
 		mainblock.getWordCompiler().setCurrentClass(null);
+	}
+
+	/**
+	 * `new X(a0, …)` sans réflexion (cf UserDispatch.Constructor), ce que fait ClassLeekValue.run :
+	 * public u_X create_u_X_2(Object a0, Object a1) throws LeekRunException {
+	 *   ops(1);
+	 *   u_X o;
+	 *   try { o = new u_X(); } catch (RuntimeException e) { return (u_X) u_X.resume(null, e, 2, new Object[] { a0, a1 }); }
+	 *   if (!(a0 instanceof Long)) return (u_X) u_X.resume(o, null, 2, new Object[] { a0, a1 });
+	 *   try { o.init((long) a0, a1); } catch (RuntimeException e) { return (u_X) u_X.resume(o, e, 1, new Object[] { a0, a1 }); }
+	 *   return o;
+	 * }
+	 * À la moindre différence avec le cas courant, le runtime reprend la main là où run() en serait.
+	 */
+	private void writeDirectConstructor(JavaWriter writer, UserDispatch.Constructor direct) {
+		String className = "u_" + getInternalName();
+		var params = new ArrayList<String>();
+		var values = new ArrayList<String>();
+		for (int i = 0; i < direct.arity(); i++) {
+			params.add("Object a" + i);
+			values.add("a" + i);
+		}
+		var arguments = "new Object[] { " + String.join(", ", values) + " }";
+		int a = direct.parameters().size();
+		writer.addLine("public " + className + " " + direct.methodName() + "(" + String.join(", ", params) + ") throws LeekRunException {");
+		writer.addLine("ops(1);");
+		writer.addLine(className + " o;");
+		writer.addLine("try { o = new " + className + "(); } catch (RuntimeException e) { return (" + className + ") " + className + ".resume(null, e, " + direct.arity() + ", " + arguments + "); }");
+		var checks = UserDispatch.javaChecks(direct.parameters());
+		if (checks != null) writer.addLine("if (!(" + checks + ")) return (" + className + ") " + className + ".resume(o, null, " + a + ", " + arguments + ");");
+		writer.addLine("try { o.init(" + UserDispatch.javaArguments(direct.parameters()) + "); } catch (RuntimeException e) { return (" + className + ") " + className + ".resume(o, e, " + (a - 1) + ", " + arguments + "); }");
+		writer.addLine("return o;");
+		writer.addLine("}");
+	}
+
+	/** writeDirectConstructor, pour le backend bytecode. */
+	private void writeBytecodeDirectConstructor(BytecodeWriter writer, UserDispatch.Constructor direct, Class<?> stub, BytecodeWriter.Slot classField) {
+		var parameters = java.util.Collections.<Class<?>>nCopies(direct.arity(), Object.class);
+		writer.writeMethod(direct.methodName(), ClassFile.ACC_PUBLIC, parameters, stub, () -> {
+			var a = new ArrayList<JExpr>();
+			for (int i = 0; i < direct.arity(); i++) a.add(new JExpr.Read(new BytecodeWriter.LocalVar(1 + i, Object.class, "a" + i)));
+			var classValue = new JExpr.Read(classField);
+			var arguments = new JExpr.NewArray(Object.class, a);
+			var params = direct.parameters();
+			int arity = params.size();
+			writer.emitStatement(JExpr.call("ops", JExpr.of(1)));
+			var o = writer.declare(new Object(), stub, "o");
+			var read = new JExpr.Read(o);
+			// try { o = new u_X(); } catch (RuntimeException e) { return (u_X) u_X.resume(null, e, n, args); }
+			writer.tryCatchRuntime(
+				() -> writer.emitStatement(new JExpr.Assign(o, new JExpr.NewInner(JTypes.desc(stub), List.of(), List.of(), stub))),
+				e -> writer.emitReturn(resumeCall(stub, classValue, JExpr.nul(), new JExpr.Read(e), direct.arity(), arguments), stub));
+			// if (!(checks)) return (u_X) u_X.resume(o, null, a, args);
+			var condition = UserDispatch.bytecodeChecks(writer, params, a);
+			if (condition != null) {
+				var checked = writer.newLabel();
+				writer.jump(condition, true, checked);
+				writer.emitReturn(resumeCall(stub, classValue, read, JExpr.nul(), arity, arguments), stub);
+				writer.bind(checked);
+			}
+			// try { o.init(args); } catch (RuntimeException e) { return (u_X) u_X.resume(o, e, a - 1, args); }
+			var initArgs = UserDispatch.bytecodeArguments(writer, params, a.subList(0, arity));
+			writer.tryCatchRuntime(
+				() -> writer.emitStatement(new JExpr.Call(read, "init", initArgs)),
+				e -> writer.emitReturn(resumeCall(stub, classValue, read, new JExpr.Read(e), arity - 1, arguments), stub));
+			writer.emitReturn(read, stub);
+		});
+	}
+
+	private static JExpr resumeCall(Class<?> stub, JExpr classValue, JExpr object, JExpr e, int from, JExpr arguments) {
+		return new JExpr.Cast(stub, new JExpr.Call(classValue, "resume", List.of(object, e, JExpr.of(from), arguments)));
 	}
 
 	private String getJavaName(MainLeekBlock block) {
@@ -1734,6 +1807,7 @@ public class ClassDeclarationInstruction extends LeekInstruction implements leek
 			var args = new JExpr.Read(new BytecodeWriter.LocalVar(1, Object[].class, "args"));
 			writer.emitReturn(new JExpr.Cast(stub, JExpr.call("execute", new JExpr.Read(classField), args)), stub);
 		});
+		for (var direct : UserDispatch.constructors(mainblock, this)) writeBytecodeDirectConstructor(writer, direct, stub, classField);
 		for (var method : staticMethods.entrySet()) {
 			for (var v : method.getValue().entrySet()) {
 				final var block = v.getValue().block;

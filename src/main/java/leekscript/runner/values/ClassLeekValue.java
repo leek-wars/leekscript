@@ -808,10 +808,28 @@ public class ClassLeekValue extends FunctionLeekValue<Object> {
 			// stdout via le stub ErrorManager, qui spammait les logs du worker.
 			ai.addSystemLog(AILog.ERROR, e1);
 		}
+		return initFrom(object, arguments.length, arguments);
+	}
 
+	/*
+	 * Suites de run() pour le `new C(args)` direct du code généré (v5), qui crée l'instance et appelle
+	 * le bon init sans réflexion : au premier écart (exception, argument qu'init ne prendrait pas), il
+	 * passe la main ici, au point où run() en serait, et le reste se déroule comme dans run().
+	 */
+
+	/**
+	 * Reprise de run() : `e` (null s'il n'y en a pas) journalisée comme run() le fait, puis la recherche
+	 * d'un init à partir de `from` arguments, sur `object` (null si sa création a échoué).
+	 */
+	public Object resume(Object object, RuntimeException e, int from, Object[] arguments) throws LeekRunException {
+		if (e != null) ai.addSystemLog(AILog.ERROR, e);
+		return initFrom(object, from, arguments);
+	}
+
+		/** La recherche d'un init de run(), à partir de `from` arguments. */
+	private Object initFrom(Object object, int from, Object[] arguments) throws LeekRunException {
 		// Recherche d'un constructeur à N arguments puis N - 1, N - 2 etc.
-		int arg_count = arguments.length;
-		for (var a = arg_count; a >= 0; --a) {
+		for (var a = from; a >= 0; --a) {
 			try {
 				// var types = new Class<?>[a];
 				var args = new Object[a];

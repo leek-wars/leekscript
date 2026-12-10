@@ -789,4 +789,34 @@ public class TestClass extends TestCommon {
 		code_v4("class A { record = 1 sealed = 2 permits = 3 } var a = new A() return a.record + a.sealed + a.permits").equals("6");
 	}
 
+
+	@Test
+	public void userClassesWithoutReflection() throws Exception {
+		section("v5 : new, méthodes et champs des classes de l'utilisateur sans réflexion (receveur non typé)");
+		code_v5("class P { x = 1 y = 2 constructor(a, b) { this.x = a this.y = b } add(o) { return new P(this.x + o.x, this.y + o.y) } } var p = new P(1, 2) var q = p.add(new P(3, 4)) return [q.x, q.y]").equals("[4, 6]");
+		// Paramètres typés : l'argument que Method.invoke accepterait, sinon le chemin d'avant
+		code_v5("class A { half(real x) { return x / 2 } } var a = new A() return [a.half(3), a.half(3.5)]").equals("[1.5, 1.75]");
+		code_v5("class A { get(integer k) { return k + 1 } } var a = new A() return a.get(2.5)").logsError(Error.UNKNOWN_FIELD);
+		code_v5("class A { integer n constructor(integer n) { this.n = n } constructor() {} } var a = new A(null) return a.n").equals("0");
+		code_v5("class A { integer n constructor(integer n) { this.n = n } constructor() {} } var a = new A(null) return a.n").logsError(Error.UNKNOWN_CONSTRUCTOR);
+		code_v5("class C { x constructor(Array a) { this.x = a } } return new C(null).x").equals("null");
+		// Visibilité : membres privés hors de la classe, comme avant
+		code_v5("class A { private p = 1 } var a = new A() return a.p").logsError(Error.PRIVATE_FIELD);
+		code_v5("class A { private g() { return 1 } } var a = new A() return a.g()").logsError(Error.PRIVATE_METHOD);
+		// Héritage : redéfinition, champ, constructeur et init hérités, paramètre par défaut
+		code_v5("class A { m() { return 'A' } } class B extends A { m() { return 'B' } } var l = [new A(), new B()] return [l[0].m(), l[1].m()]").equals("[\"A\", \"B\"]");
+		code_v5("class A { x = 5 } class B extends A { } var b = new B() return b.x").equals("5");
+		code_v5("class A { n = 0 constructor(n) { this.n = n } } class B extends A { } var b = new B(4) return b.n").equals("4");
+		code_v5("class B { s constructor(a, b = 10) { this.s = a + b } } var b = new B(1) return b.s").equals("11");
+		code_v5("class K { keys() { return ['k'] } } var k = new K() return k.keys()").equals("[\"k\"]");
+		code_v5("class K { x = 1 } var k = new K() return k.keys()").equals("[\"x\"]");
+		// Exception d'une méthode, d'un init (puis l'init suivant), d'un initialiseur de champ
+		code_v5("class A { m() { return 1 \\ 0 } } var a = new A() return [a.m(), 7]").equals("[null, 7]");
+		code_v5("class A { m() { return 1 \\ 0 } } var a = new A() return [a.m(), 7]").logsError(Error.DIVISION_BY_ZERO);
+		code_v5("class A { x = 0 constructor(v) { this.x = 10 \\ v } constructor() { this.x = -1 } } var a = new A(0) return a.x").equals("-1");
+		code_v5("class A { x constructor(v) { this.x = 1 \\ v } } var a = new A(0) return a.x").equals("null");
+		// Initialiseur de champ qui lève : l'instance manque et le programme s'arrête, comme par réflexion
+		code_v5("class A { x = 1 \\ 0 constructor(v) { this.x = v } } var a = new A(3) return a").any_error();
+	}
+
 }

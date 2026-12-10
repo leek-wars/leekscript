@@ -448,6 +448,16 @@ public class TestModulesResolution {
 	}
 
 	@Test
+	public void moduleUserClassesWithoutReflection() throws Exception {
+		// Classe importée : `new` direct dans la classe de son module ; sa descendante d'un module que
+		// le programme n'importe pas passe par la branche de l'ancêtre (appel virtuel) ; une méthode
+		// qu'aucune classe vue ne déclare reste à callObjectAccess
+		write("ushape.leek", "export class Shape { name = 's' constructor(n) { this.name = n } area() { return 0 } describe() { return this.name + ':' + this.area() } }");
+		write("ucircle.leek", "import { Shape } from \"ushape\"\nexport class Circle extends Shape { r constructor(r) { super('c') this.r = r } area() { return 3 * this.r * this.r } radius() { return this.r } }\nexport function make(r) { return new Circle(r) }");
+		assertEquals("[\"p:0\", \"c:12\", \"p\", \"c\", 2]", run(writeMain("import { Shape } from \"ushape\"\nimport { make } from \"ucircle\"\nvar a = new Shape('p') var b = make(2)\nreturn [a.describe(), b.describe(), a.name, b.name, b.radius()]")));
+	}
+
+	@Test
 	public void moduleWithOlderVersionPragmaIsAnError() throws Exception {
 		write("ov.leek", "// @version:4\nexport function f() { return 1 }");
 		var errors = compileAndCollectErrors(writeMain("import { f } from \"ov\"\nreturn f()"));

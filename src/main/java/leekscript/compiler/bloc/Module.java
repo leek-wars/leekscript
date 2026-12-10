@@ -174,6 +174,11 @@ public class Module {
 		importedClasses.put(localName, source);
 	}
 
+	/** Les noms locaux des classes importées dans ce module. */
+	public Set<String> getImportedClassNames() {
+		return importedClasses.keySet();
+	}
+
 	/** Module source si la classe {@code name} est importée dans ce module, sinon null. */
 	public Module getImportedClassSource(String name) {
 		return importedClasses.get(name);

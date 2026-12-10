@@ -9,6 +9,7 @@ import java.util.List;
 
 import leekscript.AILog;
 import leekscript.compiler.StandardDispatch;
+import leekscript.compiler.UserDispatch;
 import leekscript.runner.values.ClassLeekValue;
 
 /**
@@ -42,6 +43,18 @@ public final class DispatchFunctions {
 				var a = new ArrayList<JExpr>();
 				for (int i = 0; i < dispatch.arity(); i++) a.add(new JExpr.Read(new BytecodeWriter.LocalVar(3 + i, Object.class, "a" + i)));
 
+				// Classes de l'utilisateur d'abord (cf JavaWriter.writeDispatchFunctions)
+				for (var branch : dispatch.user()) {
+					var type = writer.typeNamed(branch.owner().getJavaTypeName());
+					JExpr condition = new JExpr.InstanceOf(r, type);
+					var checks = UserDispatch.bytecodeChecks(writer, branch.params(), a);
+					if (checks != null) condition = new JExpr.Binary("&&", condition, checks);
+					var next = writer.newLabel();
+					writer.jump(condition, false, next);
+					tryCall(writer, new JExpr.Call(new JExpr.Cast(type, r), "u_" + branch.name(), UserDispatch.bytecodeArguments(writer, branch.params(), a)), branch.returnType().equals("void"));
+					writer.bind(next);
+				}
+
 				for (var branch : dispatch.branches()) {
 					// if (r instanceof R && a0 instanceof C0 …) { ops(n); try { return <appel>; } catch (RuntimeException e) { addSystemLog(ERROR, e); return null; } }
 					JExpr condition = new JExpr.InstanceOf(r, branch.receiver());
@@ -63,29 +76,51 @@ public final class DispatchFunctions {
 						? new JExpr.StaticCall(branch.owner(), method.getName(), args)
 						: new JExpr.Call(new JExpr.Cast(branch.receiver(), r), method.getName(), args);
 
-					var start = writer.newLabel();
-					var end = writer.newLabel();
-					var handler = writer.newLabel();
-					writer.bind(start);
-					if (method.getReturnType() == void.class) {
-						writer.emitStatement(call);
-						writer.emitReturn(JExpr.nul(), Object.class);
-					} else {
-						writer.emitReturn(call, Object.class);
-					}
-					writer.bind(end);
-					writer.bind(handler);
-					var e = writer.declare(new Object(), RuntimeException.class, "e");
-					cb.astore(e.slot());
-					writer.emitStatement(JExpr.call("addSystemLog", JExpr.of(AILog.ERROR), new JExpr.Read(e)));
-					writer.emitReturn(JExpr.nul(), Object.class);
-					cb.exceptionCatch(start, end, handler, JTypes.desc(RuntimeException.class));
+					tryCall(writer, call, method.getReturnType() == void.class);
 					writer.bind(next);
 				}
 
 				var fallback = new ArrayList<JExpr>(List.of(r, JExpr.of(dispatch.name()), JExpr.of("u_" + dispatch.name()), c));
 				fallback.addAll(a);
 				writer.emitReturn(new JExpr.Call(null, "callObjectAccess", fallback), Object.class);
+			});
+		}
+	}
+
+	/** `try { return <call>; } catch (RuntimeException e) { addSystemLog(ERROR, e); return null; }` (un appel void rend null). */
+	private static void tryCall(BytecodeWriter writer, JExpr call, boolean isVoid) {
+		writer.tryCatchRuntime(() -> {
+			if (isVoid) {
+				writer.emitStatement(call);
+				writer.emitReturn(JExpr.nul(), Object.class);
+			} else {
+				writer.emitReturn(call, Object.class);
+			}
+		}, e -> {
+			writer.emitStatement(JExpr.call("addSystemLog", JExpr.of(AILog.ERROR), new JExpr.Read(e)));
+			writer.emitReturn(JExpr.nul(), Object.class);
+		});
+	}
+
+	/**
+	 * Les méthodes de lecture d'un champ sur un receveur non typé (JavaWriter.writeFieldFunctions) :
+	 * `getField_<x>(Object r, ClassLeekValue c)`.
+	 */
+	public static void writeFields(ClassBuilder clb, BytecodeWriter writer) {
+		for (var entry : writer.getFieldFunctions().entrySet()) {
+			var params = new ClassDesc[] { JTypes.desc(Object.class), JTypes.desc(ClassLeekValue.class) };
+			clb.withMethodBody(UserDispatch.fieldMethodName(entry.getKey()), MethodTypeDesc.of(JTypes.desc(Object.class), params), ClassFile.ACC_PRIVATE, cb -> {
+				writer.begin(cb, 3, Object.class);
+				var r = new JExpr.Read(new BytecodeWriter.LocalVar(1, Object.class, "r"));
+				var c = new JExpr.Read(new BytecodeWriter.LocalVar(2, ClassLeekValue.class, "c"));
+				for (var branch : entry.getValue()) {
+					var type = writer.typeNamed(branch.owner().getJavaTypeName());
+					var next = writer.newLabel();
+					writer.jump(new JExpr.InstanceOf(r, type), false, next);
+					writer.emitReturn(new JExpr.Read(writer.member(new JExpr.Cast(type, r), branch.name())), Object.class);
+					writer.bind(next);
+				}
+				writer.emitReturn(JExpr.call("getField", r, JExpr.of(entry.getKey()), c), Object.class);
 			});
 		}
 	}

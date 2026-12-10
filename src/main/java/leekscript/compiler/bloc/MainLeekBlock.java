@@ -82,6 +82,8 @@ public class MainLeekBlock extends AbstractLeekBlock {
 	private final Map<String, ClassDeclarationInstruction> mDefinedClasses = new TreeMap<String, ClassDeclarationInstruction>();
 	private final Map<String, ClassDeclarationInstruction> mUserClasses = new TreeMap<String, ClassDeclarationInstruction>();
 	private final List<ClassDeclarationInstruction> mUserClassesList = new ArrayList<>();
+	// Résultats de UserDispatch pour cette compilation (classes visibles, branches par nom), fixés une fois l'analyse faite
+	public final java.util.concurrent.ConcurrentHashMap<Object, Object> userDispatchCache = new java.util.concurrent.ConcurrentHashMap<>();
 	private int mMinLevel = 1;
 	private int mAnonymousId = 1;
 	private int mFunctionId = 1;
@@ -1308,6 +1310,7 @@ public class MainLeekBlock extends AbstractLeekBlock {
 				});
 				leekscript.compiler.bytecode.GenericFunctions.write(clb, writer);
 				leekscript.compiler.bytecode.DispatchFunctions.write(clb, writer);
+				leekscript.compiler.bytecode.DispatchFunctions.writeFields(clb, writer);
 				writer.writeAccessors(clb);
 				writer.writeLink();
 				writer.writeStaticInit(clb);
@@ -1450,6 +1453,7 @@ public class MainLeekBlock extends AbstractLeekBlock {
 	private void closeClass(JavaWriter writer) {
 		writer.writeGenericFunctions(this);
 		writer.writeDispatchFunctions();
+		writer.writeFieldFunctions();
 		writer.writeAnonymousSystemFunctions(this);
 		writer.writeAnonymousUserFunctions(this);
 		mJavaFunctionValues.put(writer.getModule(), new ArrayList<>(writer.stableOrder(writer.anonymousUserFunctions, FunctionBlock::getInternalName)));

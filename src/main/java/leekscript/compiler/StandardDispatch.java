@@ -58,8 +58,11 @@ public final class StandardDispatch {
 		new Receiver(String.class, "String"), new Receiver(Long.class, "Number"), new Receiver(Double.class, "Number")
 	);
 
-	/** Les branches directes de `x.name(…)` à `arity` arguments, et la méthode générée qui les porte. */
-	public record Dispatch(String name, int arity, List<Branch> branches) {
+	/**
+	 * Les branches directes de `x.name(…)` à `arity` arguments, et la méthode générée qui les porte :
+	 * celles de la bibliothèque, puis celles des classes de l'utilisateur (cf {@link UserDispatch}).
+	 */
+	public record Dispatch(String name, int arity, List<Branch> branches, List<UserDispatch.MethodBranch> user) {
 		public String methodName() {
 			return "dispatch_" + name + "_" + arity;
 		}
@@ -77,7 +80,15 @@ public final class StandardDispatch {
 		if (dispatch != null) return dispatch;
 		var branches = compute(name, arity, version);
 		if (branches.isEmpty()) return null;
-		return dispatches.computeIfAbsent(key, k -> new Dispatch(name, arity, branches));
+		return dispatches.computeIfAbsent(key, k -> new Dispatch(name, arity, branches, List.of()));
+	}
+
+	/** L'aiguillage de `x.name(…)` écrit dans la classe du module `module` (null : principal), branches des classes de l'utilisateur comprises. */
+	public static Dispatch of(String name, int arity, leekscript.compiler.bloc.MainLeekBlock main, leekscript.compiler.bloc.Module module) {
+		var dispatch = of(name, arity, main.getVersion());
+		var user = UserDispatch.methods(main, module, name, arity);
+		if (user.isEmpty()) return dispatch;
+		return new Dispatch(name, arity, dispatch == null ? List.of() : dispatch.branches(), user);
 	}
 
 	/**

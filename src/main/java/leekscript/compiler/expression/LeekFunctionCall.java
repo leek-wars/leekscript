@@ -12,6 +12,7 @@ import leekscript.compiler.Hover;
 import leekscript.compiler.Token;
 import leekscript.compiler.JavaWriter;
 import leekscript.compiler.StandardDispatch;
+import leekscript.compiler.UserDispatch;
 import leekscript.compiler.Location;
 import leekscript.compiler.NarrowingInfo;
 import leekscript.compiler.PurityChecker;
@@ -349,6 +350,8 @@ public class LeekFunctionCall extends Expression {
 	private JExpr bytecodeCall(MainLeekBlock mainblock, BytecodeWriter writer) {
 		// v5 : `new Ns.Class(args)` et `Ns.func(args)`, dans la classe du module aliasé
 		if (namespaceConstructorClass != null) {
+			var direct = UserDispatch.call(mainblock, namespaceConstructorClass, mParameters.size());
+			if (direct != null) return bytecodeDirectConstructor(mainblock, writer, direct);
 			var arguments = bytecodeArguments(mainblock, writer, false, true);
 			JExpr args = arguments.size() == 1 && arguments.get(0) instanceof JExpr.NewArray ? arguments.get(0) : new JExpr.NewArray(Object.class, arguments);
 			return writer.self(namespaceConstructorClass.getModule(), "new_u_" + namespaceConstructorClass.getInternalName(), List.of(Object[].class),
@@ -405,6 +408,8 @@ public class LeekFunctionCall extends Expression {
 					var classField = mExpression.trim() instanceof LeekVariable v && v.toString().equals("Array") && mainblock.getVersion() <= 3 ? "legacyArrayClass" : constructed.getName().toLowerCase() + "Class";
 					return new JExpr.Call(null, "new_" + classField, bytecodeArguments(mainblock, writer, false, true));
 				}
+				var direct = UserDispatch.call(mainblock, constructed, mParameters.size());
+				if (direct != null) return bytecodeDirectConstructor(mainblock, writer, direct);
 				var name = "u_" + constructed.getInternalName();
 				// new_u_X(Object... args) : un seul argument déjà Object[] (le `new Object[] { null }` d'un null seul) est le tableau lui-même
 				var arguments = bytecodeArguments(mainblock, writer, false, true);
@@ -422,6 +427,15 @@ public class LeekFunctionCall extends Expression {
 			return bytecodeConvertPrimitive(writer, new JExpr.Call(writer.expr(mainblock, mExpression), "run", args));
 		}
 		return bytecodeDynamicExecute(mainblock, writer);
+	}
+
+	/** `create_u_X_n(a0, …)` : le `new X(…)` direct (cf UserDispatch), dans la classe du module de X. */
+	private JExpr bytecodeDirectConstructor(MainLeekBlock mainblock, BytecodeWriter writer, UserDispatch.Constructor direct) {
+		var clazz = direct.clazz();
+		var parameters = java.util.Collections.<Class<?>>nCopies(direct.arity(), Object.class);
+		// Un null seul passe tel quel, sans conversion, comme dans le tableau de new_u_X (cf bytecodeArguments)
+		var arguments = mParameters.size() == 1 && mParameters.get(0).getType() == Type.NULL ? List.<JExpr>of(JExpr.nul()) : bytecodeArguments(mainblock, writer, false, false);
+		return writer.self(clazz.getModule(), direct.methodName(), parameters, writer.typeNamed(clazz.getJavaTypeName()), arguments);
 	}
 
 	/** Arguments d'un appel qui n'est pas celui d'une fonction système : convertis vers les paramètres (typés : vers leur type Java). */
@@ -550,7 +564,7 @@ public class LeekFunctionCall extends Expression {
 		}
 		if (is_builtin_method) return bytecodeSystemCall(mainblock, writer, object);
 		// Méthode de bibliothèque possible : par l'aiguillage, qui retombe sur callObjectAccess
-		var dispatch = StandardDispatch.of(field, mParameters.size(), mainblock.getVersion());
+		var dispatch = StandardDispatch.of(field, mParameters.size(), mainblock, writer.module);
 		var args = new ArrayList<JExpr>();
 		args.add(writer.expr(mainblock, object));
 		if (dispatch == null) {
@@ -749,10 +763,14 @@ public class LeekFunctionCall extends Expression {
 		boolean closeOptionalCall = false;
 		// Appel par une méthode d'aiguillage (cf StandardDispatch) : paramètres Object, pas de varargs
 		boolean dispatched = false;
+		// `new X(…)` direct (cf UserDispatch) : paramètres Object, pas de varargs
+		boolean directConstructor = false;
 
 		if (namespaceConstructorClass != null) {
 			// v5 (3c) : `new Ns.Class(args)` -> new_u_<internalName>(args).
-			writer.addCode(writer.ref(namespaceConstructorClass.getModule()) + "new_u_" + namespaceConstructorClass.getInternalName() + "(");
+			var direct = UserDispatch.call(mainblock, namespaceConstructorClass, mParameters.size());
+			directConstructor = direct != null;
+			writer.addCode(writer.ref(namespaceConstructorClass.getModule()) + (directConstructor ? direct.methodName() : "new_u_" + namespaceConstructorClass.getInternalName()) + "(");
 			addComma = false;
 		} else if (namespaceUserFunction != null) {
 			// v5 (3c) : `Ns.func(args)` -> appel direct de la fonction du module aliasé.
@@ -899,7 +917,7 @@ public class LeekFunctionCall extends Expression {
 					writer.addCode("(" + type.getJavaPrimitiveName(mainblock.getVersion()) + ") ");
 				}
 				// Méthode de bibliothèque possible : par l'aiguillage, qui retombe sur callObjectAccess
-				var dispatch = StandardDispatch.of(field, mParameters.size(), mainblock.getVersion());
+				var dispatch = StandardDispatch.of(field, mParameters.size(), mainblock, writer.getModule());
 				dispatched = dispatch != null;
 				writer.addCode((dispatched ? writer.dispatchFunction(dispatch) : "callObjectAccess") + "(");
 				object.writeJavaCode(mainblock, writer, false);
@@ -989,7 +1007,12 @@ public class LeekFunctionCall extends Expression {
 				// `new_u_X` est une méthode de la classe du module de X : le champ du module vient devant
 				var constructed = cvt.getClassDeclaration();
 				var owner = constructed.internal ? "" : writer.ref(constructed.getModule());
-				if (owner.isEmpty()) {
+				// Classe de l'utilisateur : création et init directs (cf UserDispatch), paramètres Object
+				var direct = constructed.internal ? null : UserDispatch.call(mainblock, constructed, mParameters.size());
+				if (direct != null) {
+					writer.addCode(owner + direct.methodName());
+					directConstructor = true;
+				} else if (owner.isEmpty()) {
 					writer.addCode("new_");
 					mExpression.trim().writeJavaCode(mainblock, writer, false);
 				} else {
@@ -1034,9 +1057,16 @@ public class LeekFunctionCall extends Expression {
 			if (i < mParameters.size()) {
 				var parameter = mParameters.get(i);
 				// Java doesn't like a single null for Object... argument
-				if (argCount == 1 && parameter.getType() == Type.NULL && user_function == null && system_function == null && !unsafe && !is_method && !is_static_method && !dispatched) {
-					writer.addCode("new Object[] { null }");
-					continue;
+				if (argCount == 1 && parameter.getType() == Type.NULL && user_function == null && system_function == null && !unsafe && !is_method && !is_static_method) {
+					// Un `new` direct le prend tel quel, sans conversion, comme le tableau de new_u_X
+					if (directConstructor) {
+						writer.addCode("null");
+						continue;
+					}
+					if (!dispatched) {
+						writer.addCode("new Object[] { null }");
+						continue;
+					}
 				}
 				// System.out.println("Argument : " + functionType.getArgument(mParameters.size(), i));
 				if (mainblock.getVersion() >= 2) {

@@ -5,6 +5,7 @@ import leekscript.compiler.Complete;
 import leekscript.compiler.Hover;
 import leekscript.compiler.Token;
 import leekscript.compiler.JavaWriter;
+import leekscript.compiler.UserDispatch;
 import leekscript.compiler.Location;
 import leekscript.compiler.NarrowingInfo;
 import leekscript.compiler.WordCompiler;
@@ -632,6 +633,8 @@ public class LeekObjectAccess extends Expression {
 				&& cvt.getClassDeclaration().hasStaticFieldBox(field.getWord(), currentClass)) {
 			return new JExpr.Call(new JExpr.Read(writer.field(cvt.getClassDeclaration().getModule(), cvt.getClassDeclaration().staticFieldBoxField(field.getWord()))), "get", List.of());
 		}
+		var branches = UserDispatch.fields(mainblock, writer.module, field.getWord());
+		if (!branches.isEmpty()) return writer.fieldFunction(field.getWord(), branches, bytecodeReceiver(mainblock, writer), writer.classVariable(mainblock));
 		return JExpr.call("getField", bytecodeReceiver(mainblock, writer), JExpr.of(field.getWord()), writer.classVariable(mainblock));
 	}
 
@@ -783,9 +786,12 @@ public class LeekObjectAccess extends Expression {
 				return;
 			}
 		}
-		writer.addCode("getField(");
+		// Champ des classes de l'utilisateur : par la méthode de lecture, qui retombe sur getField
+		var branches = UserDispatch.fields(mainblock, writer.getModule(), field.getWord());
+		writer.addCode(branches.isEmpty() ? "getField(" : writer.fieldFunction(field.getWord(), branches) + "(");
 		writeReceiver(mainblock, writer);
-		writer.addCode(", \"" + field.getWord() + "\", " + mainblock.getWordCompiler().getCurrentClassVariable() + ")");
+		if (branches.isEmpty()) writer.addCode(", \"" + field.getWord() + "\"");
+		writer.addCode(", " + mainblock.getWordCompiler().getCurrentClassVariable() + ")");
 	}
 
 	@Override

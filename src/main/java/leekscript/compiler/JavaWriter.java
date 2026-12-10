@@ -51,6 +51,8 @@ public class JavaWriter {
 	private final HashSet<String> strictGenericFunctions = new HashSet<>();
 	// Méthodes `dispatch_<m>_<n>` des appels de méthode de bibliothèque sur un receveur non typé, par nom
 	private final TreeMap<String, StandardDispatch.Dispatch> dispatchFunctions = new TreeMap<>();
+	// Lectures `o.x` d'un champ des classes de l'utilisateur sur un receveur non typé, par nom de champ (cf UserDispatch)
+	private final TreeMap<String, java.util.List<UserDispatch.FieldBranch>> fieldFunctions = new TreeMap<>();
 	public HashSet<LeekFunctions> anonymousSystemFunctions = new HashSet<>();
 	public HashSet<FunctionBlock> anonymousUserFunctions = new HashSet<>();
 	// champs temporaires des expressions `match` (un par match, déclarés au niveau classe
@@ -1060,6 +1062,16 @@ public class JavaWriter {
 			addCode("private Object " + dispatch.methodName() + "(Object r, leekscript.runner.values.ClassLeekValue c");
 			for (int i = 0; i < dispatch.arity(); i++) addCode(", Object a" + i);
 			addLine(") throws LeekRunException {");
+			// Classes de l'utilisateur d'abord : la méthode que callObjectAccess trouverait, sans ops (il n'en compte pas)
+			for (var branch : dispatch.user()) {
+				var type = branch.owner().getJavaTypeName();
+				var checks = UserDispatch.javaChecks(branch.params());
+				addLine("if (r instanceof " + type + (checks == null ? "" : " && " + checks) + ") {");
+				var call = "((" + type + ") r).u_" + branch.name() + "(" + UserDispatch.javaArguments(branch.params()) + ")";
+				addLine("try { " + (branch.returnType().equals("void") ? call + "; return null;" : "return " + call + ";")
+					+ " } catch (RuntimeException e) { addSystemLog(" + leekscript.AILog.ERROR + ", e); return null; }");
+				addLine("}");
+			}
 			for (var branch : dispatch.branches()) {
 				addCode("if (r instanceof " + branch.receiver().getCanonicalName());
 				for (int i = 0; i < dispatch.arity(); i++) {
@@ -1083,6 +1095,30 @@ public class JavaWriter {
 			addCode("return callObjectAccess(r, \"" + dispatch.name() + "\", \"u_" + dispatch.name() + "\", c");
 			for (int i = 0; i < dispatch.arity(); i++) addCode(", a" + i);
 			addLine(");");
+			addLine("}");
+			addLine();
+		}
+	}
+
+	/** Enregistre la lecture `o.name` par les branches `branches` (cf {@link UserDispatch}), le nom de sa méthode rendu. */
+	public String fieldFunction(String name, java.util.List<UserDispatch.FieldBranch> branches) {
+		fieldFunctions.put(name, branches);
+		return UserDispatch.fieldMethodName(name);
+	}
+
+	/**
+	 * Les méthodes de lecture d'un champ sur un receveur non typé, exemple pour `o.x` :
+	 * if (r instanceof u_A) return ((u_A) r).x;
+	 * return getField(r, "x", c);
+	 */
+	public void writeFieldFunctions() {
+		for (var entry : fieldFunctions.entrySet()) {
+			addLine("private Object " + UserDispatch.fieldMethodName(entry.getKey()) + "(Object r, leekscript.runner.values.ClassLeekValue c) throws LeekRunException {");
+			for (var branch : entry.getValue()) {
+				var type = branch.owner().getJavaTypeName();
+				addLine("if (r instanceof " + type + ") return ((" + type + ") r)." + branch.name() + ";");
+			}
+			addLine("return getField(r, \"" + entry.getKey() + "\", c);");
 			addLine("}");
 			addLine();
 		}
