@@ -283,8 +283,12 @@ public class IncludeGraph {
 		if (tokens == null) {
 			try {
 				// Dans la version du fichier, comme sa propre compilation le lirait (un includer d'une autre
-				// version le lirait autrement) ; gardés pour elle, sans rien changer d'autre
-				tokens = file.setTokenStreamIfAbsent(new LexicalParser(file, PragmaParser.readVersion(file)).parse(err -> {}));
+				// version le lirait autrement) ; gardés pour elle, sans rien changer d'autre. Qui lâche
+				// l'analyse (cf JavaCompiler.releaseAnalysis) ne les garde pas : le fichier passe seulement
+				// pour lexé, et des jetons lâchés se relexent dans leur version
+				tokens = new LexicalParser(file, file.versionToLex()).parse(err -> {});
+				if (JavaCompiler.releasesAnalysis()) file.markLexedIfAbsent(tokens.getVersion());
+				else tokens = file.setTokenStreamIfAbsent(tokens);
 			} catch (Exception e) {
 				return result;
 			}

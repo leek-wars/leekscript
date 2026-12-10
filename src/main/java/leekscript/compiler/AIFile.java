@@ -10,6 +10,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.atomic.AtomicIntegerFieldUpdater;
 import java.util.concurrent.atomic.AtomicReference;
 
 import tools.jackson.databind.node.ObjectNode;
@@ -39,6 +40,10 @@ public class AIFile {
 	public TreeMap<Integer, LineMapping> mLinesMapping = new TreeMap<>();
 	private File filesLines;
 	private final AtomicReference<LexicalParserTokenStream> tokens = new AtomicReference<>();
+	// Version des derniers jetons posés sur le fichier, qu'ils soient encore là ou lâchés depuis
+	// (cf JavaCompiler.releaseAnalysis) ; 0 tant qu'aucun ne l'a été
+	private volatile int lexedVersion;
+	private static final AtomicIntegerFieldUpdater<AIFile> LEXED_VERSION = AtomicIntegerFieldUpdater.newUpdater(AIFile.class, "lexedVersion");
 	private Set<AIFile> includedAIs = null;
 	private List<ClassDeclarationInstruction> userClasses = null;
 	private int lineCount = -1;
@@ -72,6 +77,7 @@ public class AIFile {
 	public void setCode(String code) {
 		this.code = code;
 		this.tokens.set(null);
+		this.lexedVersion = 0;
 		this.lineCount = -1;
 	}
 	public int getLineCount() {
@@ -220,6 +226,28 @@ public class AIFile {
 
 	public void setTokenStream(LexicalParserTokenStream tokens) {
 		this.tokens.set(tokens);
+		this.lexedVersion = tokens != null ? tokens.getVersion() : 0;
+	}
+
+	/** Retire `expected` s'il est encore le flux du fichier, qui reste lexé dans sa version. */
+	public void clearTokenStream(LexicalParserTokenStream expected) {
+		this.tokens.compareAndSet(expected, null);
+	}
+
+	/** Cf lexedVersion. */
+	public int getLexedVersion() {
+		return lexedVersion;
+	}
+
+	/** Version où lexer le fichier hors compilation : celle de ses jetons, sinon celle de son pragma. */
+	public int versionToLex() {
+		int lexed = lexedVersion;
+		return lexed != 0 ? lexed : PragmaParser.readVersion(this);
+	}
+
+	/** Le fichier passe pour lexé dans `version` s'il ne l'a jamais été, sans garder de jetons. */
+	public void markLexedIfAbsent(int version) {
+		LEXED_VERSION.compareAndSet(this, 0, version);
 	}
 
 	/**
@@ -229,7 +257,9 @@ public class AIFile {
 	 */
 	public LexicalParserTokenStream setTokenStreamIfAbsent(LexicalParserTokenStream stream) {
 		var current = tokens.compareAndExchange(null, stream);
-		return current != null ? current : stream;
+		if (current != null) return current;
+		markLexedIfAbsent(stream.getVersion());
+		return stream;
 	}
 
 	/** Le fichier a des jetons. Ils peuvent n'être que lexés (graphe des includes) : cf hasBeenAnalyzed. */

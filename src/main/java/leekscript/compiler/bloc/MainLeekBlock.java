@@ -351,10 +351,16 @@ public class MainLeekBlock extends AbstractLeekBlock {
 		mReadTokens.clear();
 	}
 
-	/** Délie de l'AST de ce programme les jetons qu'il a lus (cf LexicalParserTokenStream.clearAnalysis). */
-	public void clearReadTokensAnalysis() {
-		for (var read : mReadTokens.values()) {
-			for (var tokens : read) tokens.clearAnalysis();
+	/**
+	 * Délie de l'AST de ce programme les jetons qu'il a lus (cf LexicalParserTokenStream.clearAnalysis)
+	 * et les retire de leurs fichiers s'ils les portent encore : une compilation suivante relexe.
+	 */
+	public void releaseReadTokens() {
+		for (var entry : mReadTokens.entrySet()) {
+			for (var tokens : entry.getValue()) {
+				tokens.clearAnalysis();
+				entry.getKey().clearTokenStream(tokens);
+			}
 		}
 	}
 

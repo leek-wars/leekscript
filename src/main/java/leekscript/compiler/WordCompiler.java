@@ -123,7 +123,10 @@ public class WordCompiler {
 		// le résultat dépendrait de qui a lu le fichier en premier
 		if (tokens == null || tokens.getVersion() != lexVersion) {
 			var parser = new LexicalParser(mAI, lexVersion);
-			tokens = parser.parse(error -> mAI.getErrors().add(error));
+			// Jetons lâchés d'un lexage dans cette version (cf AIFile.getLexedVersion) : relus comme s'ils
+			// étaient gardés, sans redire leurs erreurs de lexique
+			boolean released = tokens == null && mAI.getLexedVersion() == lexVersion;
+			tokens = parser.parse(released ? error -> {} : error -> mAI.getErrors().add(error));
 			mAI.setTokenStream(tokens);
 		}
 		mTokens = tokens;

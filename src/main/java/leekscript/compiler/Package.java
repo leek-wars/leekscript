@@ -272,9 +272,10 @@ public class Package {
 	// Jetons lus pour l'en-tête seulement : ni gardés sur le fichier ni ses erreurs de lexique
 	// retenues, sa compilation les relira et signalera ses erreurs elle-même.
 	private static LexicalParserTokenStream tokens(AIFile file) {
-		if (file.hasBeenParsed()) return file.getTokenStream();
+		var kept = file.getTokenStream();
+		if (kept != null) return kept;
 		try {
-			return new LexicalParser(file, PragmaParser.readVersion(file)).parse(error -> {});
+			return new LexicalParser(file, file.versionToLex()).parse(error -> {});
 		} catch (Exception e) {
 			return null;
 		}

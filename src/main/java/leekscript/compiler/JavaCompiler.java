@@ -67,11 +67,12 @@ public class JavaCompiler {
 	}
 
 	/**
-	 * Lâcher l'analyse d'un programme une fois sa classe produite : l'AST que retiennent les jetons
-	 * de ses fichiers, ses classes, son Java et ses lignes (déjà écrits sur le disque avec le cache).
-	 * Les jetons restent : une compilation suivante les relit tels quels. Pour qui ne fait que lancer
-	 * des IA ; ce qui lit ces champs après coup (éditeur, tests) les garde, c'est le défaut.
-	 * Propriété `leekscript.releaseAnalysis=true`.
+	 * Lâcher l'analyse d'un programme une fois sa classe produite : ses jetons et l'AST qu'ils
+	 * retiennent, ses classes, son Java et ses lignes (déjà écrits sur le disque avec le cache). Le
+	 * graphe des includes ne garde pas non plus les jetons qu'il lexe : une compilation suivante relexe
+	 * (~6 ms par Mo de source), alors que des jetons gardés pèsent ~16 octets par octet de source. Pour
+	 * qui ne fait que lancer des IA ; ce qui lit ces champs après coup (éditeur, tests) les garde,
+	 * c'est le défaut. Propriété `leekscript.releaseAnalysis=true`.
 	 */
 	private static volatile boolean releaseAnalysis = Boolean.getBoolean("leekscript.releaseAnalysis");
 
@@ -79,14 +80,19 @@ public class JavaCompiler {
 		releaseAnalysis = release;
 	}
 
+	static boolean releasesAnalysis() {
+		return releaseAnalysis;
+	}
+
 	/**
-	 * L'AST délié des jetons du programme. Rien de l'analyse ne lit l'expression d'un jeton (seul
-	 * l'éditeur le fait) : qu'une autre lecture du fichier, sous le verrou ou non (graphe des
-	 * includes), le voie à ce moment ne change rien.
+	 * Les jetons du programme déliés de l'AST et retirés de ses fichiers. Rien de l'analyse ne lit
+	 * l'expression d'un jeton (seul l'éditeur le fait), et qui les lit sans le verrou (graphe des
+	 * includes, en-tête d'un package) garde sa propre référence : qu'il les voie à ce moment ne change
+	 * rien. Les compilations d'un fichier, elles, se font toutes sous le verrou de son propriétaire.
 	 */
 	private static void releaseProgram(IACompiler compiler) {
 		var main = compiler.getMainBlock();
-		if (main != null) main.clearReadTokensAnalysis();
+		if (main != null) main.releaseReadTokens();
 	}
 
 	/** Fichier du cache disque de la classe de `file`. */
