@@ -976,16 +976,16 @@ public class MainLeekBlock extends AbstractLeekBlock {
 		return str + super.getCode();
 	}
 
-	/**
-	 * Retient le contenu d'un fichier lu par une fonction à argument fichier, sous la même clé
-	 * qu'un include (le chemin seul ne distingue pas deux fichiers homonymes partout). Rend le nom
-	 * du champ statique qui le porte, ou null si le fichier, ou le total des fichiers lus, est trop gros.
-	 */
 	/** Un fichier de `length` caractères tient-il, `total` étant déjà lus (compilation ou exécution) ? */
 	public static boolean fileFits(int length, int total) {
 		return length <= MAX_FILE_CONTENT && total + length <= MAX_FILE_CONTENTS;
 	}
 
+	/**
+	 * Retient le contenu d'un fichier lu par une fonction à argument fichier, sous la même clé
+	 * qu'un include (le chemin seul ne distingue pas deux fichiers homonymes partout). Rend le nom
+	 * du champ statique qui le porte, ou null si le fichier, ou le total des fichiers lus, est trop gros.
+	 */
 	public String addFileContent(AIFile file) {
 		var key = file.getKey();
 		var field = mFileFields.get(key);

@@ -4744,6 +4744,7 @@ public abstract class AI {
 	private Map<String, String> readFiles;
 	private Set<String> countedFiles;
 	private int readFilesLength;
+	private boolean runtimeFilesCapped;
 	/** Une recherche dans les fichiers du joueur (accès au disque ou à la base) : chaque nouveau chemin la paie. */
 	public static final int FILE_LOOKUP_OPERATIONS = 1000;
 	/** Chemins différents qu'une IA peut demander pendant un combat ; au-delà, refusés sans recherche. */
@@ -4752,9 +4753,9 @@ public abstract class AI {
 	/** Un fichier du joueur trouvé : son identité (le même fichier sous plusieurs chemins) et son contenu. */
 	public record PlayerFile(String identity, String content) {}
 
-	/** La recherche d'un fichier du joueur, propre au langage ; null s'il est introuvable. */
+	/** La recherche d'un fichier du joueur, propre au langage ; null (ou FileNotFoundException) s'il est introuvable. */
 	public interface PlayerFileLookup {
-		PlayerFile find() throws Exception;
+		PlayerFile find() throws java.io.FileNotFoundException;
 	}
 
 	/**
@@ -4764,12 +4765,29 @@ public abstract class AI {
 	 */
 	public String runtimeFileContent(String callerFolder, Object path) throws LeekRunException {
 		String name = path instanceof String s ? s : string(path);
-		String absolute = name.startsWith("/") ? name : callerFolder + name;
-		return playerFile(absolute, name, () -> {
-			if (file == null) return null;
+		// Une seule écriture par fichier (« ./ », « dossier/.. ») ; null s'il sort de la racine
+		String absolute = normalizePath(name.startsWith("/") ? name : callerFolder + name);
+		return playerFile(absolute == null ? name : absolute, name, () -> {
+			// Code compilé seul (sans dossier) : aucun fichier à lire
+			if (file == null || file.getFolder() == null || absolute == null) return null;
 			var resolved = file.getFolder().resolve(absolute);
 			return resolved == null ? null : new PlayerFile(resolved.getKey(), resolved.getCode());
 		});
+	}
+
+	/** Chemin absolu sans « . » ni « .. » (les « \/ » d'un nom restent entiers) ; null s'il remonte au-delà de la racine. */
+	static String normalizePath(String absolute) {
+		var parts = new java.util.ArrayList<String>();
+		for (String part : absolute.split("(?<!\\\\)/")) {
+			if (part.isEmpty() || part.equals(".")) continue;
+			if (part.equals("..")) {
+				if (parts.isEmpty()) return null;
+				parts.remove(parts.size() - 1);
+			} else {
+				parts.add(part);
+			}
+		}
+		return "/" + String.join("/", parts);
 	}
 
 	/**
@@ -4787,14 +4805,18 @@ public abstract class AI {
 		var cached = readFiles.get(key);
 		if (cached != null || readFiles.containsKey(key)) return cached;
 		if (readFiles.size() >= MAX_RUNTIME_FILE_PATHS) {
-			playerFileWarning(Error.FILE_NOT_FOUND, name);
+			// Le plafond, dit une fois : un « introuvable » égarerait sur un fichier qui existe
+			if (!runtimeFilesCapped) {
+				runtimeFilesCapped = true;
+				logs.addLog(AILog.WARNING, "fileRead / getLoadout : plus de " + MAX_RUNTIME_FILE_PATHS + " fichiers différents demandés pendant le combat, les suivants sont refusés");
+			}
 			return null;
 		}
 		ops(FILE_LOOKUP_OPERATIONS);
 		PlayerFile found = null;
 		try {
 			found = lookup.find();
-		} catch (Exception e) {}
+		} catch (java.io.FileNotFoundException e) {}
 		String content = found == null ? null : found.content();
 		if (content != null && !countedFiles.contains(found.identity())) {
 			if (leekscript.compiler.bloc.MainLeekBlock.fileFits(content.length(), readFilesLength)) {

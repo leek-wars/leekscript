@@ -194,10 +194,19 @@ public class TestIncludeCache {
 	}
 
 	@Test
+	public void fileReadComputedPathsAreNormalized() throws Exception {
+		write("data/n.txt", "N");
+		// Trois écritures du même fichier : une seule place sur les 100, une seule recherche payée
+		String main = writeMain("var a = getOperations();\nvar r = [fileRead('data/' + 'n.txt'), fileRead('./data/' + 'n.txt'), fileRead('data/x/../' + 'n.txt')];\nreturn [r, getOperations() - a < 2 * 1000];");
+		assertEquals("[[\"N\", \"N\", \"N\"], true]", run(main));
+	}
+
+	@Test
 	public void fileReadComputedPathsAreCapped() throws Exception {
 		write("ok.txt", "ok");
-		// Au-delà de 100 chemins différents, refusés sans recherche, même un fichier qui existe
-		String main = writeMain("var first = fileRead('o' + 'k.txt');\nfor (var i = 0; i < 100; i++) { fileRead('nope' + i) }\nreturn [first, fileRead('o' + 'k.txt'), fileRead('./o' + 'k.txt')];");
+		write("ok2.txt", "ok2");
+		// Au-delà de 100 chemins différents, refusés sans recherche, même un fichier qui existe ; ceux déjà lus restent
+		String main = writeMain("var first = fileRead('o' + 'k.txt');\nfor (var i = 0; i < 100; i++) { fileRead('nope' + i) }\nreturn [first, fileRead('o' + 'k.txt'), fileRead('o' + 'k2.txt')];");
 		assertEquals("[\"ok\", \"ok\", null]", run(main));
 	}
 
