@@ -39,7 +39,7 @@ public abstract class AILog {
 	}
 
 	public boolean isFull() {
-		return mSize >= MAX_LENGTH;
+		return getUsedSize() >= getMaxSize();
 	}
 
 	/** Place prise dans le journal, en caractères (getUsedDebug) : messages, marques et erreurs. */
