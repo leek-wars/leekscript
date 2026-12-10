@@ -218,6 +218,15 @@ public class TestModuleClasses {
 		assertEquals("bonjour", run(main));
 	}
 
+	// Chemin calculé dans un module : lu à l'exécution par le relais de l'IA (AIModule.runtimeFileContent)
+	@Test
+	public void moduleFileReadComputedPath() throws Exception {
+		write("data/cfg.json.leek", "bonjour");
+		write("reader.leek", "export function text(n) { return System.fileRead('data/' + n + '.json') }");
+		String main = writeMain("import { text } from \"reader\"\nreturn [text('cfg'), text('nope')]");
+		assertEquals("[\"bonjour\", null]", run(main));
+	}
+
 	// Les globales d'un module vivent d'un tour à l'autre, dans la classe du module.
 	@Test
 	public void moduleGlobalsPersistAcrossTurns() throws Exception {

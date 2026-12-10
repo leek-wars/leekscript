@@ -4739,39 +4739,57 @@ public abstract class AI {
 		return file;
 	}
 
-	// Fichiers lus pendant l'exécution par fileRead / getLoadout à chemin calculé (null : refusé, signalé une fois)
+	// Fichiers lus pendant l'exécution par fileRead / getLoadout à chemin calculé : par chemin demandé (null :
+	// refusé, signalé une fois), et les fichiers déjà comptés dans le plafond total, quelle que soit l'écriture du chemin
 	private java.util.Map<String, String> readFiles;
+	private java.util.Set<String> countedFiles;
 	private int readFilesLength;
+	/** Une recherche dans les fichiers du joueur (accès au disque ou à la base) : chaque nouveau chemin la paie. */
+	public static final int FILE_LOOKUP_OPERATIONS = 1000;
+	/** Chemins différents qu'une IA peut demander pendant un combat ; au-delà, refusés sans recherche. */
+	public static final int MAX_RUNTIME_FILE_PATHS = 100;
 
 	/**
 	 * Contenu d'un fichier du joueur dont le chemin n'est connu qu'à l'exécution (fileRead, getLoadout) :
 	 * relatif au fichier qui fait l'appel (`callerPath`, absolu), absolu s'il commence par « / », dans
 	 * les fichiers du propriétaire de l'IA seulement. Mêmes plafonds qu'un fichier lu à la compilation ;
-	 * coûte sa longueur en opérations. Null, avec un avertissement, s'il est introuvable ou trop gros.
+	 * coûte une recherche par nouveau chemin, puis sa longueur en opérations. Null, avec un
+	 * avertissement, s'il est introuvable ou trop gros, ou au-delà de MAX_RUNTIME_FILE_PATHS chemins.
 	 */
 	public String runtimeFileContent(String callerPath, Object path) throws LeekRunException {
 		String name = path instanceof String s ? s : string(path);
 		String absolute = name.startsWith("/") ? name : callerPath.substring(0, callerPath.lastIndexOf('/') + 1) + name;
-		if (readFiles == null) readFiles = new java.util.HashMap<>();
+		if (readFiles == null) {
+			readFiles = new java.util.HashMap<>();
+			countedFiles = new java.util.HashSet<>();
+		}
 		if (readFiles.containsKey(absolute)) return readFiles.get(absolute);
-		String content = null;
+		if (readFiles.size() >= MAX_RUNTIME_FILE_PATHS) {
+			addSystemLog(AILog.WARNING, Error.FILE_NOT_FOUND, new Object[] { name });
+			return null;
+		}
+		ops(FILE_LOOKUP_OPERATIONS);
+		AIFile resolved = null;
 		try {
 			// Un « .. » qui sort de la racine n'y mène nulle part : introuvable
-			var resolved = file == null ? null : file.getFolder().resolve(absolute);
-			if (resolved != null) content = resolved.getCode();
+			if (file != null) resolved = file.getFolder().resolve(absolute);
 		} catch (Exception e) {}
+		String content = resolved == null ? null : resolved.getCode();
+		boolean counted = content != null && countedFiles.contains(resolved.getPath());
 		Error refusal = null;
 		if (content == null) {
 			refusal = Error.FILE_NOT_FOUND;
-		} else if (content.length() > leekscript.compiler.bloc.MainLeekBlock.MAX_FILE_CONTENT || readFilesLength + content.length() > leekscript.compiler.bloc.MainLeekBlock.MAX_FILE_CONTENTS) {
+		} else if (content.length() > leekscript.compiler.bloc.MainLeekBlock.MAX_FILE_CONTENT || (!counted && readFilesLength + content.length() > leekscript.compiler.bloc.MainLeekBlock.MAX_FILE_CONTENTS)) {
 			refusal = Error.FILE_TOO_LARGE;
 		}
 		if (refusal != null) {
 			addSystemLog(AILog.WARNING, refusal, new Object[] { name });
 			content = null;
-		} else {
+		} else if (!counted) {
+			// Le même fichier sous une autre écriture du chemin n'est ni recompté ni repayé
 			ops(content.length());
 			readFilesLength += content.length();
+			countedFiles.add(resolved.getPath());
 		}
 		readFiles.put(absolute, content);
 		return content;

@@ -182,14 +182,23 @@ public class TestIncludeCache {
 	@Test
 	public void fileReadComputedPathMissingOrOutside() throws Exception {
 		write("big.json", "x".repeat(70_000));
-		assertBothBackends("[null, null, null, null, null]", "var p = 'nope';\nreturn [fileRead(p + '.json'), fileRead('../../' + p), fileRead('/../' + p), fileRead(p.substring(0, 0) + 'big.json'), fileRead(12)];");
+		assertBothBackends("[null, null, null, null]", "var p = 'nope';\nreturn [fileRead(p + '.json'), fileRead('../../' + p), fileRead('/../' + p), fileRead(p.substring(0, 0) + 'big.json')];");
 	}
 
 	@Test
 	public void fileReadComputedPathCostsItsLength() throws Exception {
 		write("data/n.txt", "x".repeat(5000));
-		String main = writeMain("var p = 'data/n.txt';\nvar a = getOperations();\nfileRead(p);\nvar b = getOperations();\nfileRead(p);\nreturn [b - a >= 5000, getOperations() - b < 5000];");
+		// Le même fichier relu, même sous une autre écriture du chemin, n'est pas repayé
+		String main = writeMain("var p = 'data/n.txt';\nvar a = getOperations();\nfileRead(p);\nvar b = getOperations();\nfileRead(p);\nfileRead('./' + p);\nreturn [b - a >= 6000, getOperations() - b < 5000];");
 		assertEquals("[true, true]", run(main));
+	}
+
+	@Test
+	public void fileReadComputedPathsAreCapped() throws Exception {
+		write("ok.txt", "ok");
+		// Au-delà de 100 chemins différents, refusés sans recherche, même un fichier qui existe
+		String main = writeMain("var first = fileRead('o' + 'k.txt');\nfor (var i = 0; i < 100; i++) { fileRead('nope' + i) }\nreturn [first, fileRead('o' + 'k.txt'), fileRead('./o' + 'k.txt')];");
+		assertEquals("[\"ok\", \"ok\", null]", run(main));
 	}
 
 	@Test

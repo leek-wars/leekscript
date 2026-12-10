@@ -1788,9 +1788,14 @@ public class LeekFunctionCall extends Expression {
 	 */
 	private void inlineFileArgument(WordCompiler compiler) throws LeekCompilerException {
 		if (mParameters.isEmpty() || mParameters.get(0) instanceof LeekFileContent || mParameters.get(0) instanceof LeekRuntimeFileContent) return;
-		// Chemin calculé : le fichier est lu à l'exécution (AI.runtimeFileContent)
+		// Chemin calculé : le fichier est lu à l'exécution (AI.runtimeFileContent), s'il peut être une chaîne
 		if (!(mParameters.get(0) instanceof LeekString path)) {
-			mParameters.set(0, new LeekRuntimeFileContent(mParameters.get(0)));
+			var computed = mParameters.get(0);
+			if (Type.STRING_OR_NULL.accepts(computed.getType()) == Type.CastType.INCOMPATIBLE) {
+				compiler.addError(new AnalyzeError(computed.getLocation(), AnalyzeErrorLevel.ERROR, Error.FILE_PATH_EXPECTED));
+				return;
+			}
+			mParameters.set(0, new LeekRuntimeFileContent(computed));
 			return;
 		}
 		// Le fichier du jeton, pas celui du compilateur : une fonction incluse s'analyse avec le

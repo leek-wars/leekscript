@@ -138,6 +138,8 @@ public class TestJSON extends TestCommon {
 		code_v4_("return fileRead('nope.json')").error(Error.FILE_NOT_FOUND);
 		// Chemin calculé : lu à l'exécution, introuvable hors des fichiers d'une IA
 		code_v4_("var p = 'a.json' return fileRead(p)").equals("null");
+		// Un chemin qui ne peut pas être une chaîne reste refusé à l'analyse
+		code_v4_("return fileRead(12)").error(Error.FILE_PATH_EXPECTED);
 		code_v4_("var f = fileRead return f").error(Error.FILE_PATH_EXPECTED);
 	}
 
