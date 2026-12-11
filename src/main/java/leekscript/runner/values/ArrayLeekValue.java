@@ -168,6 +168,18 @@ public class ArrayLeekValue extends ArrayList<Object> implements GenericArrayLee
 		}
 	}
 
+	/** L'IA du tableau, pour les sous-classes. */
+	AI ai() {
+		return ai;
+	}
+
+	/** Pour PrimitiveArrayLeekValue : liste héritée vide, RAM d'un tableau de `elements` cases. */
+	ArrayLeekValue(AI ai, int elements, boolean primitive) throws LeekRunException {
+		this.ai = ai;
+		this.id = ai.getNextObjectID();
+		this.ram = ai.allocateRAM(this, BASE_RAM + elements);
+	}
+
 	public ArrayLeekValue(AI ai, int capacity) throws LeekRunException {
 		super(Math.min(MAX_SIZE, capacity));
 		this.ai = ai;
@@ -498,7 +510,7 @@ public class ArrayLeekValue extends ArrayList<Object> implements GenericArrayLee
 		return super.get((int) index);
 	}
 
-	private void wrongIndexError(AI ai, long i) throws LeekRunException {
+	void wrongIndexError(AI ai, long i) throws LeekRunException {
 		ai.addSystemLog(AILog.ERROR, Error.ARRAY_OUT_OF_BOUND, new String[] {
 			String.valueOf(i),
 			String.valueOf(size())

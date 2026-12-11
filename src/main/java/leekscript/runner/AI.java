@@ -1192,6 +1192,10 @@ public abstract class AI {
 			case "leekscript.runner.values.SetLeekValue": return "Set";
 			case "leekscript.runner.values.BigIntegerValue": return "big_integer";
 			case "leekscript.runner.values.ArrayLeekValue":
+			case "leekscript.runner.values.PrimitiveArrayLeekValue":
+			case "leekscript.runner.values.LongArrayLeekValue":
+			case "leekscript.runner.values.RealArrayLeekValue":
+			case "leekscript.runner.values.BooleanArrayLeekValue":
 			case "leekscript.runner.values.LegacyArrayLeekValue": return "Array";
 			case "leekscript.runner.values.RealIntervalLeekValue": return "Interval<real>";
 			case "leekscript.runner.values.IntegerIntervalLeekValue": return "Interval<integer>";
