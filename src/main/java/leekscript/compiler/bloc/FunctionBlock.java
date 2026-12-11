@@ -95,9 +95,10 @@ public class FunctionBlock extends AbstractLeekBlock implements Annotatable, Tes
 	// Profils dont la variante a été ABANDONNÉE (spécialisation invalide → erreur) : on garde
 	// la générique et on ne retente pas.
 	private java.util.HashSet<String> failedProfiles = null;
-	// Pour une variante : la fonction générique dont elle est issue, et si son corps s'appelle
-	// lui-même avec un autre profil (appel qui va alors à la générique).
+	// Pour une variante : la fonction générique dont elle est issue, et où vont les appels
+	// récursifs de son corps (à elle-même, ou à la générique pour un autre profil).
 	private FunctionBlock generic = null;
+	private boolean recursesToSelf = false;
 	private boolean recursesToGeneric = false;
 
 	public FunctionBlock(AbstractLeekBlock parent, MainLeekBlock main, Token token) {
@@ -252,8 +253,9 @@ public class FunctionBlock extends AbstractLeekBlock implements Annotatable, Tes
 	 */
 	public FunctionBlock monomorphicVariantFor(WordCompiler compiler, java.util.List<Type> argTypes) throws LeekCompilerException {
 		var variant = variantFor(compiler, argTypes);
-		if (compiler.getCurrentFunction() instanceof FunctionBlock caller && caller.generic == this && variant != caller) {
-			caller.recursesToGeneric = true;
+		if (compiler.getCurrentFunction() instanceof FunctionBlock caller && caller.generic == this) {
+			if (variant == caller) caller.recursesToSelf = true;
+			else caller.recursesToGeneric = true;
 		}
 		return variant;
 	}
@@ -300,20 +302,16 @@ public class FunctionBlock extends AbstractLeekBlock implements Annotatable, Tes
 		}
 		if (!anyConcrete) return null;
 		var k = key.toString();
-		// Appel récursif : il ne crée pas de variante. Il reste dans le corps appelant si le profil
-		// est le même, sinon il va à la générique. Sans cela, un corps qui perd le type de ses
-		// paramètres (`var i = lo`) appelle d'autres profils, et chacun devient une copie chaude de
-		// plus du même code pour le JIT, sans rien typer de plus (quicksort : 4 copies).
-		var caller = compiler.getCurrentFunction();
-		if (caller == this || caller instanceof FunctionBlock c && c.generic == this) {
-			var same = getVariant(k);
-			return same == caller ? same : null;
+		// Appel récursif depuis une variante : il ne crée pas de variante. Il reste dans la variante
+		// si le profil est le même, sinon il va à la générique. Sans cela, un corps qui perd le type
+		// de ses paramètres (`var i = lo`) appelle d'autres profils, et chacun devient une copie
+		// chaude de plus du même code pour le JIT, sans rien typer de plus (quicksort : 4 copies).
+		if (compiler.getCurrentFunction() instanceof FunctionBlock caller && caller.generic == this) {
+			return getVariant(k) == caller ? caller : null;
 		}
 		if (failedProfiles != null && failedProfiles.contains(k)) return null;
 		var existing = getVariant(k);
-		// Une variante qui retombe dans la générique ne sert pas son appelant : la récursion se
-		// passerait presque toute dans la générique, la variante n'en serait qu'une copie de plus
-		if (existing != null) return existing.recursesToGeneric ? null : existing;
+		if (existing != null) return existing.servesCaller() ? existing : null;
 		if (variants != null && variants.size() >= MAX_VARIANTS_PER_FUNCTION || !compiler.beginVariant()) return null;
 		// Suffixe du nom Java, unique par fonction (le cache empêche deux variantes du même profil).
 		String suffix;
@@ -351,7 +349,16 @@ public class FunctionBlock extends AbstractLeekBlock implements Annotatable, Tes
 			return null;
 		}
 		// Gardée dans le cache (donc émise) : une variante imbriquée a pu la prendre pour cible
-		return variant.recursesToGeneric ? null : variant;
+		return variant.servesCaller() ? variant : null;
+	}
+
+	/**
+	 * Une variante dont la récursion part toute dans la générique ne sert pas son appelant : le
+	 * travail se ferait presque tout dans la générique, la variante n'en serait qu'une copie
+	 * chaude de plus. Il suffit qu'un appel récursif reste en elle pour qu'elle serve.
+	 */
+	private boolean servesCaller() {
+		return recursesToSelf || !recursesToGeneric;
 	}
 
 	// Crée une variante : FunctionBlock frais, mêmes paramètres (types concrets pour le profil),

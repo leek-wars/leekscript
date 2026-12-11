@@ -2,6 +2,8 @@ package test;
 
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import leekscript.common.Error;
 
@@ -191,6 +193,29 @@ public class TestInference extends TestCommon {
 		code_v5(BOX + "function unwrap(b) { return b.get() } return unwrap(new Box(5)) + \", \" + unwrap(new Box('hi'))").equals("\"5, hi\"");
 		// Deux profils Box<int> de la même fonction → variante réutilisée (cache).
 		code_v5(BOX + "function len(b) { return b.get() } return len(new Box(5)) + len(new Box(7))").equals("12");
+	}
+
+	private static String javaOf(String code) throws Exception {
+		var file = new leekscript.compiler.AIFile("<inference>", code, 0, 5, -1, false);
+		file.setRootClass("AI");
+		file.setJavaClass("AI_inference");
+		return new leekscript.compiler.IACompiler().compile(file, new leekscript.compiler.Options(5, false, false, true, null, true), true).getJavaCode();
+	}
+
+	@Test
+	public void testParameterMonomorphization_recursion() throws Exception {
+		// Le corps perd le type de ses paramètres (var i = lo) : ses appels récursifs vont à la
+		// générique, la variante ne servirait que la 1re partition. L'appelant prend la générique.
+		var qs = "global A = [5, 3, 8, 1, 9, 2] function qs(lo, hi) { var i = lo var j = hi var p = A[(lo + hi) \\ 2] while (i <= j) { while (A[i] < p) i++ while (A[j] > p) j-- if (i <= j) { var t = A[i] A[i] = A[j] A[j] = t i++ j-- } } if (lo < j) qs(lo, j) if (i < hi) qs(i, hi) } ";
+		var java = javaOf(qs + "qs(0, 5) return A");
+		assertTrue(java.contains("f_qs(0l, 5l)"), java);
+		assertFalse(java.contains("f_qs$ia(") || java.contains("f_qs$ai("), java);
+		// Une récursion qui reste dans la variante la garde, même avec une branche vers la générique
+		var fact = javaOf("global m = [:] function fact(n) { if (n > 1000) { return fact(m[n]) } if (n <= 1) { return 1 } return n * fact(n - 1) } return fact(5)");
+		assertTrue(fact.contains("f_fact$i(5l)") && fact.contains("f_fact$i(u_n - 1l)"), fact);
+		// La générique qui s'appelle avec un profil concret garde sa variante
+		var walk = javaOf("function walk(x) { if (x == null) { return walk(3) } return x <= 0 ? 0 : walk(x - 1) } var v = null return walk(v)");
+		assertTrue(walk.contains("f_walk$i(3l)"), walk);
 	}
 
 	@Test
