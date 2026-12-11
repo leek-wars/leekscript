@@ -95,8 +95,7 @@ public class FunctionBlock extends AbstractLeekBlock implements Annotatable, Tes
 	// Profils dont la variante a été ABANDONNÉE (spécialisation invalide → erreur) : on garde
 	// la générique et on ne retente pas.
 	private java.util.HashSet<String> failedProfiles = null;
-	// Pour une variante : la fonction générique dont elle est issue, et où vont les appels
-	// récursifs de son corps (à elle-même, ou à la générique pour un autre profil).
+	// Variante : sa générique, et où vont les appels récursifs de son corps (cf servesCaller).
 	private FunctionBlock generic = null;
 	private boolean recursesToSelf = false;
 	private boolean recursesToGeneric = false;
@@ -249,18 +248,22 @@ public class FunctionBlock extends AbstractLeekBlock implements Annotatable, Tes
 	 * concrets pré-typés, l'analyse UNE fois, et la renvoie. {@code null} si aucun paramètre
 	 * n'est concrètement spécialisable pour ce profil (l'appelant garde la générique). La
 	 * variante est ajoutée au cache AVANT son analyse (récursion : un appel récursif de même
-	 * profil retrouve la variante en cours).
+	 * profil retrouve la variante en cours). {@code null} aussi pour une variante qui ne sert pas
+	 * son appelant ({@link #servesCaller}), et pour un appel récursif depuis une variante d'un
+	 * autre profil : il ne crée pas de variante et va à la générique (docs/v5-inference-design.md,
+	 * Récursion).
 	 */
 	public FunctionBlock monomorphicVariantFor(WordCompiler compiler, java.util.List<Type> argTypes) throws LeekCompilerException {
-		var variant = variantFor(compiler, argTypes);
-		if (compiler.getCurrentFunction() instanceof FunctionBlock caller && caller.generic == this) {
-			if (variant == caller) caller.recursesToSelf = true;
-			else caller.recursesToGeneric = true;
-		}
+		var caller = compiler.getCurrentFunction() instanceof FunctionBlock f && f.generic == this ? f : null;
+		var variant = variantFor(compiler, argTypes, caller);
+		if (caller == null) return variant != null && variant.servesCaller() ? variant : null;
+		// Tout appel récursif compte, même sans profil concret (il va alors à la générique)
+		if (variant == caller) caller.recursesToSelf = true;
+		else caller.recursesToGeneric = true;
 		return variant;
 	}
 
-	private FunctionBlock variantFor(WordCompiler compiler, java.util.List<Type> argTypes) throws LeekCompilerException {
+	private FunctionBlock variantFor(WordCompiler compiler, java.util.List<Type> argTypes, FunctionBlock recursiveCaller) throws LeekCompilerException {
 		if (!isMonomorphizable()) return null;
 		if (argTypes.size() != mParameters.size()) return null;
 		// Profil de spécialisation par paramètre : profile[i] = type concret (int/real/bool ou
@@ -302,16 +305,10 @@ public class FunctionBlock extends AbstractLeekBlock implements Annotatable, Tes
 		}
 		if (!anyConcrete) return null;
 		var k = key.toString();
-		// Appel récursif depuis une variante : il ne crée pas de variante. Il reste dans la variante
-		// si le profil est le même, sinon il va à la générique. Sans cela, un corps qui perd le type
-		// de ses paramètres (`var i = lo`) appelle d'autres profils, et chacun devient une copie
-		// chaude de plus du même code pour le JIT, sans rien typer de plus (quicksort : 4 copies).
-		if (compiler.getCurrentFunction() instanceof FunctionBlock caller && caller.generic == this) {
-			return getVariant(k) == caller ? caller : null;
-		}
+		if (recursiveCaller != null) return getVariant(k) == recursiveCaller ? recursiveCaller : null;
 		if (failedProfiles != null && failedProfiles.contains(k)) return null;
 		var existing = getVariant(k);
-		if (existing != null) return existing.servesCaller() ? existing : null;
+		if (existing != null) return existing;
 		if (variants != null && variants.size() >= MAX_VARIANTS_PER_FUNCTION || !compiler.beginVariant()) return null;
 		// Suffixe du nom Java, unique par fonction (le cache empêche deux variantes du même profil).
 		String suffix;
@@ -348,15 +345,12 @@ public class FunctionBlock extends AbstractLeekBlock implements Annotatable, Tes
 			failedProfiles.add(k);
 			return null;
 		}
-		// Gardée dans le cache (donc émise) : une variante imbriquée a pu la prendre pour cible
-		return variant.servesCaller() ? variant : null;
+		// Même si elle ne sert pas son appelant, elle reste en cache (donc émise) : une variante
+		// imbriquée a pu la prendre pour cible pendant son analyse
+		return variant;
 	}
 
-	/**
-	 * Une variante dont la récursion part toute dans la générique ne sert pas son appelant : le
-	 * travail se ferait presque tout dans la générique, la variante n'en serait qu'une copie
-	 * chaude de plus. Il suffit qu'un appel récursif reste en elle pour qu'elle serve.
-	 */
+	/** Faux si toute la récursion de la variante part dans la générique : elle n'en serait qu'une copie chaude de plus. */
 	private boolean servesCaller() {
 		return recursesToSelf || !recursesToGeneric;
 	}

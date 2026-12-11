@@ -195,6 +195,9 @@ public class TestInference extends TestCommon {
 		code_v5(BOX + "function len(b) { return b.get() } return len(new Box(5)) + len(new Box(7))").equals("12");
 	}
 
+	// Tri rapide dont le corps perd le type de ses paramètres (var i = lo) : récursion à profils mêlés
+	private static final String QS = "global A = [5, 3, 8, 1, 9, 2] function qs(lo, hi) { var i = lo var j = hi var p = A[(lo + hi) \\ 2] while (i <= j) { while (A[i] < p) i++ while (A[j] > p) j-- if (i <= j) { var t = A[i] A[i] = A[j] A[j] = t i++ j-- } } if (lo < j) qs(lo, j) if (i < hi) qs(i, hi) } ";
+
 	private static String javaOf(String code) throws Exception {
 		var file = new leekscript.compiler.AIFile("<inference>", code, 0, 5, -1, false);
 		file.setRootClass("AI");
@@ -204,10 +207,8 @@ public class TestInference extends TestCommon {
 
 	@Test
 	public void testParameterMonomorphization_recursion() throws Exception {
-		// Le corps perd le type de ses paramètres (var i = lo) : ses appels récursifs vont à la
-		// générique, la variante ne servirait que la 1re partition. L'appelant prend la générique.
-		var qs = "global A = [5, 3, 8, 1, 9, 2] function qs(lo, hi) { var i = lo var j = hi var p = A[(lo + hi) \\ 2] while (i <= j) { while (A[i] < p) i++ while (A[j] > p) j-- if (i <= j) { var t = A[i] A[i] = A[j] A[j] = t i++ j-- } } if (lo < j) qs(lo, j) if (i < hi) qs(i, hi) } ";
-		var java = javaOf(qs + "qs(0, 5) return A");
+		// Les appels récursifs de qs vont à la générique : l'appelant la prend aussi
+		var java = javaOf(QS + "qs(0, 5) return A");
 		assertTrue(java.contains("f_qs(0l, 5l)"), java);
 		assertFalse(java.contains("f_qs$ia(") || java.contains("f_qs$ai("), java);
 		// Une récursion qui reste dans la variante la garde, même avec une branche vers la générique
@@ -225,9 +226,8 @@ public class TestInference extends TestCommon {
 		// Récursion : l'appel récursif (n int) dispatche vers la MÊME variante (cache avant
 		// analyse → pas de boucle). Runtime correct.
 		code_v5("function fact(n) { if (n <= 1) { return 1 } return n * fact(n - 1) } return fact(5)").equals("120");
-		// Récursion à profils mêlés (le corps perd le type de ses paramètres) : un appel récursif
-		// d'un autre profil va à la générique, sans nouvelle variante. Résultat inchangé.
-		code_v5("global A = [5, 3, 8, 1, 9, 2] function qs(lo, hi) { var i = lo var j = hi var p = A[(lo + hi) \\ 2] while (i <= j) { while (A[i] < p) i++ while (A[j] > p) j-- if (i <= j) { var t = A[i] A[i] = A[j] A[j] = t i++ j-- } } if (lo < j) qs(lo, j) if (i < hi) qs(i, hi) } qs(0, 5) return A").equals("[1, 2, 3, 5, 8, 9]");
+		// Récursion à profils mêlés : résultat inchangé (le Java : testParameterMonomorphization_recursion)
+		code_v5(QS + "qs(0, 5) return A").equals("[1, 2, 3, 5, 8, 9]");
 		code_v5("function f(a, b) { if (a <= 0) { return b } var c = a return f(c - 1, b + 1) } return f(3, 0)").equals("3");
 
 		// Abandon de variante : spécialiser x en int rendrait `x[0]` invalide → la variante est
