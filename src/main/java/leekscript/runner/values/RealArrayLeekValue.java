@@ -66,6 +66,18 @@ public final class RealArrayLeekValue extends PrimitiveArrayLeekValue {
 	}
 
 	@Override
+	protected boolean equalsAt(int i, Object value) {
+		return Double.doubleToLongBits(data[i]) == Double.doubleToLongBits((Double) value);
+	}
+
+	@Override
+	protected void swap(int i, int j) {
+		var t = data[i];
+		data[i] = data[j];
+		data[j] = t;
+	}
+
+	@Override
 	protected PrimitiveArrayLeekValue copyPrimitive(AI ai) throws LeekRunException {
 		return new RealArrayLeekValue(ai, Arrays.copyOf(data, size));
 	}
@@ -74,11 +86,7 @@ public final class RealArrayLeekValue extends PrimitiveArrayLeekValue {
 	protected void sortNatural(boolean descending) {
 		Arrays.sort(data, 0, size);
 		if (descending) {
-			for (int i = 0, j = size - 1; i < j; i++, j--) {
-				var t = data[i];
-				data[i] = data[j];
-				data[j] = t;
-			}
+			for (int i = 0, j = size - 1; i < j; i++, j--) swap(i, j);
 		}
 	}
 
@@ -102,19 +110,12 @@ public final class RealArrayLeekValue extends PrimitiveArrayLeekValue {
 		return value;
 	}
 
-	/** put_add_eq, put_sub_eq, put_mul_eq, put_inc… d'un réel (cf ArrayLeekValue) : 2 opérations. */
+	/** put_add_eq, put_sub_eq, put_mul_eq, put_inc… (cf ArrayLeekValue) : 2 opérations. */
 	public Object update(AI ai, long i, double value, Update update) throws LeekRunException {
 		int s = writeSlot(i);
 		if (s < 0) return update.generic(ai, this, i, value);
-		ai.opsNoCheck(2);
 		double previous = data[s];
-		double result = switch (update) {
-			case ADD, INC, PRE_INC -> previous + value;
-			case SUB, DEC, PRE_DEC -> previous - value;
-			case MUL -> previous * value;
-			case DIV -> previous / value;
-		};
-		data[s] = result;
+		double result = write(ai, s, value, update);
 		return update.returnsPrevious() ? previous : result;
 	}
 
@@ -128,6 +129,11 @@ public final class RealArrayLeekValue extends PrimitiveArrayLeekValue {
 			update.generic(ai, this, i, value);
 			return 0;
 		}
+		return write(ai, s, value, update);
+	}
+
+	/** La case `s` mise à jour : 2 opérations, comme put_*_eq. */
+	private double write(AI ai, int s, double value, Update update) {
 		ai.opsNoCheck(2);
 		double previous = data[s];
 		double result = switch (update) {

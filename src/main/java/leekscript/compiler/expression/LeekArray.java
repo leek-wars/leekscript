@@ -111,9 +111,7 @@ public class LeekArray extends Expression {
 		this.target = arrayType.assertNotNull() instanceof ArrayType ? arrayType.assertNotNull() : null;
 		// Un littéral imbriqué (`Array<Array<real>> m = [[1, 2]]`) vise l'élément
 		if (target != null) {
-			for (var value : mValues) {
-				if (value.trim() instanceof LeekArray array) array.setTarget(element());
-			}
+			for (var value : mValues) JavaWriter.setLiteralTarget(value, element());
 		}
 	}
 
@@ -122,9 +120,9 @@ public class LeekArray extends Expression {
 		return ((ArrayType) (target != null ? target : type)).element();
 	}
 
-	/** v5 : un entier (au Java primitif) rangé dans un `Array<real>` devient un réel. */
+	/** cf JavaWriter.arrayIntToReal. */
 	private boolean toReal(Expression value) {
-		return version >= 5 && element() == Type.REAL && value.getType() == Type.INT && JavaWriter.writesPrimitive(value);
+		return JavaWriter.arrayIntToReal(version, element(), value);
 	}
 
 	/**

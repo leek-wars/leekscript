@@ -594,7 +594,7 @@ public class LeekFunctionCall extends Expression {
 				arguments.add(unsafe ? writer.compileLoad(mainblock, parameter) : writer.compileConvert(mainblock, i, parameter, functionType.getArgument(mParameters.size(), i)));
 			} else if (i < mParameters.size()) {
 				var elementType = insertedElementType(i);
-				if (insertsReal(mainblock, elementType, mParameters.get(i))) arguments.add(writer.compileConvert(mainblock, 0, mParameters.get(i), Type.REAL));
+				if (insertsReal(mainblock, i, elementType, mParameters.get(i))) arguments.add(writer.compileConvert(mainblock, 0, mParameters.get(i), Type.REAL));
 				else arguments.add(elementType != null ? writer.element(mainblock, elementType, mParameters.get(i)) : writer.expr(mainblock, mParameters.get(i)));
 			} else {
 				arguments.add(JExpr.nul());
@@ -1073,7 +1073,7 @@ public class LeekFunctionCall extends Expression {
 				if (mainblock.getVersion() >= 2) {
 					if (system_function != null) {
 						var elementType = insertedElementType(i);
-						if (insertsReal(mainblock, elementType, parameter)) {
+						if (insertsReal(mainblock, i, elementType, parameter)) {
 							writer.compileConvert(mainblock, 0, parameter, Type.REAL, false);
 						} else if (elementType != null) {
 							writer.writeElement(mainblock, elementType, parameter);
@@ -2247,9 +2247,13 @@ public class LeekFunctionCall extends Expression {
 		}
 	}
 
-	/** v5 : un entier (au Java primitif) inséré dans un `Array<real>` par push, unshift, insert ou fill y devient un réel. */
-	private static boolean insertsReal(MainLeekBlock mainblock, Type elementType, Expression value) {
-		return mainblock.getVersion() >= 5 && elementType == Type.REAL && value.getType() == Type.INT && JavaWriter.writesPrimitive(value);
+	/** L'argument n°`parameter`, d'élément `elementType` (cf insertedElementType), devient-il un réel (cf JavaWriter.arrayIntToReal) ? */
+	private boolean insertsReal(MainLeekBlock mainblock, int parameter, Type elementType, Expression value) {
+		if (elementType == null || !JavaWriter.arrayIntToReal(mainblock.getVersion(), elementType, value)) return false;
+		return switch (system_function.getDeclaredJavaName()) {
+			case "push", "unshift", "insert", "fill" -> true;
+			default -> false;
+		};
 	}
 
 	/** Collects every {@link TypeVariable} occurring in a (possibly nested) type. */

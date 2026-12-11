@@ -66,6 +66,18 @@ public final class LongArrayLeekValue extends PrimitiveArrayLeekValue {
 	}
 
 	@Override
+	protected boolean equalsAt(int i, Object value) {
+		return data[i] == (Long) value;
+	}
+
+	@Override
+	protected void swap(int i, int j) {
+		var t = data[i];
+		data[i] = data[j];
+		data[j] = t;
+	}
+
+	@Override
 	protected PrimitiveArrayLeekValue copyPrimitive(AI ai) throws LeekRunException {
 		return new LongArrayLeekValue(ai, Arrays.copyOf(data, size));
 	}
@@ -74,11 +86,7 @@ public final class LongArrayLeekValue extends PrimitiveArrayLeekValue {
 	protected void sortNatural(boolean descending) {
 		Arrays.sort(data, 0, size);
 		if (descending) {
-			for (int i = 0, j = size - 1; i < j; i++, j--) {
-				var t = data[i];
-				data[i] = data[j];
-				data[j] = t;
-			}
+			for (int i = 0, j = size - 1; i < j; i++, j--) swap(i, j);
 		}
 	}
 
@@ -102,19 +110,12 @@ public final class LongArrayLeekValue extends PrimitiveArrayLeekValue {
 		return value;
 	}
 
-	/** put_add_eq, put_sub_eq, put_mul_eq, put_inc… d'un entier (cf ArrayLeekValue) : 2 opérations. */
+	/** put_add_eq, put_sub_eq, put_mul_eq, put_inc… (cf ArrayLeekValue) : 2 opérations. */
 	public Object update(AI ai, long i, long value, Update update) throws LeekRunException {
 		int s = writeSlot(i);
 		if (s < 0) return update.generic(ai, this, i, value);
-		ai.opsNoCheck(2);
 		long previous = data[s];
-		long result = switch (update) {
-			case ADD, INC, PRE_INC -> previous + value;
-			case SUB, DEC, PRE_DEC -> previous - value;
-			case MUL -> previous * value;
-			case DIV -> throw new IllegalArgumentException();
-		};
-		data[s] = result;
+		long result = write(ai, s, value, update);
 		return update.returnsPrevious() ? previous : result;
 	}
 
@@ -128,13 +129,18 @@ public final class LongArrayLeekValue extends PrimitiveArrayLeekValue {
 			update.generic(ai, this, i, value);
 			return 0;
 		}
+		return write(ai, s, value, update);
+	}
+
+	/** La case `s` mise à jour : 2 opérations, comme put_*_eq. */
+	private long write(AI ai, int s, long value, Update update) {
 		ai.opsNoCheck(2);
 		long previous = data[s];
 		long result = switch (update) {
 			case ADD, INC, PRE_INC -> previous + value;
 			case SUB, DEC, PRE_DEC -> previous - value;
 			case MUL -> previous * value;
-			case DIV -> throw new IllegalArgumentException();
+			case DIV -> throw new IllegalArgumentException(); // division entière : jamais émise (cf LeekArrayAccess.primitiveUpdate)
 		};
 		data[s] = result;
 		return result;

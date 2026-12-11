@@ -66,6 +66,18 @@ public final class BooleanArrayLeekValue extends PrimitiveArrayLeekValue {
 	}
 
 	@Override
+	protected boolean equalsAt(int i, Object value) {
+		return data[i] == (Boolean) value;
+	}
+
+	@Override
+	protected void swap(int i, int j) {
+		var t = data[i];
+		data[i] = data[j];
+		data[j] = t;
+	}
+
+	@Override
 	protected PrimitiveArrayLeekValue copyPrimitive(AI ai) throws LeekRunException {
 		return new BooleanArrayLeekValue(ai, Arrays.copyOf(data, size));
 	}

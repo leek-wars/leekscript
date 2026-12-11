@@ -2039,11 +2039,6 @@ public class LeekExpression extends Expression {
 	}
 
 	/**
-	 * L'opérande écrit par une affectation (`x = v`, `x += v`…) ou un incrément (`x++`,
-	 * `--x`…), null pour les autres opérateurs. Sans le `!` : preAnalyze s'en sert avant
-	 * qu'analyze ne le retire (`f! += 1`).
-	 */
-	/**
 	 * Appelé par l'instruction qui contient cette expression, avant de l'écrire : sa valeur est-elle
 	 * jetée ? Une écriture composée dans une case de tableau primitif l'est alors sans emballage
 	 * (cf LeekArrayAccess.setResultDiscarded).
@@ -2052,6 +2047,11 @@ public class LeekExpression extends Expression {
 		if (assignTarget() instanceof LeekArrayAccess access) access.setResultDiscarded(discarded);
 	}
 
+	/**
+	 * L'opérande écrit par une affectation (`x = v`, `x += v`…) ou un incrément (`x++`,
+	 * `--x`…), null pour les autres opérateurs. Sans le `!` : preAnalyze s'en sert avant
+	 * qu'analyze ne le retire (`f! += 1`).
+	 */
 	private Expression assignTarget() {
 		return Operators.isAssign(mOperator) ? withoutNonNullAssertion(mExpression1)
 			: Operators.isIncrement(mOperator) ? withoutNonNullAssertion(mExpression2)

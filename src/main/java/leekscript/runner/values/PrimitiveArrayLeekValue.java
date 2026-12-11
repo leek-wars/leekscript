@@ -43,17 +43,20 @@ public abstract class PrimitiveArrayLeekValue extends ArrayLeekValue {
 			return this == INC || this == DEC;
 		}
 
-		/** La forme générique : ArrayLeekValue.put_add_eq & co (la valeur est 1 pour ++ et --, ignorée). */
-		public Object generic(AI ai, ArrayLeekValue array, long i, Object value) throws LeekRunException {
+		/**
+		 * La forme générique, telle que le code générique l'appelle : AI.put_add_eq & co, qui traitent
+		 * aussi un tableau null (la valeur est 1 pour ++ et --, ignorée).
+		 */
+		public Object generic(AI ai, Object array, long i, Object value) throws LeekRunException {
 			return switch (this) {
-				case ADD -> array.put_add_eq(ai, i, value);
-				case SUB -> array.put_sub_eq(ai, i, value);
-				case MUL -> array.put_mul_eq(ai, i, value);
-				case DIV -> array.put_div_eq(ai, i, value);
-				case INC -> array.put_inc(ai, i);
-				case PRE_INC -> array.put_pre_inc(ai, i);
-				case DEC -> array.put_dec(ai, i);
-				case PRE_DEC -> array.put_pre_dec(ai, i);
+				case ADD -> ai.put_add_eq(array, i, value, null);
+				case SUB -> ai.put_sub_eq(array, i, value, null);
+				case MUL -> ai.put_mul_eq(array, i, value, null);
+				case DIV -> ai.put_div_eq(array, i, value, null);
+				case INC -> ai.put_inc(array, i, null);
+				case PRE_INC -> ai.put_pre_inc(array, i, null);
+				case DEC -> ai.put_dec(array, i, null);
+				case PRE_DEC -> ai.put_pre_dec(array, i, null);
 			};
 		}
 	}
@@ -266,12 +269,18 @@ public abstract class PrimitiveArrayLeekValue extends ArrayLeekValue {
 		return true;
 	}
 
+	/** `value.equals(box(i))`, sans emballer, pour une valeur qui convient (cf fits). */
+	protected abstract boolean equalsAt(int i, Object value);
+
+	/** Échange les cases `i` et `j`. */
+	protected abstract void swap(int i, int j);
+
 	@Override
 	public int indexOf(Object value) {
 		if (!isPrimitive()) return super.indexOf(value);
 		if (!fits(value)) return -1; // ArrayList compare par equals : un autre genre n'est égal à aucune case
 		for (int i = 0; i < size; i++) {
-			if (value.equals(box(i))) return i;
+			if (equalsAt(i, value)) return i;
 		}
 		return -1;
 	}
@@ -281,7 +290,7 @@ public abstract class PrimitiveArrayLeekValue extends ArrayLeekValue {
 		if (!isPrimitive()) return super.lastIndexOf(value);
 		if (!fits(value)) return -1;
 		for (int i = size - 1; i >= 0; i--) {
-			if (value.equals(box(i))) return i;
+			if (equalsAt(i, value)) return i;
 		}
 		return -1;
 	}
@@ -577,11 +586,7 @@ public abstract class PrimitiveArrayLeekValue extends ArrayLeekValue {
 		if (!isPrimitive()) return super.reverse(ai);
 		ai.ops(1 + size);
 		// Collections.reverse échange les cases deux à deux par set : même résultat
-		for (int i = 0, j = size - 1; i < j; i++, j--) {
-			var a = box(i);
-			store(i, box(j));
-			store(j, a);
-		}
+		for (int i = 0, j = size - 1; i < j; i++, j--) swap(i, j);
 		return null;
 	}
 }

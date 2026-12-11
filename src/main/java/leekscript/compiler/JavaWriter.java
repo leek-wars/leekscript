@@ -28,6 +28,7 @@ import leekscript.compiler.bloc.MainLeekBlock;
 import leekscript.compiler.bloc.Module;
 import leekscript.compiler.expression.Expression;
 import leekscript.compiler.expression.LeekArray;
+import leekscript.compiler.expression.LeekMap;
 import leekscript.compiler.expression.LeekAnonymousFunction;
 import leekscript.compiler.expression.LeekFileContent;
 import leekscript.compiler.expression.LeekVariable;
@@ -648,7 +649,7 @@ public class JavaWriter {
 	}
 
 	private void compileConvert(MainLeekBlock mainblock, int index, Expression value, Type type, boolean parenthesis, boolean typed) {
-		if (value.trim() instanceof LeekArray array) array.setTarget(type);
+		setLiteralTarget(value, type);
 
 		// System.out.println("convert " + value.getType() + " to " + type);
 		// Conversions impliquant big_integer (#bigint)
@@ -839,6 +840,25 @@ public class JavaWriter {
 			|| elementType.isWarning() || elementType == Type.ERROR || elementType.containsTypeVariable()) return false;
 		if (writesPrimitive(value)) return false;
 		return !(NarrowingInfo.isNullFree(value) || value.trim() instanceof LeekAnonymousFunction);
+	}
+
+	/**
+	 * v5 : un entier (au Java primitif) rangé dans un tableau de réels (littéral, push, unshift, insert,
+	 * fill) y devient un réel, comme `real r = 3`. Pas dans une map ni un ensemble : `Map<real, …>` et
+	 * `Set<real>` comparent leurs clés par equals, `1` et `1.0` y restent distincts.
+	 */
+	public static boolean arrayIntToReal(int version, Type element, Expression value) {
+		return version >= 5 && element == Type.REAL && value.getType() == Type.INT && writesPrimitive(value);
+	}
+
+	/**
+	 * Le littéral `value` (tableau, ou map dont les valeurs sont des littéraux de tableau) est écrit pour
+	 * une destination de type `type` : cf LeekArray.setTarget.
+	 */
+	public static void setLiteralTarget(Expression value, Type type) {
+		var literal = value.trim();
+		if (literal instanceof LeekArray array) array.setTarget(type);
+		else if (literal instanceof LeekMap map && type.assertNotNull() instanceof MapType mt) map.setValueTarget(mt.element());
 	}
 
 	/** Le Java de `value` est-il un primitif (ni boîte ni Object, qui peuvent valoir null) ? */

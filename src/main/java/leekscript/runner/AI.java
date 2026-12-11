@@ -3661,40 +3661,26 @@ public abstract class AI {
 
 	/** `put_add_eq(a, i, x, null)` & co (x vaut 1 pour ++ et --). */
 	public Object array_int_update(ArrayLeekValue a, long i, long x, PrimitiveArrayLeekValue.Update update) throws LeekRunException {
-		return a instanceof LongArrayLeekValue l ? l.update(this, i, x, update) : putUpdate(a, i, x, update);
+		return a instanceof LongArrayLeekValue l ? l.update(this, i, x, update) : update.generic(this, a, i, x);
 	}
 
 	/** `put_add_eq(a, i, x, null)` & co (x vaut 1 pour ++ et --). */
 	public Object array_real_update(ArrayLeekValue a, long i, double x, PrimitiveArrayLeekValue.Update update) throws LeekRunException {
-		return a instanceof RealArrayLeekValue r ? r.update(this, i, x, update) : putUpdate(a, i, x, update);
+		return a instanceof RealArrayLeekValue r ? r.update(this, i, x, update) : update.generic(this, a, i, x);
 	}
 
 	/** `array_int_update` dont la valeur est jetée : rien d'emballé, 0 rendu par la forme générique. */
 	public long array_int_apply(ArrayLeekValue a, long i, long x, PrimitiveArrayLeekValue.Update update) throws LeekRunException {
 		if (a instanceof LongArrayLeekValue l) return l.apply(this, i, x, update);
-		putUpdate(a, i, x, update);
+		update.generic(this, a, i, x);
 		return 0;
 	}
 
 	/** `array_real_update` dont la valeur est jetée : rien d'emballé, 0 rendu par la forme générique. */
 	public double array_real_apply(ArrayLeekValue a, long i, double x, PrimitiveArrayLeekValue.Update update) throws LeekRunException {
 		if (a instanceof RealArrayLeekValue r) return r.apply(this, i, x, update);
-		putUpdate(a, i, x, update);
+		update.generic(this, a, i, x);
 		return 0;
-	}
-
-	/** La forme générique d'une écriture composée dans une case, telle que le code générique l'appelle. */
-	private Object putUpdate(Object a, Object i, Object x, PrimitiveArrayLeekValue.Update update) throws LeekRunException {
-		return switch (update) {
-			case ADD -> put_add_eq(a, i, x, null);
-			case SUB -> put_sub_eq(a, i, x, null);
-			case MUL -> put_mul_eq(a, i, x, null);
-			case DIV -> put_div_eq(a, i, x, null);
-			case INC -> put_inc(a, i, null);
-			case PRE_INC -> put_pre_inc(a, i, null);
-			case DEC -> put_dec(a, i, null);
-			case PRE_DEC -> put_pre_dec(a, i, null);
-		};
 	}
 
 	public Object put_bor_eq(Object array, Object key, Object value, ClassLeekValue fromClass) throws LeekRunException {

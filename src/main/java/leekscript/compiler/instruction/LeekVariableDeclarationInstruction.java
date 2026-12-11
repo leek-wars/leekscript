@@ -447,6 +447,8 @@ public class LeekVariableDeclarationInstruction extends LeekInstruction implemen
 
 			// Vérification du type de l'expression
 			if (this.leekType != null) {
+				// Écrite telle quelle dans la Box d'une variable capturée, sans compileConvert
+				JavaWriter.setLiteralTarget(mValue, this.leekType.getType());
 				var cast = NarrowingInfo.warningCast(this.leekType.getType(), mValue);
 				cast = compiler.getMainBlock().strictContainerCast(cast, this.leekType.getType(), mValue.getType());
 				if (cast.ordinal() > CastType.UPCAST.ordinal()) {
