@@ -10,7 +10,7 @@ public final class BooleanArrayLeekValue extends PrimitiveArrayLeekValue {
 
 	private static final boolean[] EMPTY = {};
 
-	/** null après le repli. */
+	/** null après le repli (cf isPrimitive). */
 	private boolean[] data;
 
 	public BooleanArrayLeekValue(AI ai) throws LeekRunException {
@@ -23,11 +23,6 @@ public final class BooleanArrayLeekValue extends PrimitiveArrayLeekValue {
 		super(ai, values.length);
 		data = values;
 		size = values.length;
-	}
-
-	@Override
-	public boolean isPrimitive() {
-		return data != null;
 	}
 
 	@Override
@@ -83,12 +78,12 @@ public final class BooleanArrayLeekValue extends PrimitiveArrayLeekValue {
 	}
 
 	@Override
-	protected void sortNatural(boolean descending) {
+	protected void sortAscending() {
 		int trues = 0;
 		for (int i = 0; i < size; i++) if (data[i]) trues++;
 		// false < true
-		int split = descending ? trues : size - trues;
-		for (int i = 0; i < size; i++) data[i] = descending ? i < split : i >= split;
+		Arrays.fill(data, 0, size - trues, false);
+		Arrays.fill(data, size - trues, size, true);
 	}
 
 

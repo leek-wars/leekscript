@@ -892,10 +892,10 @@ public class LeekArrayAccess extends Expression {
 		return element != null && type == element;
 	}
 
-	/** `a[i] = x` en strict, x du genre de la case au Java primitif (un entier dans un `Array<real>` y est converti, comme par put). */
+	/** `a[i] = x` en strict, x du genre de la case au Java primitif (cf JavaWriter.storesPrimitive). */
 	private boolean primitiveValue(MainLeekBlock mainblock, Expression value) {
 		var element = primitiveElement(mainblock);
-		return element != null && JavaWriter.writesPrimitive(value) && (value.getType() == element || element == Type.REAL && value.getType() == Type.INT);
+		return element != null && JavaWriter.storesPrimitive(mainblock.getVersion(), element, value);
 	}
 
 	/** `a[i]++` & co sur une case de nombre. */

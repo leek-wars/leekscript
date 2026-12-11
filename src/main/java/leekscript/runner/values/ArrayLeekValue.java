@@ -173,12 +173,7 @@ public class ArrayLeekValue extends ArrayList<Object> implements GenericArrayLee
 		}
 	}
 
-	/** L'IA du tableau, pour les sous-classes. */
-	AI ai() {
-		return ai;
-	}
-
-	/** Pour PrimitiveArrayLeekValue : liste héritée vide, RAM d'un tableau de `elements` cases. */
+	/** Pour PrimitiveArrayLeekValue (`primitive` ne fait que distinguer cette surcharge) : liste héritée vide, RAM d'un tableau de `elements` cases. */
 	ArrayLeekValue(AI ai, int elements, boolean primitive) throws LeekRunException {
 		this.ai = ai;
 		this.id = ai.getNextObjectID();
@@ -510,7 +505,7 @@ public class ArrayLeekValue extends ArrayList<Object> implements GenericArrayLee
 			wrongIndexError(ai, i);
 			return null;
 		}
-		return super.get((int) i);
+		return get((int) i);
 	}
 
 	public Object arrayGet(AI ai, long index) throws LeekRunException {
@@ -520,7 +515,7 @@ public class ArrayLeekValue extends ArrayList<Object> implements GenericArrayLee
 	public Object arrayGet(AI ai, long index, Object defaultValue) throws LeekRunException {
 		if (index < 0) index += size();
 		if (index < 0 || index >= size()) return defaultValue;
-		return super.get((int) index);
+		return get((int) index);
 	}
 
 	void wrongIndexError(AI ai, long i) throws LeekRunException {
@@ -552,7 +547,7 @@ public class ArrayLeekValue extends ArrayList<Object> implements GenericArrayLee
 			wrongIndexError(ai, i);
 			return null;
 		}
-		return super.get((int) i);
+		return get((int) i);
 	}
 
 	public Object get(long index) throws LeekRunException {
@@ -562,7 +557,7 @@ public class ArrayLeekValue extends ArrayList<Object> implements GenericArrayLee
 			wrongIndexError(ai, index);
 			return null;
 		}
-		return super.get((int) index);
+		return get((int) index);
 	}
 
 	public long search(AI ai, Object value) throws LeekRunException {
@@ -1044,7 +1039,7 @@ public class ArrayLeekValue extends ArrayList<Object> implements GenericArrayLee
 		for (int i = 0; i < sizeBefore; i++) {
 			var v = get(i);
 			if (loose ? ai.equals_equals(value, v) : ai.valueEquals(value, v)) continue;
-			if (kept != i) super.set(kept, v);
+			if (kept != i) set(kept, v);
 			kept++;
 		}
 		removeRange(kept, sizeBefore);

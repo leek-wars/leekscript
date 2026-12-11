@@ -2250,10 +2250,9 @@ public class LeekFunctionCall extends Expression {
 	/** L'argument n°`parameter`, d'élément `elementType` (cf insertedElementType), devient-il un réel (cf JavaWriter.arrayIntToReal) ? */
 	private boolean insertsReal(MainLeekBlock mainblock, int parameter, Type elementType, Expression value) {
 		if (elementType == null || !JavaWriter.arrayIntToReal(mainblock.getVersion(), elementType, value)) return false;
-		return switch (system_function.getDeclaredJavaName()) {
-			case "push", "unshift", "insert", "fill" -> true;
-			default -> false;
-		};
+		// Un tableau seulement (push, unshift, insert, fill), pas une map ni un ensemble
+		var receiver = is_builtin_method ? ((LeekObjectAccess) mExpression).getObject().getType() : mParameters.get(0).getType();
+		return receiver instanceof ArrayType;
 	}
 
 	/** Collects every {@link TypeVariable} occurring in a (possibly nested) type. */

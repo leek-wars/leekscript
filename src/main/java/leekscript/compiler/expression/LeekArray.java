@@ -29,8 +29,6 @@ public class LeekArray extends Expression {
 
 	public Type type = Type.ARRAY;
 
-	private boolean strict;
-	private int version;
 	/** Type de tableau vers lequel le littéral est converti (cf setTarget), null sinon. */
 	private Type target;
 
@@ -98,8 +96,6 @@ public class LeekArray extends Expression {
 		}
 
 		this.type = Type.array(types.size() == 0 ? Type.VOID : Type.compound(types));
-		this.strict = compiler.getMainBlock().isStrict();
-		this.version = compiler.getMainBlock().getVersion();
 	}
 
 	/**
@@ -120,23 +116,19 @@ public class LeekArray extends Expression {
 		return ((ArrayType) (target != null ? target : type)).element();
 	}
 
-	/** cf JavaWriter.arrayIntToReal. */
-	private boolean toReal(Expression value) {
-		return JavaWriter.arrayIntToReal(version, element(), value);
-	}
-
 	/**
-	 * v5 strict : la classe du tableau primitif où ranger le littéral (cf PrimitiveArrayLeekValue),
-	 * quand son élément est integer, real ou boolean et que chaque valeur s'écrit en primitif de ce
-	 * genre (un entier vers real compris) ; null sinon, et le littéral est un ArrayLeekValue.
+	 * v5 strict : l'élément (integer, real ou boolean) du tableau primitif où ranger le littéral (cf
+	 * PrimitiveArrayLeekValue), quand chaque valeur s'écrit en primitif de ce genre (cf
+	 * JavaWriter.storesPrimitive) ; null sinon, et le littéral est un ArrayLeekValue.
 	 */
-	private Class<?> primitiveClass() {
-		if (!strict || version < 5 || !(type instanceof ArrayType)) return null;
+	private Type primitiveElement(MainLeekBlock mainblock) {
+		if (!mainblock.isStrict() || mainblock.getVersion() < 5 || !(type instanceof ArrayType)) return null;
 		var element = element();
+		if (primitiveClass(element) == null) return null;
 		for (var value : mValues) {
-			if (!JavaWriter.writesPrimitive(value) || value.getType() != element && !toReal(value)) return null;
+			if (!JavaWriter.storesPrimitive(mainblock.getVersion(), element, value)) return null;
 		}
-		return primitiveClass(element);
+		return element;
 	}
 
 	/** La classe du tableau primitif d'élément `element`, ou null. */
@@ -147,59 +139,36 @@ public class LeekArray extends Expression {
 		return null;
 	}
 
-	/** `long`, `double` ou `boolean` : le composant du tableau Java d'un littéral primitif. */
-	private static Class<?> component(Class<?> arrayClass) {
-		return arrayClass == LongArrayLeekValue.class ? long.class : arrayClass == RealArrayLeekValue.class ? double.class : boolean.class;
-	}
-
 	@Override
 	public void writeJavaCode(MainLeekBlock mainblock, JavaWriter writer, boolean parenthesis) {
-		var primitive = primitiveClass();
-		if (primitive != null) {
-			writer.addCode("new " + primitive.getSimpleName() + "(" + writer.getAIThis());
-			if (!mValues.isEmpty()) {
-				writer.addCode(", new " + component(primitive) + "[] { ");
-				for (int i = 0; i < mValues.size(); i++) {
-					if (i != 0) writer.addCode(", ");
-					writeValue(mainblock, writer, mValues.get(i));
-				}
-				writer.addCode(" }");
+		var element = primitiveElement(mainblock);
+		var arrayClass = element != null ? primitiveClass(element).getSimpleName() : "ArrayLeekValue";
+		writer.addCode("new " + arrayClass + "(" + writer.getAIThis());
+		if (!mValues.isEmpty()) {
+			writer.addCode(", new " + (element != null ? element.getJavaPrimitiveName(mainblock.getVersion()) : "Object") + "[] { ");
+			for (int i = 0; i < mValues.size(); i++) {
+				if (i != 0) writer.addCode(", ");
+				var value = mValues.get(i);
+				if (toReal(mainblock, value)) writer.compileConvert(mainblock, 0, value, Type.REAL, false);
+				else value.writeJavaCode(mainblock, writer, false);
 			}
-			writer.addCode(")");
-			return;
+			writer.addCode(" }");
 		}
-		if (mValues.isEmpty()) {
-			writer.addCode("new ArrayLeekValue(" + writer.getAIThis() + ")");
-			return;
-		}
-
-		writer.addCode("new ArrayLeekValue(" + writer.getAIThis() + ", new Object[] { ");
-		for (int i = 0; i < mValues.size(); i++) {
-			if (i != 0) writer.addCode(", ");
-			writeValue(mainblock, writer, mValues.get(i));
-		}
-		writer.addCode(" })");
-	}
-
-	private void writeValue(MainLeekBlock mainblock, JavaWriter writer, Expression value) {
-		if (toReal(value)) writer.compileConvert(mainblock, 0, value, Type.REAL, false);
-		else value.writeJavaCode(mainblock, writer, false);
-	}
-
-	private JExpr value(MainLeekBlock mainblock, BytecodeWriter writer, Expression value) {
-		return toReal(value) ? writer.compileConvert(mainblock, 0, value, Type.REAL) : writer.expr(mainblock, value);
+		writer.addCode(")");
 	}
 
 	@Override
 	public JExpr toBytecode(MainLeekBlock mainblock, BytecodeWriter writer) {
-		var values = mValues.stream().map(value -> value(mainblock, writer, value)).toList();
-		var primitive = primitiveClass();
-		if (primitive != null) {
-			if (mValues.isEmpty()) return new JExpr.New(primitive, List.of(writer.aiThis()));
-			return new JExpr.New(primitive, List.of(writer.aiThis(), new JExpr.NewArray(component(primitive), values)));
-		}
-		if (mValues.isEmpty()) return new JExpr.New(ArrayLeekValue.class, List.of(writer.aiThis()));
-		return new JExpr.New(ArrayLeekValue.class, List.of(writer.aiThis(), new JExpr.NewArray(Object.class, values)));
+		var values = mValues.stream().map(value -> toReal(mainblock, value) ? writer.compileConvert(mainblock, 0, value, Type.REAL) : writer.expr(mainblock, value)).toList();
+		var element = primitiveElement(mainblock);
+		Class<?> arrayClass = element != null ? primitiveClass(element) : ArrayLeekValue.class;
+		if (mValues.isEmpty()) return new JExpr.New(arrayClass, List.of(writer.aiThis()));
+		return new JExpr.New(arrayClass, List.of(writer.aiThis(), new JExpr.NewArray(element != null ? writer.primitiveClass(element) : Object.class, values)));
+	}
+
+	/** cf JavaWriter.arrayIntToReal. */
+	private boolean toReal(MainLeekBlock mainblock, Expression value) {
+		return JavaWriter.arrayIntToReal(mainblock.getVersion(), element(), value);
 	}
 
 	@Override

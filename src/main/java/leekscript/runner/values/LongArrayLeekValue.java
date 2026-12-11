@@ -10,7 +10,7 @@ public final class LongArrayLeekValue extends PrimitiveArrayLeekValue {
 
 	private static final long[] EMPTY = {};
 
-	/** null après le repli. */
+	/** null après le repli (cf isPrimitive). */
 	private long[] data;
 
 	public LongArrayLeekValue(AI ai) throws LeekRunException {
@@ -23,11 +23,6 @@ public final class LongArrayLeekValue extends PrimitiveArrayLeekValue {
 		super(ai, values.length);
 		data = values;
 		size = values.length;
-	}
-
-	@Override
-	public boolean isPrimitive() {
-		return data != null;
 	}
 
 	@Override
@@ -83,11 +78,8 @@ public final class LongArrayLeekValue extends PrimitiveArrayLeekValue {
 	}
 
 	@Override
-	protected void sortNatural(boolean descending) {
+	protected void sortAscending() {
 		Arrays.sort(data, 0, size);
-		if (descending) {
-			for (int i = 0, j = size - 1; i < j; i++, j--) swap(i, j);
-		}
 	}
 
 

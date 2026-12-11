@@ -68,8 +68,13 @@ public abstract class PrimitiveArrayLeekValue extends ArrayLeekValue {
 		super(ai, elements, true);
 	}
 
+	/** Faux après le repli. */
+	private boolean primitive = true;
+
 	/** Le tableau est-il encore rangé dans son tableau primitif ? */
-	public abstract boolean isPrimitive();
+	public final boolean isPrimitive() {
+		return primitive;
+	}
 
 	/** La valeur peut-elle être rangée telle quelle (sans changer ce qu'on relira) ? */
 	protected abstract boolean fits(Object value);
@@ -88,7 +93,7 @@ public abstract class PrimitiveArrayLeekValue extends ArrayLeekValue {
 	/** System.arraycopy dans le stockage primitif. */
 	protected abstract void move(int from, int to, int length);
 
-	/** Lâche le stockage primitif (isPrimitive devient faux). */
+	/** Lâche le stockage primitif, après le repli. */
 	protected abstract void release();
 
 
@@ -120,20 +125,18 @@ public abstract class PrimitiveArrayLeekValue extends ArrayLeekValue {
 	 * opérations ni RAM, et garde modCount (un itérateur en cours n'y voit pas de modification).
 	 */
 	public final void inflate() {
-		if (!isPrimitive()) return;
+		if (!primitive) return;
 		int count = modCount;
-		int n = size;
-		var boxed = new Object[n];
-		for (int i = 0; i < n; i++) boxed[i] = box(i);
+		super.ensureCapacity(size);
+		for (int i = 0; i < size; i++) super.add(box(i));
+		primitive = false;
 		release();
 		size = 0;
-		super.ensureCapacity(n);
-		for (var value : boxed) super.add(value);
 		modCount = count;
 	}
 
 	private void checkIndex(int index) {
-		if (index < 0 || index >= size) throw new IndexOutOfBoundsException("Index " + index + " out of bounds for length " + size);
+		java.util.Objects.checkIndex(index, size);
 	}
 
 	private void checkPositionIndex(int index) {
@@ -274,6 +277,11 @@ public abstract class PrimitiveArrayLeekValue extends ArrayLeekValue {
 
 	/** Échange les cases `i` et `j`. */
 	protected abstract void swap(int i, int j);
+
+	/** Inverse l'ordre des `size` cases. */
+	protected final void reverseSlots() {
+		for (int i = 0, j = size - 1; i < j; i++, j--) swap(i, j);
+	}
 
 	@Override
 	public int indexOf(Object value) {
@@ -434,11 +442,11 @@ public abstract class PrimitiveArrayLeekValue extends ArrayLeekValue {
 	}
 
 	/**
-	 * Tri des `size` cases dans l'ordre de Long.compare, Double.compare ou Boolean.compare (décroissant
-	 * si `descending`) : celui d'ElementComparator sur des cases d'un même genre. Des cases égales y sont
-	 * indiscernables, la stabilité du tri ne se voit donc pas.
+	 * Tri croissant des `size` cases dans l'ordre de Long.compare, Double.compare ou Boolean.compare :
+	 * celui d'ElementComparator sur des cases d'un même genre. Des cases égales y sont indiscernables,
+	 * la stabilité du tri (et l'inversion pour l'ordre décroissant) ne se voit donc pas.
 	 */
-	protected abstract void sortNatural(boolean descending);
+	protected abstract void sortAscending();
 
 	@Override
 	public void sort(Comparator<? super Object> comparator) {
@@ -447,7 +455,8 @@ public abstract class PrimitiveArrayLeekValue extends ArrayLeekValue {
 			return;
 		}
 		if (comparator instanceof ElementComparator natural) {
-			sortNatural(natural.descending());
+			sortAscending();
+			if (natural.descending()) reverseSlots();
 			modCount++;
 			return;
 		}
@@ -533,60 +542,14 @@ public abstract class PrimitiveArrayLeekValue extends ArrayLeekValue {
 		return isPrimitive() ? copyPrimitive(ai) : super.copyArray(ai, level);
 	}
 
-	// ---- ArrayLeekValue : méthodes qui lisent la liste héritée par super.get / super.set ----
-
-	@Override
-	public Object get(AI ai, Object key) throws LeekRunException {
-		if (!isPrimitive()) return super.get(ai, key);
-		ai.opsNoCheck(1);
-		var i = ai.longint(key);
-		if (i < 0) i += size;
-		if (i < 0 || i >= size) {
-			wrongIndexError(ai, i);
-			return null;
-		}
-		return box((int) i);
-	}
-
-	@Override
-	public Object get(Object key) throws LeekRunException {
-		if (!isPrimitive()) return super.get(key);
-		return get(ai(), key);
-	}
-
-	@Override
-	public Object get(long index) throws LeekRunException {
-		if (!isPrimitive()) return super.get(index);
-		var ai = ai();
-		ai.opsNoCheck(1);
-		if (index < 0) index += size;
-		if (index < 0 || index >= size) {
-			wrongIndexError(ai, index);
-			return null;
-		}
-		return box((int) index);
-	}
-
-	@Override
-	public Object arrayGet(AI ai, long index, Object defaultValue) throws LeekRunException {
-		if (!isPrimitive()) return super.arrayGet(ai, index, defaultValue);
-		if (index < 0) index += size;
-		if (index < 0 || index >= size) return defaultValue;
-		return box((int) index);
-	}
-
-	@Override
-	public Object arrayRemoveAll(AI ai, Object value) throws LeekRunException {
-		inflate();
-		return super.arrayRemoveAll(ai, value);
-	}
+	// ---- ArrayLeekValue ----
 
 	@Override
 	public Object reverse(AI ai) throws LeekRunException {
 		if (!isPrimitive()) return super.reverse(ai);
 		ai.ops(1 + size);
 		// Collections.reverse échange les cases deux à deux par set : même résultat
-		for (int i = 0, j = size - 1; i < j; i++, j--) swap(i, j);
+		reverseSlots();
 		return null;
 	}
 }

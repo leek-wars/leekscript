@@ -851,6 +851,11 @@ public class JavaWriter {
 		return version >= 5 && element == Type.REAL && value.getType() == Type.INT && writesPrimitive(value);
 	}
 
+	/** v5 : `value` s'écrit-elle en primitif du genre `element` d'une case (un entier vers real compris, cf arrayIntToReal) ? */
+	public static boolean storesPrimitive(int version, Type element, Expression value) {
+		return writesPrimitive(value) && (value.getType() == element || arrayIntToReal(version, element, value));
+	}
+
 	/**
 	 * Le littéral `value` (tableau, ou map dont les valeurs sont des littéraux de tableau) est écrit pour
 	 * une destination de type `type` : cf LeekArray.setTarget.

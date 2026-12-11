@@ -44,7 +44,7 @@ public class LeekMap extends Expression {
 
 	/** Les valeurs sont écrites pour des cases de type `element` (cf JavaWriter.setLiteralTarget). */
 	public void setValueTarget(Type element) {
-		for (var entry : mEntries) leekscript.compiler.JavaWriter.setLiteralTarget(entry.value, element);
+		for (var entry : mEntries) JavaWriter.setLiteralTarget(entry.value, element);
 	}
 
 	public void setClosingBracket(Token closingBracket) {
