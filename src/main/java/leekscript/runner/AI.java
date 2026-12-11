@@ -1889,7 +1889,7 @@ public abstract class AI {
 			}
 
 			ops(array1.size() * 2);
-			var result = array1.copy(this, 1);
+			var result = array1.copyArray(this, 1);
 			result.push(this, y);
 			return result;
 		}

@@ -519,9 +519,9 @@ public abstract class PrimitiveArrayLeekValue extends ArrayLeekValue {
 	protected abstract PrimitiveArrayLeekValue copyPrimitive(AI ai) throws LeekRunException;
 
 	@Override
-	public ArrayLeekValue copy(AI ai, int level) throws LeekRunException {
+	public ArrayLeekValue copyArray(AI ai, int level) throws LeekRunException {
 		// Des nombres ou des booléens : copiés à tout niveau, ils restent les mêmes
-		return isPrimitive() ? copyPrimitive(ai) : super.copy(ai, level);
+		return isPrimitive() ? copyPrimitive(ai) : super.copyArray(ai, level);
 	}
 
 	// ---- ArrayLeekValue : méthodes qui lisent la liste héritée par super.get / super.set ----

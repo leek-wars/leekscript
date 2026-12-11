@@ -60,7 +60,7 @@ public class LeekOperations {
 			if (level == 0) return value;
 			var array = (ArrayLeekValue) value;
 			ai.ops(1 + array.size());
-			return array.copy(ai, level);
+			return array.copyArray(ai, level);
 		} else if (value instanceof MapLeekValue) {
 			if (level == 0) return value;
 			var map = (MapLeekValue) value;

@@ -226,8 +226,11 @@ public class ArrayLeekValue extends ArrayList<Object> implements GenericArrayLee
 		}
 	}
 
-	/** Copie à `level` niveaux, comme `new ArrayLeekValue(ai, this, level)` (un tableau primitif garde son genre). */
-	public ArrayLeekValue copy(AI ai, int level) throws LeekRunException {
+	/**
+	 * Copie à `level` niveaux, comme `new ArrayLeekValue(ai, this, level)` (un tableau primitif garde son genre).
+	 * Pas `copy` : une classe LeekScript qui étend Array en hériterait, masquant le helper copy de l'IA.
+	 */
+	public ArrayLeekValue copyArray(AI ai, int level) throws LeekRunException {
 		return new ArrayLeekValue(ai, this, level);
 	}
 
@@ -666,14 +669,14 @@ public class ArrayLeekValue extends ArrayList<Object> implements GenericArrayLee
 
 	public ArrayLeekValue arraySort(AI ai) throws LeekRunException {
 		ai.ops(1 + (int) (5 * size() * Math.log(size())));
-		var result = copy(ai, 1);
+		var result = copyArray(ai, 1);
 		Collections.sort(result, ElementComparator.of(ai, false));
 		return result;
 	}
 
 	public ArrayLeekValue arraySort(AI ai, FunctionLeekValue<?> function) throws LeekRunException {
 		ai.ops(1 + (int) (5 * size() * Math.log(size())));
-		var result = copy(ai, 1);
+		var result = copyArray(ai, 1);
 		try {
 			Collections.sort(result, (o1, o2) -> {
 				try {
@@ -1094,7 +1097,7 @@ public class ArrayLeekValue extends ArrayList<Object> implements GenericArrayLee
 
 	public ArrayLeekValue arrayRandom(AI ai, long count) throws LeekRunException {
 		ai.ops(5 + size());
-		var result = copy(ai, 1);
+		var result = copyArray(ai, 1);
 		result.shuffle(ai);
 		var finalCount = Math.max(0, Math.min((int) count, size()));
 		result.removeRange(finalCount, size());
