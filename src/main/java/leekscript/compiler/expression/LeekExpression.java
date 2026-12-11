@@ -2043,6 +2043,15 @@ public class LeekExpression extends Expression {
 	 * `--x`…), null pour les autres opérateurs. Sans le `!` : preAnalyze s'en sert avant
 	 * qu'analyze ne le retire (`f! += 1`).
 	 */
+	/**
+	 * Appelé par l'instruction qui contient cette expression, avant de l'écrire : sa valeur est-elle
+	 * jetée ? Une écriture composée dans une case de tableau primitif l'est alors sans emballage
+	 * (cf LeekArrayAccess.setResultDiscarded).
+	 */
+	public void markResultDiscarded(boolean discarded) {
+		if (assignTarget() instanceof LeekArrayAccess access) access.setResultDiscarded(discarded);
+	}
+
 	private Expression assignTarget() {
 		return Operators.isAssign(mOperator) ? withoutNonNullAssertion(mExpression1)
 			: Operators.isIncrement(mOperator) ? withoutNonNullAssertion(mExpression2)

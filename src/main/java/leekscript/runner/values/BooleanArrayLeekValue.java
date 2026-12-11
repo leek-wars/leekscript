@@ -66,22 +66,25 @@ public final class BooleanArrayLeekValue extends PrimitiveArrayLeekValue {
 	}
 
 	@Override
-	protected Object storage() {
-		return data;
+	protected PrimitiveArrayLeekValue copyPrimitive(AI ai) throws LeekRunException {
+		return new BooleanArrayLeekValue(ai, Arrays.copyOf(data, size));
 	}
 
-	// ---- Accès typés (cf AI.array_bool_*) : chemin rapide, sinon null pour la forme générique ----
-
-	/** La case `i` (index négatif compté depuis la fin) si elle existe et que le tableau est primitif, sinon -1. */
-	private int slot(long i) {
-		if (data == null) return -1;
-		if (i < 0) i += size;
-		return i >= 0 && i < size ? (int) i : -1;
+	@Override
+	protected void sortNatural(boolean descending) {
+		int trues = 0;
+		for (int i = 0; i < size; i++) if (data[i]) trues++;
+		// false < true
+		int split = descending ? trues : size - trues;
+		for (int i = 0; i < size; i++) data[i] = descending ? i < split : i >= split;
 	}
+
+
+	// ---- Accès typés (cf AI.array_bool_*) : mêmes opérations, sinon la forme générique ----
 
 	/** `(boolean) (Boolean) get(i)` : 1 opération. */
 	public boolean getBoolean(AI ai, long i) throws LeekRunException {
-		int s = slot(i);
+		int s = readSlot(i);
 		if (s < 0) return (boolean) (Boolean) get(i);
 		ai.opsNoCheck(1);
 		return data[s];
@@ -89,7 +92,7 @@ public final class BooleanArrayLeekValue extends PrimitiveArrayLeekValue {
 
 	/** `(boolean) (Boolean) put(i, value)` en strict : 2 opérations. */
 	public boolean setBoolean(AI ai, long i, boolean value) throws LeekRunException {
-		int s = slot(i);
+		int s = writeSlot(i);
 		if (s < 0) return (boolean) (Boolean) put(i, value);
 		ai.opsNoCheck(2);
 		data[s] = value;

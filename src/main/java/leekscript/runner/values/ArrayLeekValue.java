@@ -33,7 +33,7 @@ public class ArrayLeekValue extends ArrayList<Object> implements GenericArrayLee
 	public final static int DESC = 1;
 	public final static int RANDOM = 2;
 
-	private static class ElementComparator implements Comparator<Object> {
+	static class ElementComparator implements Comparator<Object> {
 
 		private final int mOrder;
 
@@ -49,6 +49,11 @@ public class ArrayLeekValue extends ArrayList<Object> implements GenericArrayLee
 		public static final ElementComparator DESC_EXACT = new ElementComparator(SORT_DESC, true);
 
 		private final boolean exact;
+
+		/** Ordre décroissant ? (Sur des cases toutes entières, toutes réelles ou toutes booléennes, l'ordre est celui de Long, Double ou Boolean.compare.) */
+		boolean descending() {
+			return mOrder == SORT_DESC;
+		}
 
 		private ElementComparator(int order, boolean exact) {
 			mOrder = order;
@@ -219,6 +224,11 @@ public class ArrayLeekValue extends ArrayList<Object> implements GenericArrayLee
 				add(LeekOperations.clone(ai, value, level - 1));
 			}
 		}
+	}
+
+	/** Copie à `level` niveaux, comme `new ArrayLeekValue(ai, this, level)` (un tableau primitif garde son genre). */
+	public ArrayLeekValue copy(AI ai, int level) throws LeekRunException {
+		return new ArrayLeekValue(ai, this, level);
 	}
 
 	public long count(AI ai) {
@@ -656,14 +666,14 @@ public class ArrayLeekValue extends ArrayList<Object> implements GenericArrayLee
 
 	public ArrayLeekValue arraySort(AI ai) throws LeekRunException {
 		ai.ops(1 + (int) (5 * size() * Math.log(size())));
-		var result = new ArrayLeekValue(ai, this, 1);
+		var result = copy(ai, 1);
 		Collections.sort(result, ElementComparator.of(ai, false));
 		return result;
 	}
 
 	public ArrayLeekValue arraySort(AI ai, FunctionLeekValue<?> function) throws LeekRunException {
 		ai.ops(1 + (int) (5 * size() * Math.log(size())));
-		var result = new ArrayLeekValue(ai, this, 1);
+		var result = copy(ai, 1);
 		try {
 			Collections.sort(result, (o1, o2) -> {
 				try {
@@ -1084,7 +1094,7 @@ public class ArrayLeekValue extends ArrayList<Object> implements GenericArrayLee
 
 	public ArrayLeekValue arrayRandom(AI ai, long count) throws LeekRunException {
 		ai.ops(5 + size());
-		var result = new ArrayLeekValue(ai, this);
+		var result = copy(ai, 1);
 		result.shuffle(ai);
 		var finalCount = Math.max(0, Math.min((int) count, size()));
 		result.removeRange(finalCount, size());

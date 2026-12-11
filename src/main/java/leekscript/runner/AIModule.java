@@ -115,6 +115,46 @@ public abstract class AIModule {
 		return ai.arithmetic(a0, a1, a2);
 	}
 
+	public final boolean array_bool_get(leekscript.runner.values.ArrayLeekValue a0, long a1) throws leekscript.runner.LeekRunException {
+		return ai.array_bool_get(a0, a1);
+	}
+
+	public final boolean array_bool_set(leekscript.runner.values.ArrayLeekValue a0, long a1, boolean a2) throws leekscript.runner.LeekRunException {
+		return ai.array_bool_set(a0, a1, a2);
+	}
+
+	public final long array_int_apply(leekscript.runner.values.ArrayLeekValue a0, long a1, long a2, leekscript.runner.values.PrimitiveArrayLeekValue.Update a3) throws leekscript.runner.LeekRunException {
+		return ai.array_int_apply(a0, a1, a2, a3);
+	}
+
+	public final long array_int_get(leekscript.runner.values.ArrayLeekValue a0, long a1) throws leekscript.runner.LeekRunException {
+		return ai.array_int_get(a0, a1);
+	}
+
+	public final long array_int_set(leekscript.runner.values.ArrayLeekValue a0, long a1, long a2) throws leekscript.runner.LeekRunException {
+		return ai.array_int_set(a0, a1, a2);
+	}
+
+	public final java.lang.Object array_int_update(leekscript.runner.values.ArrayLeekValue a0, long a1, long a2, leekscript.runner.values.PrimitiveArrayLeekValue.Update a3) throws leekscript.runner.LeekRunException {
+		return ai.array_int_update(a0, a1, a2, a3);
+	}
+
+	public final double array_real_apply(leekscript.runner.values.ArrayLeekValue a0, long a1, double a2, leekscript.runner.values.PrimitiveArrayLeekValue.Update a3) throws leekscript.runner.LeekRunException {
+		return ai.array_real_apply(a0, a1, a2, a3);
+	}
+
+	public final double array_real_get(leekscript.runner.values.ArrayLeekValue a0, long a1) throws leekscript.runner.LeekRunException {
+		return ai.array_real_get(a0, a1);
+	}
+
+	public final double array_real_set(leekscript.runner.values.ArrayLeekValue a0, long a1, double a2) throws leekscript.runner.LeekRunException {
+		return ai.array_real_set(a0, a1, a2);
+	}
+
+	public final java.lang.Object array_real_update(leekscript.runner.values.ArrayLeekValue a0, long a1, double a2, leekscript.runner.values.PrimitiveArrayLeekValue.Update a3) throws leekscript.runner.LeekRunException {
+		return ai.array_real_update(a0, a1, a2, a3);
+	}
+
 	public final long band(java.lang.Object a0, java.lang.Object a1) throws leekscript.runner.LeekRunException {
 		return ai.band(a0, a1);
 	}

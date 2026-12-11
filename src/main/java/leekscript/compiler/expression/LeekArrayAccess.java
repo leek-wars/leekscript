@@ -15,6 +15,8 @@ import leekscript.compiler.bloc.MainLeekBlock;
 import leekscript.compiler.exceptions.LeekCompilerException;
 import leekscript.compiler.expression.LeekVariable.VariableType;
 import leekscript.runner.AI;
+import leekscript.runner.values.ArrayLeekValue;
+import leekscript.runner.values.PrimitiveArrayLeekValue.Update;
 import leekscript.common.ArrayType;
 import leekscript.common.ClassType;
 import leekscript.common.Error;
@@ -45,6 +47,7 @@ public class LeekArrayAccess extends Expression {
 	private boolean nullTested = false; // lu par `??` ou `?:`, cf setNullTested
 	private Type warningType = null; // cf getWarningType
 	private boolean strict; // cf setReturnsObject
+	private boolean resultDiscarded; // cf setResultDiscarded
 
 	public LeekArrayAccess(Token openingBracket) {
 		openingBracket.setExpression(this);
@@ -331,6 +334,8 @@ public class LeekArrayAccess extends Expression {
 				stride.writeJavaCode(mainblock, writer, false);
 			}
 			writer.addCode(")");
+		} else if (primitiveRead(mainblock)) {
+			writePrimitiveCall(mainblock, writer, "get", null, null);
 		} else if (declaredThisField() != null) {
 			// Champ d'instance déclaré : même code que `this.champ`. Tout autre nom passe par
 			// l'accès dynamique, sinon javac le résoudrait dans la portée Java de la classe générée.
@@ -390,6 +395,7 @@ public class LeekArrayAccess extends Expression {
 		if (mTabular.getType() == Type.STRING) {
 			return JExpr.call("getString", writer.getString(mainblock, mTabular), writer.expr(mainblock, mCase));
 		}
+		if (primitiveRead(mainblock)) return primitiveCall(mainblock, writer, "get", null, null);
 		// `this['champ']` d'un champ déclaré : le champ Java, comme `this.champ` ; tout autre nom, l'accès dynamique
 		var thisField = declaredThisField();
 		if (thisField != null) return new JExpr.Read(LeekVariable.bytecodeField(mainblock, writer, thisField));
@@ -422,6 +428,10 @@ public class LeekArrayAccess extends Expression {
 	@Override
 	public void compileSet(MainLeekBlock mainblock, JavaWriter writer, Expression expr, boolean parenthesis) {
 		// assert(mLeftValue && !mTabular.nullable());
+		if (primitiveValue(mainblock, expr)) {
+			writePrimitiveCall(mainblock, writer, "set", expr, null);
+			return;
+		}
 
 		// La valeur renvoyée par .set()/.put() est la valeur *coercée* stockée dans le
 		// conteneur : son type est celui de l'élément, pas celui de l'expression de droite.
@@ -487,10 +497,10 @@ public class LeekArrayAccess extends Expression {
 		switch (operator) {
 			case Operators.ASSIGN: return bytecodeSet(mainblock, writer, value);
 			case Operators.COALESCE_ASSIGN: return bytecodeCoalesceEq(mainblock, writer, value);
-			case Operators.INCREMENT: return bytecodePut(mainblock, writer, "put_inc", List.of());
-			case Operators.PRE_INCREMENT: return bytecodePut(mainblock, writer, "put_pre_inc", List.of());
-			case Operators.DECREMENT: return bytecodePut(mainblock, writer, "put_dec", List.of());
-			case Operators.PRE_DECREMENT: return bytecodePut(mainblock, writer, "put_pre_dec", List.of());
+			case Operators.INCREMENT: return bytecodeIncrement(mainblock, writer, "put_inc", Update.INC);
+			case Operators.PRE_INCREMENT: return bytecodeIncrement(mainblock, writer, "put_pre_inc", Update.PRE_INC);
+			case Operators.DECREMENT: return bytecodeIncrement(mainblock, writer, "put_dec", Update.DEC);
+			case Operators.PRE_DECREMENT: return bytecodeIncrement(mainblock, writer, "put_pre_dec", Update.PRE_DEC);
 			case Operators.ADDASSIGN: return bytecodeArithmetic(mainblock, writer, value, "put_add_eq", AI.ArithmeticOperation.ADD);
 			case Operators.MINUSASSIGN: return bytecodeArithmetic(mainblock, writer, value, "put_sub_eq", AI.ArithmeticOperation.SUB);
 			case Operators.MULTIPLIEASSIGN: return bytecodeArithmetic(mainblock, writer, value, "put_mul_eq", AI.ArithmeticOperation.MUL);
@@ -528,6 +538,7 @@ public class LeekArrayAccess extends Expression {
 	}
 
 	private JExpr bytecodeSet(MainLeekBlock mainblock, BytecodeWriter writer, Expression expr) {
+		if (primitiveValue(mainblock, expr)) return primitiveCall(mainblock, writer, "set", expr, null);
 		Type castType = expr.getType();
 		if (mTabular.getType() instanceof ArrayType at) castType = at.element();
 		else if (mTabular.getType() instanceof MapType mt) castType = mt.element();
@@ -564,6 +575,8 @@ public class LeekArrayAccess extends Expression {
 	}
 
 	private JExpr bytecodeArithmetic(MainLeekBlock mainblock, BytecodeWriter writer, Expression expr, String helper, AI.ArithmeticOperation operation) {
+		var update = primitiveUpdate(mainblock, expr, operation);
+		if (update != null) return primitiveCall(mainblock, writer, "update", expr, update);
 		var element = getType().assertNotNull();
 		var cell = element == Type.BIG_INT && isMapCell() ? getType() : element;
 		return bytecodeOperation(mainblock, writer, expr, helper, "put_arithmetic_eq", operation, JavaWriter.arithmeticConversion(cell, expr.getType(), operation));
@@ -578,6 +591,12 @@ public class LeekArrayAccess extends Expression {
 			rest.add(new JExpr.GetStatic(Type.class, type));
 		}
 		return bytecodePut(mainblock, writer, target != null ? converted : helper, rest);
+	}
+
+	/** writeIncrement. */
+	private JExpr bytecodeIncrement(MainLeekBlock mainblock, BytecodeWriter writer, String helper, Update update) {
+		if (primitiveIncrement(mainblock)) return primitiveCall(mainblock, writer, "update", null, update);
+		return bytecodePut(mainblock, writer, helper, List.of());
 	}
 
 	/** writePut : `helper(tableau, clé, rest…, classe)` ; en v5 strict sur une map, tableau et clé liés puis contrôlés par requireMapKey. */
@@ -681,7 +700,7 @@ public class LeekArrayAccess extends Expression {
 	public void compileIncrement(MainLeekBlock mainblock, JavaWriter writer, boolean parenthesis) {
 		// assert(mLeftValue && !mTabular.nullable());
 
-		writeIncrement(mainblock, writer, "put_inc");
+		writeIncrement(mainblock, writer, "put_inc", Update.INC);
 	}
 
 
@@ -689,21 +708,21 @@ public class LeekArrayAccess extends Expression {
 	public void compilePreIncrement(MainLeekBlock mainblock, JavaWriter writer, boolean parenthesis) {
 		// assert(mLeftValue && !mTabular.nullable());
 
-		writeIncrement(mainblock, writer, "put_pre_inc");
+		writeIncrement(mainblock, writer, "put_pre_inc", Update.PRE_INC);
 	}
 
 	@Override
 	public void compileDecrement(MainLeekBlock mainblock, JavaWriter writer, boolean parenthesis) {
 		// assert(mLeftValue && !mTabular.nullable());
 
-		writeIncrement(mainblock, writer, "put_dec");
+		writeIncrement(mainblock, writer, "put_dec", Update.DEC);
 	}
 
 	@Override
 	public void compilePreDecrement(MainLeekBlock mainblock, JavaWriter writer, boolean parenthesis) {
 		// assert(mLeftValue && !mTabular.nullable());
 
-		writeIncrement(mainblock, writer, "put_pre_dec");
+		writeIncrement(mainblock, writer, "put_pre_dec", Update.PRE_DEC);
 	}
 
 	@Override
@@ -793,6 +812,11 @@ public class LeekArrayAccess extends Expression {
 	 * `real?`, et `scores[k] += 10` sur une `Map<integer, real>` doit garder put_add_eq.
 	 */
 	private void compilePutArithmeticOperation(MainLeekBlock mainblock, JavaWriter writer, Expression expr, String helper, AI.ArithmeticOperation operation) {
+		var update = primitiveUpdate(mainblock, expr, operation);
+		if (update != null) {
+			writePrimitiveCall(mainblock, writer, "update", expr, update);
+			return;
+		}
 		var element = getType().assertNotNull();
 		var cell = element == Type.BIG_INT && isMapCell() ? getType() : element;
 		compilePutOperation(mainblock, writer, expr, helper, "put_arithmetic_eq", operation, JavaWriter.arithmeticConversion(cell, expr.getType(), operation));
@@ -809,7 +833,11 @@ public class LeekArrayAccess extends Expression {
 	}
 
 	/** `helper(tableau, clé, classe)` : ++ et -- sur une case. */
-	private void writeIncrement(MainLeekBlock mainblock, JavaWriter writer, String helper) {
+	private void writeIncrement(MainLeekBlock mainblock, JavaWriter writer, String helper, Update update) {
+		if (primitiveIncrement(mainblock)) {
+			writePrimitiveCall(mainblock, writer, "update", null, update);
+			return;
+		}
 		writePut(mainblock, writer, helper, () -> writer.addCode(", " + mainblock.getWordCompiler().getCurrentClassVariable() + ")"));
 	}
 
@@ -843,6 +871,101 @@ public class LeekArrayAccess extends Expression {
 		if (mTabular instanceof LeekVariable v && v.getVariableType() == VariableType.THIS && mCase instanceof LeekString ls
 				&& v.getType() instanceof ClassType ct && ct.getClassDeclaration().hasField(ls.getText())) return ls.getText();
 		return null;
+	}
+
+	/**
+	 * v5 strict : l'élément (integer, real ou boolean) d'une case de tableau d'index entier au Java
+	 * primitif, lue et écrite par les helpers array_* d'AI, sans emballage quand le tableau est
+	 * primitif (cf PrimitiveArrayLeekValue) et comme get / put / put_*_eq sinon ; null pour une autre case.
+	 */
+	private Type primitiveElement(MainLeekBlock mainblock) {
+		if (!strict || mainblock.getVersion() < 5 || colon != null || mCase == null || optional) return null;
+		// Un `Array<…>?` passe par les helpers statiques get / put, qui traitent un tableau null autrement
+		if (!(mTabular.getType() instanceof ArrayType at) || LeekArray.primitiveClass(at.element()) == null) return null;
+		if (mCase.getType() != Type.INT || !JavaWriter.writesPrimitive(mCase)) return null;
+		return at.element();
+	}
+
+	/** `a[i]` lue en strict : `(long) (Long) a.get(i)` & co. Lue par `??` ou `?[`, elle peut valoir null : forme générique. */
+	private boolean primitiveRead(MainLeekBlock mainblock) {
+		var element = primitiveElement(mainblock);
+		return element != null && type == element;
+	}
+
+	/** `a[i] = x` en strict, x du genre de la case au Java primitif (un entier dans un `Array<real>` y est converti, comme par put). */
+	private boolean primitiveValue(MainLeekBlock mainblock, Expression value) {
+		var element = primitiveElement(mainblock);
+		return element != null && JavaWriter.writesPrimitive(value) && (value.getType() == element || element == Type.REAL && value.getType() == Type.INT);
+	}
+
+	/** `a[i]++` & co sur une case de nombre. */
+	private boolean primitiveIncrement(MainLeekBlock mainblock) {
+		var element = primitiveElement(mainblock);
+		return element == Type.INT || element == Type.REAL;
+	}
+
+	/**
+	 * `a[i] op= x` : `+ - *` sur des entiers (que put_*_eq calcule en long), `+ - * /` sur des réels (un
+	 * entier converti en réel donne le même résultat) ; null pour une autre écriture (forme générique).
+	 */
+	private Update primitiveUpdate(MainLeekBlock mainblock, Expression value, AI.ArithmeticOperation operation) {
+		var element = primitiveElement(mainblock);
+		if (element != Type.INT && element != Type.REAL || !primitiveValue(mainblock, value)) return null;
+		return switch (operation) {
+			case ADD -> Update.ADD;
+			case SUB -> Update.SUB;
+			case MUL -> Update.MUL;
+			case DIV -> element == Type.REAL ? Update.DIV : null;
+			default -> null;
+		};
+	}
+
+	/**
+	 * L'écriture composée dans cette case est-elle une instruction, sa valeur jetée ? Elle passe alors
+	 * par array_*_apply, qui n'emballe pas son résultat (cf LeekExpression.markResultDiscarded).
+	 */
+	public void setResultDiscarded(boolean discarded) {
+		this.resultDiscarded = discarded;
+	}
+
+	/** Le helper array_* d'AI : `array_int_get`, `array_real_update`… (`apply` pour une écriture composée jetée). */
+	private String primitiveHelper(MainLeekBlock mainblock, String action) {
+		if (action.equals("update") && resultDiscarded) action = "apply";
+		var element = primitiveElement(mainblock);
+		return "array_" + (element == Type.INT ? "int" : element == Type.REAL ? "real" : "bool") + "_" + action;
+	}
+
+	/**
+	 * `helper((ArrayLeekValue) a, i)`, `helper(a, i, valeur)` ou `helper(a, i, valeur, Update.X)` (valeur
+	 * 1 pour ++ et --). Le tableau est casté, comme le receveur d'une méthode : une globale ou un champ any
+	 * narrowé reste un Object en Java (un cast redondant n'écrit rien, ni par javac ni par le backend).
+	 */
+	private void writePrimitiveCall(MainLeekBlock mainblock, JavaWriter writer, String action, Expression value, Update update) {
+		var element = primitiveElement(mainblock);
+		writer.addCode(primitiveHelper(mainblock, action) + "((ArrayLeekValue) ");
+		mTabular.writeJavaCode(mainblock, writer, true);
+		writer.addCode(", ");
+		writer.compileConvertTyped(mainblock, 0, mCase, Type.INT, false);
+		if (value != null) {
+			writer.addCode(", ");
+			writer.compileConvertTyped(mainblock, 0, value, element, false);
+		} else if (update != null) {
+			writer.addCode(element == Type.INT ? ", 1l" : ", 1.0");
+		}
+		if (update != null) writer.addCode(", PrimitiveArrayLeekValue.Update." + update.name());
+		writer.addCode(")");
+	}
+
+	/** writePrimitiveCall. */
+	private JExpr primitiveCall(MainLeekBlock mainblock, BytecodeWriter writer, String action, Expression value, Update update) {
+		var element = primitiveElement(mainblock);
+		var arguments = new ArrayList<JExpr>();
+		arguments.add(new JExpr.Cast(ArrayLeekValue.class, writer.expr(mainblock, mTabular)));
+		arguments.add(writer.compileConvertTyped(mainblock, 0, mCase, Type.INT));
+		if (value != null) arguments.add(writer.compileConvertTyped(mainblock, 0, value, element));
+		else if (update != null) arguments.add(element == Type.INT ? JExpr.of(1L) : JExpr.of(1.0));
+		if (update != null) arguments.add(new JExpr.GetStatic(Update.class, update.name()));
+		return new JExpr.Call(null, primitiveHelper(mainblock, action), arguments);
 	}
 
 	/** Le receveur peut-il être une map (et non seulement un tableau, une chaîne…) ? */

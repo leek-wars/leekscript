@@ -594,7 +594,8 @@ public class LeekFunctionCall extends Expression {
 				arguments.add(unsafe ? writer.compileLoad(mainblock, parameter) : writer.compileConvert(mainblock, i, parameter, functionType.getArgument(mParameters.size(), i)));
 			} else if (i < mParameters.size()) {
 				var elementType = insertedElementType(i);
-				arguments.add(elementType != null ? writer.element(mainblock, elementType, mParameters.get(i)) : writer.expr(mainblock, mParameters.get(i)));
+				if (insertsReal(mainblock, elementType, mParameters.get(i))) arguments.add(writer.compileConvert(mainblock, 0, mParameters.get(i), Type.REAL));
+				else arguments.add(elementType != null ? writer.element(mainblock, elementType, mParameters.get(i)) : writer.expr(mainblock, mParameters.get(i)));
 			} else {
 				arguments.add(JExpr.nul());
 			}
@@ -1072,7 +1073,9 @@ public class LeekFunctionCall extends Expression {
 				if (mainblock.getVersion() >= 2) {
 					if (system_function != null) {
 						var elementType = insertedElementType(i);
-						if (elementType != null) {
+						if (insertsReal(mainblock, elementType, parameter)) {
+							writer.compileConvert(mainblock, 0, parameter, Type.REAL, false);
+						} else if (elementType != null) {
 							writer.writeElement(mainblock, elementType, parameter);
 						} else {
 							parameter.writeJavaCode(mainblock, writer, false);
@@ -2242,6 +2245,11 @@ public class LeekFunctionCall extends Expression {
 			default:
 				return null;
 		}
+	}
+
+	/** v5 : un entier (au Java primitif) inséré dans un `Array<real>` par push, unshift, insert ou fill y devient un réel. */
+	private static boolean insertsReal(MainLeekBlock mainblock, Type elementType, Expression value) {
+		return mainblock.getVersion() >= 5 && elementType == Type.REAL && value.getType() == Type.INT && JavaWriter.writesPrimitive(value);
 	}
 
 	/** Collects every {@link TypeVariable} occurring in a (possibly nested) type. */

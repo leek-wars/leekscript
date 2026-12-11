@@ -9,6 +9,10 @@ import leekscript.runner.values.LegacyArrayLeekValue;
 import leekscript.runner.values.MapLeekValue;
 import leekscript.runner.classes.StandardClass;
 import leekscript.runner.values.ArrayLeekValue;
+import leekscript.runner.values.BooleanArrayLeekValue;
+import leekscript.runner.values.LongArrayLeekValue;
+import leekscript.runner.values.PrimitiveArrayLeekValue;
+import leekscript.runner.values.RealArrayLeekValue;
 import leekscript.runner.values.ClassLeekValue;
 import leekscript.runner.values.FunctionLeekValue;
 import leekscript.runner.values.GenericArrayLeekValue;
@@ -1885,7 +1889,7 @@ public abstract class AI {
 			}
 
 			ops(array1.size() * 2);
-			var result = new ArrayLeekValue(this, array1, 1);
+			var result = array1.copy(this, 1);
 			result.push(this, y);
 			return result;
 		}
@@ -3617,6 +3621,80 @@ public abstract class AI {
 		var result = arithmetic(operation, get(array, key, fromClass), value);
 		put(array, key, convertTo(result, target), fromClass);
 		return result;
+	}
+
+	/*
+	 * Case d'un Array<integer>, Array<real> ou Array<boolean> (v5 strict) d'index entier : lue et écrite
+	 * sans emballage quand le tableau est primitif (cf PrimitiveArrayLeekValue). Sinon, et pour un tableau
+	 * null, exactement le code générique : mêmes opérations, mêmes erreurs.
+	 */
+
+	/** `(long) (Long) a.get(i)`. */
+	public long array_int_get(ArrayLeekValue a, long i) throws LeekRunException {
+		return a instanceof LongArrayLeekValue l ? l.getLong(this, i) : (long) (Long) a.get(i);
+	}
+
+	/** `(double) realBox(a.get(i))`. */
+	public double array_real_get(ArrayLeekValue a, long i) throws LeekRunException {
+		return a instanceof RealArrayLeekValue r ? r.getDouble(this, i) : (double) realBox(a.get(i));
+	}
+
+	/** `(boolean) (Boolean) a.get(i)`. */
+	public boolean array_bool_get(ArrayLeekValue a, long i) throws LeekRunException {
+		return a instanceof BooleanArrayLeekValue b ? b.getBoolean(this, i) : (boolean) (Boolean) a.get(i);
+	}
+
+	/** `(long) (Long) a.put(i, x)`. */
+	public long array_int_set(ArrayLeekValue a, long i, long x) throws LeekRunException {
+		return a instanceof LongArrayLeekValue l ? l.setLong(this, i, x) : (long) (Long) a.put(i, x);
+	}
+
+	/** `(double) (Double) a.put(i, x)`. */
+	public double array_real_set(ArrayLeekValue a, long i, double x) throws LeekRunException {
+		return a instanceof RealArrayLeekValue r ? r.setDouble(this, i, x) : (double) (Double) a.put(i, x);
+	}
+
+	/** `(boolean) (Boolean) a.put(i, x)`. */
+	public boolean array_bool_set(ArrayLeekValue a, long i, boolean x) throws LeekRunException {
+		return a instanceof BooleanArrayLeekValue b ? b.setBoolean(this, i, x) : (boolean) (Boolean) a.put(i, x);
+	}
+
+	/** `put_add_eq(a, i, x, null)` & co (x vaut 1 pour ++ et --). */
+	public Object array_int_update(ArrayLeekValue a, long i, long x, PrimitiveArrayLeekValue.Update update) throws LeekRunException {
+		return a instanceof LongArrayLeekValue l ? l.update(this, i, x, update) : putUpdate(a, i, x, update);
+	}
+
+	/** `put_add_eq(a, i, x, null)` & co (x vaut 1 pour ++ et --). */
+	public Object array_real_update(ArrayLeekValue a, long i, double x, PrimitiveArrayLeekValue.Update update) throws LeekRunException {
+		return a instanceof RealArrayLeekValue r ? r.update(this, i, x, update) : putUpdate(a, i, x, update);
+	}
+
+	/** `array_int_update` dont la valeur est jetée : rien d'emballé, 0 rendu par la forme générique. */
+	public long array_int_apply(ArrayLeekValue a, long i, long x, PrimitiveArrayLeekValue.Update update) throws LeekRunException {
+		if (a instanceof LongArrayLeekValue l) return l.apply(this, i, x, update);
+		putUpdate(a, i, x, update);
+		return 0;
+	}
+
+	/** `array_real_update` dont la valeur est jetée : rien d'emballé, 0 rendu par la forme générique. */
+	public double array_real_apply(ArrayLeekValue a, long i, double x, PrimitiveArrayLeekValue.Update update) throws LeekRunException {
+		if (a instanceof RealArrayLeekValue r) return r.apply(this, i, x, update);
+		putUpdate(a, i, x, update);
+		return 0;
+	}
+
+	/** La forme générique d'une écriture composée dans une case, telle que le code générique l'appelle. */
+	private Object putUpdate(Object a, Object i, Object x, PrimitiveArrayLeekValue.Update update) throws LeekRunException {
+		return switch (update) {
+			case ADD -> put_add_eq(a, i, x, null);
+			case SUB -> put_sub_eq(a, i, x, null);
+			case MUL -> put_mul_eq(a, i, x, null);
+			case DIV -> put_div_eq(a, i, x, null);
+			case INC -> put_inc(a, i, null);
+			case PRE_INC -> put_pre_inc(a, i, null);
+			case DEC -> put_dec(a, i, null);
+			case PRE_DEC -> put_pre_dec(a, i, null);
+		};
 	}
 
 	public Object put_bor_eq(Object array, Object key, Object value, ClassLeekValue fromClass) throws LeekRunException {

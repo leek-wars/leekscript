@@ -66,22 +66,28 @@ public final class LongArrayLeekValue extends PrimitiveArrayLeekValue {
 	}
 
 	@Override
-	protected Object storage() {
-		return data;
+	protected PrimitiveArrayLeekValue copyPrimitive(AI ai) throws LeekRunException {
+		return new LongArrayLeekValue(ai, Arrays.copyOf(data, size));
 	}
 
-	// ---- Accès typés (cf AI.array_int_*) : chemin rapide, sinon null pour la forme générique ----
-
-	/** La case `i` (index négatif compté depuis la fin) si elle existe et que le tableau est primitif, sinon -1. */
-	private int slot(long i) {
-		if (data == null) return -1;
-		if (i < 0) i += size;
-		return i >= 0 && i < size ? (int) i : -1;
+	@Override
+	protected void sortNatural(boolean descending) {
+		Arrays.sort(data, 0, size);
+		if (descending) {
+			for (int i = 0, j = size - 1; i < j; i++, j--) {
+				var t = data[i];
+				data[i] = data[j];
+				data[j] = t;
+			}
+		}
 	}
+
+
+	// ---- Accès typés (cf AI.array_int_*) : mêmes opérations, sinon la forme générique ----
 
 	/** `(long) (Long) get(i)` : 1 opération. */
 	public long getLong(AI ai, long i) throws LeekRunException {
-		int s = slot(i);
+		int s = readSlot(i);
 		if (s < 0) return (long) (Long) get(i);
 		ai.opsNoCheck(1);
 		return data[s];
@@ -89,10 +95,48 @@ public final class LongArrayLeekValue extends PrimitiveArrayLeekValue {
 
 	/** `(long) (Long) put(i, value)` en strict : 2 opérations. */
 	public long setLong(AI ai, long i, long value) throws LeekRunException {
-		int s = slot(i);
+		int s = writeSlot(i);
 		if (s < 0) return (long) (Long) put(i, value);
 		ai.opsNoCheck(2);
 		data[s] = value;
 		return value;
+	}
+
+	/** put_add_eq, put_sub_eq, put_mul_eq, put_inc… d'un entier (cf ArrayLeekValue) : 2 opérations. */
+	public Object update(AI ai, long i, long value, Update update) throws LeekRunException {
+		int s = writeSlot(i);
+		if (s < 0) return update.generic(ai, this, i, value);
+		ai.opsNoCheck(2);
+		long previous = data[s];
+		long result = switch (update) {
+			case ADD, INC, PRE_INC -> previous + value;
+			case SUB, DEC, PRE_DEC -> previous - value;
+			case MUL -> previous * value;
+			case DIV -> throw new IllegalArgumentException();
+		};
+		data[s] = result;
+		return update.returnsPrevious() ? previous : result;
+	}
+
+	/**
+	 * `update` dont la valeur est jetée (instruction `a[i] += x;`) : rien d'emballé. La forme générique
+	 * est appelée telle quelle et sa valeur, non convertie, ignorée (0 est rendu).
+	 */
+	public long apply(AI ai, long i, long value, Update update) throws LeekRunException {
+		int s = writeSlot(i);
+		if (s < 0) {
+			update.generic(ai, this, i, value);
+			return 0;
+		}
+		ai.opsNoCheck(2);
+		long previous = data[s];
+		long result = switch (update) {
+			case ADD, INC, PRE_INC -> previous + value;
+			case SUB, DEC, PRE_DEC -> previous - value;
+			case MUL -> previous * value;
+			case DIV -> throw new IllegalArgumentException();
+		};
+		data[s] = result;
+		return result;
 	}
 }

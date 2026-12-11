@@ -71,6 +71,7 @@ public class LeekExpressionInstruction extends LeekInstruction {
 			}
 		}
 
+		if (trimmed instanceof LeekExpression expression) expression.markResultDiscarded(!writer.lastInstruction);
 		// Wrap an expression with a function call to avoid 'error: not a statement' error
 		if (needsStatementWrapper(trimmed)) {
 			if (writer.isOperationsEnabled() && trimmed.getOperations() > 0) writer.addCode("ops(");
@@ -106,6 +107,7 @@ public class LeekExpressionInstruction extends LeekInstruction {
 			return;
 		}
 		writer.line(getLocation());
+		if (trimmed instanceof LeekExpression expression) expression.markResultDiscarded(true);
 		var e = trimmed.toBytecode(mainblock, writer);
 		if (writer.isOperationsEnabled() && trimmed.getOperations() > 0) e = JExpr.call("ops", e, JExpr.of(trimmed.getOperations()));
 		else if (needsStatementWrapper(trimmed)) e = JExpr.call("nothing", e);
@@ -118,6 +120,7 @@ public class LeekExpressionInstruction extends LeekInstruction {
 		if (trimmed instanceof LeekExpression && ((LeekExpression) trimmed).getOperator() == Operators.REFERENCE) {
 			trimmed = ((LeekExpression) trimmed).getExpression2().trim();
 		}
+		if (trimmed instanceof LeekExpression expression) expression.markResultDiscarded(false);
 		var e = trimmed.toBytecode(mainblock, writer);
 		if (writer.isOperationsEnabled() && trimmed.getOperations() > 0) e = JExpr.call("ops", e, JExpr.of(trimmed.getOperations()));
 		return e;

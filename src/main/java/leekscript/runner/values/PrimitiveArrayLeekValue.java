@@ -31,6 +31,33 @@ import leekscript.runner.LeekRunException;
  */
 public abstract class PrimitiveArrayLeekValue extends ArrayLeekValue {
 
+	/**
+	 * Écriture composée d'une case de nombre (`a[i] += x`, `a[i]++`…), et la méthode
+	 * d'ArrayLeekValue qui la fait sur une case emballée (tableau replié, index hors bornes).
+	 */
+	public enum Update {
+		ADD, SUB, MUL, DIV, INC, PRE_INC, DEC, PRE_DEC;
+
+		/** `a[i]++` et `a[i]--` rendent la valeur d'avant. */
+		public boolean returnsPrevious() {
+			return this == INC || this == DEC;
+		}
+
+		/** La forme générique : ArrayLeekValue.put_add_eq & co (la valeur est 1 pour ++ et --, ignorée). */
+		public Object generic(AI ai, ArrayLeekValue array, long i, Object value) throws LeekRunException {
+			return switch (this) {
+				case ADD -> array.put_add_eq(ai, i, value);
+				case SUB -> array.put_sub_eq(ai, i, value);
+				case MUL -> array.put_mul_eq(ai, i, value);
+				case DIV -> array.put_div_eq(ai, i, value);
+				case INC -> array.put_inc(ai, i);
+				case PRE_INC -> array.put_pre_inc(ai, i);
+				case DEC -> array.put_dec(ai, i);
+				case PRE_DEC -> array.put_pre_dec(ai, i);
+			};
+		}
+	}
+
 	/** Nombre de cases (la liste héritée est vide tant que le tableau est primitif). */
 	protected int size;
 
@@ -61,8 +88,21 @@ public abstract class PrimitiveArrayLeekValue extends ArrayLeekValue {
 	/** Lâche le stockage primitif (isPrimitive devient faux). */
 	protected abstract void release();
 
-	/** Le stockage primitif lui-même, pour System.arraycopy. */
-	protected abstract Object storage();
+
+	/** Case lue par `get(i)` (index long, négatif compté depuis la fin) si le tableau est primitif et qu'elle existe, sinon -1. */
+	protected final int readSlot(long i) {
+		if (!isPrimitive()) return -1;
+		if (i < 0) i += size;
+		return i >= 0 && i < size ? (int) i : -1;
+	}
+
+	/** Case écrite par `put(i, …)` et `put_*_eq` (index d'abord ramené à un int, cf AI.integer), ou -1. */
+	protected final int writeSlot(long i) {
+		if (!isPrimitive()) return -1;
+		int j = (int) i;
+		if (j < 0) j += size;
+		return j >= 0 && j < size ? j : -1;
+	}
 
 	/** Comme le grow d'ArrayList : 1,5 fois la capacité, au moins `min`. */
 	protected final void ensure(int min) {
@@ -384,10 +424,22 @@ public abstract class PrimitiveArrayLeekValue extends ArrayLeekValue {
 		if (modCount != expected) throw new ConcurrentModificationException();
 	}
 
+	/**
+	 * Tri des `size` cases dans l'ordre de Long.compare, Double.compare ou Boolean.compare (décroissant
+	 * si `descending`) : celui d'ElementComparator sur des cases d'un même genre. Des cases égales y sont
+	 * indiscernables, la stabilité du tri ne se voit donc pas.
+	 */
+	protected abstract void sortNatural(boolean descending);
+
 	@Override
 	public void sort(Comparator<? super Object> comparator) {
 		if (!isPrimitive()) {
 			super.sort(comparator);
+			return;
+		}
+		if (comparator instanceof ElementComparator natural) {
+			sortNatural(natural.descending());
+			modCount++;
 			return;
 		}
 		int expected = modCount;
@@ -461,6 +513,15 @@ public abstract class PrimitiveArrayLeekValue extends ArrayLeekValue {
 	@Override
 	public String toString() {
 		return isPrimitive() ? Arrays.toString(toArray()) : super.toString();
+	}
+
+	/** Le même tableau primitif : ses `size` premières cases, dans un tableau Java neuf. */
+	protected abstract PrimitiveArrayLeekValue copyPrimitive(AI ai) throws LeekRunException;
+
+	@Override
+	public ArrayLeekValue copy(AI ai, int level) throws LeekRunException {
+		// Des nombres ou des booléens : copiés à tout niveau, ils restent les mêmes
+		return isPrimitive() ? copyPrimitive(ai) : super.copy(ai, level);
 	}
 
 	// ---- ArrayLeekValue : méthodes qui lisent la liste héritée par super.get / super.set ----

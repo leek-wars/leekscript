@@ -27,6 +27,7 @@ import leekscript.common.Type.CastType;
 import leekscript.compiler.bloc.MainLeekBlock;
 import leekscript.compiler.bloc.Module;
 import leekscript.compiler.expression.Expression;
+import leekscript.compiler.expression.LeekArray;
 import leekscript.compiler.expression.LeekAnonymousFunction;
 import leekscript.compiler.expression.LeekFileContent;
 import leekscript.compiler.expression.LeekVariable;
@@ -647,6 +648,7 @@ public class JavaWriter {
 	}
 
 	private void compileConvert(MainLeekBlock mainblock, int index, Expression value, Type type, boolean parenthesis, boolean typed) {
+		if (value.trim() instanceof LeekArray array) array.setTarget(type);
 
 		// System.out.println("convert " + value.getType() + " to " + type);
 		// Conversions impliquant big_integer (#bigint)
@@ -835,8 +837,13 @@ public class JavaWriter {
 		if (!LanguageFeature.NON_NULL_ELEMENTS.enabledIn(mainblock.getVersion())) return false;
 		if (elementType == Type.ANY || elementType == Type.VOID || elementType.canBeNull()
 			|| elementType.isWarning() || elementType == Type.ERROR || elementType.containsTypeVariable()) return false;
-		if (value.getType().isPrimitive() && !value.hasBoxedJavaResult() && !value.hasObjectJavaResult()) return false;
+		if (writesPrimitive(value)) return false;
 		return !(NarrowingInfo.isNullFree(value) || value.trim() instanceof LeekAnonymousFunction);
+	}
+
+	/** Le Java de `value` est-il un primitif (ni boîte ni Object, qui peuvent valoir null) ? */
+	public static boolean writesPrimitive(Expression value) {
+		return value.getType().isPrimitive() && !value.hasBoxedJavaResult() && !value.hasObjectJavaResult();
 	}
 
 	/** Écrit `value` à insérer dans un conteneur d'élément `elementType`, contrôlée non null si besoin (cf checksNullElement). */

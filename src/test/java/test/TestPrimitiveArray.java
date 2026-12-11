@@ -158,7 +158,7 @@ public class TestPrimitiveArray {
 			}
 		}
 
-		static final int OPS = 46;
+		static final int OPS = 49;
 
 		Object apply(int op, boolean pollute) throws Exception {
 			var a = array;
@@ -216,6 +216,9 @@ public class TestPrimitiveArray {
 				case 43: return a.remove(value(pollute));
 				case 44: return a.subList(0, k).size();
 				case 45: return new ArrayLeekValue(ai, a, 1);
+				case 46: return leekscript.runner.LeekOperations.clone(ai, a, 2);
+				case 47: return a.arraySort(ai);
+				case 48: return ai.add(a, value(pollute));
 			}
 			throw new IllegalStateException();
 		}

@@ -2690,6 +2690,7 @@ public class BytecodeWriter {
 	}
 
 	private JExpr compileConvert(MainLeekBlock mainblock, int index, Expression value, Type type, boolean typed) {
+		if (value.trim() instanceof leekscript.compiler.expression.LeekArray array) array.setTarget(type);
 		// big_integer (#bigint) : un cast s'il l'est déjà (le Java d'une opération rend Number/Object), valueOf sinon
 		if (type == Type.BIG_INT) {
 			if (value.getType() == Type.BIG_INT) return new JExpr.Cast(leekscript.runner.values.BigIntegerValue.class, expr(mainblock, value));
