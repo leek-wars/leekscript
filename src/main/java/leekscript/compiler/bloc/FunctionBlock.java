@@ -95,6 +95,10 @@ public class FunctionBlock extends AbstractLeekBlock implements Annotatable, Tes
 	// Profils dont la variante a été ABANDONNÉE (spécialisation invalide → erreur) : on garde
 	// la générique et on ne retente pas.
 	private java.util.HashSet<String> failedProfiles = null;
+	// Pour une variante : la fonction générique dont elle est issue, et si son corps s'appelle
+	// lui-même avec un autre profil (appel qui va alors à la générique).
+	private FunctionBlock generic = null;
+	private boolean recursesToGeneric = false;
 
 	public FunctionBlock(AbstractLeekBlock parent, MainLeekBlock main, Token token) {
 		super(parent, main);
@@ -247,6 +251,14 @@ public class FunctionBlock extends AbstractLeekBlock implements Annotatable, Tes
 	 * profil retrouve la variante en cours).
 	 */
 	public FunctionBlock monomorphicVariantFor(WordCompiler compiler, java.util.List<Type> argTypes) throws LeekCompilerException {
+		var variant = variantFor(compiler, argTypes);
+		if (compiler.getCurrentFunction() instanceof FunctionBlock caller && caller.generic == this && variant != caller) {
+			caller.recursesToGeneric = true;
+		}
+		return variant;
+	}
+
+	private FunctionBlock variantFor(WordCompiler compiler, java.util.List<Type> argTypes) throws LeekCompilerException {
 		if (!isMonomorphizable()) return null;
 		if (argTypes.size() != mParameters.size()) return null;
 		// Profil de spécialisation par paramètre : profile[i] = type concret (int/real/bool ou
@@ -288,9 +300,20 @@ public class FunctionBlock extends AbstractLeekBlock implements Annotatable, Tes
 		}
 		if (!anyConcrete) return null;
 		var k = key.toString();
+		// Appel récursif : il ne crée pas de variante. Il reste dans le corps appelant si le profil
+		// est le même, sinon il va à la générique. Sans cela, un corps qui perd le type de ses
+		// paramètres (`var i = lo`) appelle d'autres profils, et chacun devient une copie chaude de
+		// plus du même code pour le JIT, sans rien typer de plus (quicksort : 4 copies).
+		var caller = compiler.getCurrentFunction();
+		if (caller == this || caller instanceof FunctionBlock c && c.generic == this) {
+			var same = getVariant(k);
+			return same == caller ? same : null;
+		}
 		if (failedProfiles != null && failedProfiles.contains(k)) return null;
 		var existing = getVariant(k);
-		if (existing != null) return existing;
+		// Une variante qui retombe dans la générique ne sert pas son appelant : la récursion se
+		// passerait presque toute dans la générique, la variante n'en serait qu'une copie de plus
+		if (existing != null) return existing.recursesToGeneric ? null : existing;
 		if (variants != null && variants.size() >= MAX_VARIANTS_PER_FUNCTION || !compiler.beginVariant()) return null;
 		// Suffixe du nom Java, unique par fonction (le cache empêche deux variantes du même profil).
 		String suffix;
@@ -327,13 +350,15 @@ public class FunctionBlock extends AbstractLeekBlock implements Annotatable, Tes
 			failedProfiles.add(k);
 			return null;
 		}
-		return variant;
+		// Gardée dans le cache (donc émise) : une variante imbriquée a pu la prendre pour cible
+		return variant.recursesToGeneric ? null : variant;
 	}
 
 	// Crée une variante : FunctionBlock frais, mêmes paramètres (types concrets pour le profil),
 	// corps re-parsé dans un AST propre. Annoté du suffixe de profil pour le nom Java.
 	private FunctionBlock createVariant(WordCompiler compiler, Type[] profile, String suffix) throws LeekCompilerException {
 		var variant = new FunctionBlock(getParent(), mMain, token);
+		variant.generic = this;
 		variant.setModule(module);
 		variant.setVariantSuffix(suffix);
 		variant.setBodyStart(bodyStart);

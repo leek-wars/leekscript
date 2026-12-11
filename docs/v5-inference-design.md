@@ -218,7 +218,14 @@ annoté est appelé avec int/real/bool, une **variante** est créée+analysée *
 - **Codegen** : `FunctionBlock.writeJavaCode` émet la générique PUIS ses variantes (chacune un
   `FunctionBlock` à part avec son suffixe `$i`/`$r`/`$b` + corps typé).
 - **Récursion** : variante ajoutée au cache AVANT son analyse → l'appel récursif de même profil la
-  retrouve (pas de boucle). Mutuelle OK.
+  retrouve (pas de boucle). Mutuelle OK. Un appel récursif ne crée jamais de variante : depuis un
+  corps (générique ou variante), un profil différent du sien va à la générique. Et une variante dont
+  le corps retombe ainsi dans la générique n'est pas donnée à son appelant (qui prend la générique) :
+  la récursion se passerait presque toute dans la générique, la variante n'en serait qu'une copie
+  chaude de plus. Elle reste émise, une variante imbriquée ayant pu la prendre pour cible. Sans ces
+  deux règles, un corps qui perd le type de ses paramètres (`var i = lo`) fait naître une variante
+  par profil rencontré, toutes chaudes, du même code : quicksort en avait 4, ~20 % plus lent que la
+  v4 au premier passage (JIT à chauffer 4 fois).
 - **Abandon sûr** : la variante est analysée en mode SILENCIEUX (pile d'erreurs, la création peut
   cascader) ; si la spécialisation rend le corps invalide (ex. `x[0]` sur un int), erreurs ≥1 →
   variante jetée + profil mémorisé `failedProfiles` → l'appelant garde la générique, AUCUNE erreur
