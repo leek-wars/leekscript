@@ -94,8 +94,8 @@ public class LeekOperations {
 			} catch (InstantiationException | IllegalAccessException | IllegalArgumentException | NoSuchMethodException | SecurityException e1) {
 				ai.addSystemLog(AILog.ERROR, e1);
 			}
-			// Copie ratée : rien à compter, une référence nulle ne serait jamais libérée
-			if (object != null) ai.allocateRAM(object, AI.INSTANCE_BASE_RAM + 2 * o.size());
+			// v5 : une copie ratée ne compte rien, une référence nulle ne serait jamais libérée (compté jusqu'à la v4)
+			if (object != null || ai.getVersion() < 5) ai.allocateRAM(object, AI.INSTANCE_BASE_RAM + 2 * o.size());
 			return object;
 		}
 		return value;

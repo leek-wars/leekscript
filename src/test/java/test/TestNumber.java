@@ -1657,15 +1657,17 @@ public class TestNumber extends TestCommon {
 
 	@Test
 	public void testIntegerDivisionByZeroError() throws Exception {
-		// Division entière et reste par zéro : l'erreur du joueur, pas une erreur inconnue
+		// v5 : division entière et reste par zéro donnent l'erreur du joueur, pas une erreur inconnue
 		section("Integer division by zero error");
-		code_v2_("return 7 \\ 0").error(Error.DIVISION_BY_ZERO);
-		code_v2_("return 7 % 0").error(Error.DIVISION_BY_ZERO);
-		code_v2_("var a = 7 var b = 0 return a % b").error(Error.DIVISION_BY_ZERO);
-		code_v2_("var a = 7 var b = 0 return a \\ b").error(Error.DIVISION_BY_ZERO);
-		code_strict_v2_("integer a = 7 integer b = 0 return a \\ b").error(Error.DIVISION_BY_ZERO);
-		code_v4("return 7L \\ 0L").error(Error.DIVISION_BY_ZERO);
-		code_v4("return 7L % 0").error(Error.DIVISION_BY_ZERO);
+		code_v5_("return 7 \\ 0").error(Error.DIVISION_BY_ZERO);
+		code_v5_("return 7 % 0").error(Error.DIVISION_BY_ZERO);
+		code_v5_("var a = 7 var b = 0 return a % b").error(Error.DIVISION_BY_ZERO);
+		code_v5_("var a = 7 var b = 0 return a \\ b").error(Error.DIVISION_BY_ZERO);
+		code_strict_v5_("integer a = 7 integer b = 0 return a \\ b").error(Error.DIVISION_BY_ZERO);
+		code_v5_("return 7L \\ 0L").error(Error.DIVISION_BY_ZERO);
+		code_v5_("return 7L % 0").error(Error.DIVISION_BY_ZERO);
+		// Jusqu'à la v4, l'erreur inconnue d'avant
+		code_v2_4("return 7 \\ 0").error(Error.UNKNOWN_ERROR);
 		// Inchangés : division et reste réels
 		code_v2_("return 7 / 0").equals("∞");
 		code_v2_("var a = 7.5 var b = 0 return a % b").equals("NaN");

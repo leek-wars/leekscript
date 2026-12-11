@@ -1126,8 +1126,8 @@ public abstract class AI {
 					}
 				}
 			}
-		} else if (throwable instanceof ArithmeticException && throwable.getMessage() != null && throwable.getMessage().contains("by zero")) {
-			// Division entière ou reste par zéro (`7 \ 0`, `7 % 0`, big_integer)
+		} else if (version >= 5 && throwable instanceof ArithmeticException && throwable.getMessage() != null && throwable.getMessage().contains("by zero")) {
+			// v5 : division entière ou reste par zéro (`7 \ 0`, `7 % 0`, big_integer). Jusqu'à la v4, erreur inconnue comme avant
 			error.type = Error.DIVISION_BY_ZERO;
 		} else {
 			// Erreur inconnue : la pile une seule fois par IA, l'erreur pouvant se répéter à chaque appel

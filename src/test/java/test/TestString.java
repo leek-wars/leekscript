@@ -494,7 +494,7 @@ public class TestString extends TestCommon {
 		code_v5_("return 'abc'[2:-4:-4294967295]").equals("\"c\"");
 		code_v5_("return 'abc'[1:3:2147483647]").equals("\"b\"");
 		code_v5_("return 'abc'[0:3:3]").equals("\"a\"");
-		code_v4("return 'abc'[0:3:4294967296]").error(Error.DIVISION_BY_ZERO);
+		code_v4("return 'abc'[0:3:4294967296]").error(Error.UNKNOWN_ERROR);
 		code_v5_("return ''[0:3:4294967296]").equals("\"\"");
 	}
 

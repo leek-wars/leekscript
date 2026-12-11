@@ -1432,7 +1432,7 @@ public class TestArray extends TestCommon {
 		section("Array slice with a stride beyond int (v5)");
 		code_v5_("return [1, 2, 3][0:3:4294967296]").equals("[1]");
 		code_v5_("return [1, 2, 3][2:-4:-4294967295]").equals("[3]");
-		code_v4("return [1, 2, 3][0:3:4294967296]").error(Error.DIVISION_BY_ZERO);
+		code_v4("return [1, 2, 3][0:3:4294967296]").error(Error.UNKNOWN_ERROR);
 		code_v5_("return [][0:3:4294967296]").equals("[]");
 	}
 
