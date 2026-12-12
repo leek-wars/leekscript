@@ -466,20 +466,28 @@ public final class VarInference {
 	 * Le type qu'aurait `e` sans l'inférence : celui que l'analyse lui donne, sauf dans un arbre de calcul qui
 	 * lit une variable inférée, où la variable vaut `any` et le type de chaque opération est recalculé par
 	 * les mêmes règles que l'analyse (LeekExpression.analyze, LeekTernaire.analyze) : `any + integer` vaut
-	 * `any`, `string + any` vaut `string`, `/` rend un real et `\\` ou les bits un integer quoi qu'il arrive.
+	 * `any`, `string + any` vaut `string`, `/` rend un real, `\\` et les bits suivent bitResultType (en v5,
+	 * `integer | big_integer` sur une opérande `any`). `version` : celle du code de `e`.
 	 */
-	public Type baselineType(Expression e) {
+	public Type baselineType(Expression e, int version) {
 		if (candidates.isEmpty() || !readsInferred(e)) return e.getType();
 		var t = e.trim();
 		if (t instanceof LeekVariable) return Type.ANY;
-		if (t instanceof LeekTernaire x) return LeekTernaire.branchesType(baselineType(x.getExpression1()), baselineType(x.getExpression2()));
+		if (t instanceof LeekTernaire x) return LeekTernaire.branchesType(baselineType(x.getExpression1(), version), baselineType(x.getExpression2(), version));
 		var x = (LeekExpression) t;
+		var e1 = x.getExpression1();
+		var e2 = x.getExpression2();
 		return switch (x.getOperator()) {
-			case Operators.ADD -> baselineType(x.getExpression1()).add(baselineType(x.getExpression2()));
-			case Operators.MINUS -> baselineType(x.getExpression1()).sub(baselineType(x.getExpression2()));
-			case Operators.MULTIPLIE, Operators.MODULUS -> baselineType(x.getExpression1()).mul(baselineType(x.getExpression2()));
-			case Operators.UNARY_MINUS, Operators.INCREMENT, Operators.DECREMENT, Operators.PRE_INCREMENT, Operators.PRE_DECREMENT -> baselineType(x.getExpression2());
-			// `/` (real), `\\` et les bits (integer) : leur type ne dépend pas d'une opérande `any`
+			case Operators.ADD -> baselineType(e1, version).add(baselineType(e2, version));
+			case Operators.MINUS -> baselineType(e1, version).sub(baselineType(e2, version));
+			case Operators.MULTIPLIE, Operators.MODULUS -> baselineType(e1, version).mul(baselineType(e2, version));
+			case Operators.UNARY_MINUS, Operators.INCREMENT, Operators.DECREMENT, Operators.PRE_INCREMENT, Operators.PRE_DECREMENT -> baselineType(e2, version);
+			case Operators.BITAND, Operators.BITOR, Operators.BITXOR, Operators.INTEGER_DIVISION ->
+				LeekExpression.bitResultType(e1 != null ? baselineType(e1, version) : Type.INT, baselineType(e2, version), version);
+			case Operators.SHIFT_LEFT, Operators.SHIFT_RIGHT, Operators.SHIFT_UNSIGNED_RIGHT ->
+				LeekExpression.bitResultType(e1 != null ? baselineType(e1, version) : Type.INT, Type.INT, version);
+			case Operators.BITNOT -> LeekExpression.bitResultType(baselineType(e2, version), Type.INT, version);
+			// `/` : un real quoi qu'il arrive
 			default -> e.getType();
 		};
 	}

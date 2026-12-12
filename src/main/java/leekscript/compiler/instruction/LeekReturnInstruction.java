@@ -30,6 +30,7 @@ public class LeekReturnInstruction extends LeekInstruction {
 
 	// Lue après l'analyse du corps, par getReturnedType (lu au même moment qu'avant l'inférence des `var`)
 	private VarInference inference = VarInference.DISABLED;
+	private int version;
 
 	private final Token token;
 	private final Expression expression;
@@ -70,6 +71,7 @@ public class LeekReturnInstruction extends LeekInstruction {
 	public void analyze(WordCompiler compiler) throws LeekCompilerException {
 		this.returnType = Type.ANY;
 		this.inference = compiler.getMainBlock().varInference(compiler);
+		this.version = compiler.getVersion();
 		if (expression != null) {
 			expression.analyze(compiler);
 			// @tailrec : marque les appels récursifs atteignables en position terminale.
@@ -134,7 +136,7 @@ public class LeekReturnInstruction extends LeekInstruction {
 	public Type getReturnedType() {
 		if (expression == null) return Type.NULL;
 		// Le type d'avant l'inférence des `var` : celui de la fonction ne bouge pas (cf VarInference.returned)
-		return inference.baselineType(expression);
+		return inference.baselineType(expression, version);
 	}
 
 	// #43 : aligne le returnType (utilisé au codegen pour convertir la valeur retournée)

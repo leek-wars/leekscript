@@ -266,6 +266,9 @@ public class TestInference extends TestCommon {
 		// Le type de retour d'une fonction ne bouge pas : `return x * 2` compte `any`, comme sans inférence
 		var ret = javaOf("function f() { var x = 3 return x * 2 } return f()");
 		assertTrue(ret.contains("private Object f_f("), ret);
+		// `\\` sur une opérande `any` vaut `integer | big_integer` en v5 : le retour reste celui-là
+		var div = javaOf("function f() { var x = 7 return x \\ 2 } return f()");
+		assertTrue(div.contains("private Object f_f("), div);
 	}
 
 	private static String diagnosticsOf(String code) throws Exception {

@@ -608,7 +608,7 @@ public class LeekExpression extends Expression {
 	 * big_integer` (retour d'abs()…) restent sur 64 bits, ce qui tronque un big_integer ; en v5
 	 * ils passent par la variante runtime, plus lente mais juste.
 	 */
-	private static Type bitResultType(Type a, Type b, int version) {
+	public static Type bitResultType(Type a, Type b, int version) {
 		if (a.assertNotNull() == Type.BIG_INT || b.assertNotNull() == Type.BIG_INT) return Type.BIG_INT;
 		boolean promoted = version >= 5
 			? LeekVariable.mayBeBigInt(a) || LeekVariable.mayBeBigInt(b)
@@ -1687,7 +1687,7 @@ public class LeekExpression extends Expression {
 			// v5 : pas par `x.f = …`, qui écrit le champ d'un autre objet (cf sharesFieldNarrowing)
 			if (variable1 != null && !(mExpression1 instanceof LeekObjectAccess access && !access.sharesFieldNarrowing())) {
 				// Le type d'avant l'inférence des `var` : l'affinage `if (x == null) { x = v }` n'en dépend pas
-				variable1.setLastAssignedType(compiler.getMainBlock().varInference(compiler).baselineType(mExpression2));
+				variable1.setLastAssignedType(compiler.getMainBlock().varInference(compiler).baselineType(mExpression2, compiler.getVersion()));
 				variable1.markNarrowed();
 			}
 		}
@@ -1796,8 +1796,8 @@ public class LeekExpression extends Expression {
 			if (!isNumericOperand(mExpression1.getType()) || !isNumericOperand(mExpression2.getType())) {
 				// Le type d'avant l'inférence des `var` : le message ne change pas (cf VarInference.baselineType)
 				var inference = compiler.getMainBlock().varInference(compiler);
-				var type1 = inference.baselineType(mExpression1);
-				var type2 = inference.baselineType(mExpression2);
+				var type1 = inference.baselineType(mExpression1, compiler.getVersion());
+				var type2 = inference.baselineType(mExpression2, compiler.getVersion());
 				compiler.addError(new AnalyzeError(getLocation(), AnalyzeErrorLevel.WARNING, Error.UNKNOWN_OPERATOR, new String[] { mOperatorToken.getWord(), type1.toString(), type2.toString() }));
 			}
 		}
