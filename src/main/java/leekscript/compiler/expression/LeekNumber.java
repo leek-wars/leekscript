@@ -102,6 +102,11 @@ public class LeekNumber extends Expression {
 	}
 
 	@Override
+	public boolean isSilent(MainLeekBlock mainblock) {
+		return type == Type.INT || type == Type.REAL;
+	}
+
+	@Override
 	public JExpr toBytecode(MainLeekBlock mainblock, BytecodeWriter writer) {
 		if (type == Type.INT) return JExpr.of(longValue);
 		if (doubleValue == Double.POSITIVE_INFINITY) return new JExpr.GetStatic(Double.class, "POSITIVE_INFINITY");

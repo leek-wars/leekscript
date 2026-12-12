@@ -4,6 +4,8 @@ import leekscript.compiler.expression.LeekExpression;
 
 import leekscript.common.Type;
 import leekscript.compiler.JavaWriter;
+import leekscript.compiler.OpsGroups;
+import java.util.List;
 import leekscript.compiler.Location;
 import leekscript.compiler.NarrowingInfo;
 import leekscript.compiler.Token;
@@ -38,10 +40,27 @@ public class WhileBlock extends AbstractLeekBlock {
 		return "while(" + mCondition.toString() + "){\n" + super.getCode() + "}";
 	}
 
+	/** Rotation (cf OpsGroups et ForBlock) : condition muette, son comptage va avant la boucle et en fin d'itération. */
+	private boolean rotates(MainLeekBlock mainblock) {
+		if (mCondition.getType() != Type.BOOL) return false;
+		if (ConstantFolder.isConstantEmission(mCondition, mainblock, mainblock.getWordCompiler().getCurrentClass())) return false;
+		return Expression.isSilentPrimitive(mainblock, mCondition);
+	}
+
+	@Override
+	public OpsGroups.Step opsStep(MainLeekBlock mainblock, OpsGroups.State state) {
+		if (!rotates(mainblock)) return OpsGroups.Step.BOUNDARY;
+		return OpsGroups.Step.prefix(rotatedTail(), true);
+	}
+
+	private List<OpsGroups.Count> rotatedTail() {
+		return List.of(new OpsGroups.Count(mCondition.getOperations(), getLocation()));
+	}
+
 	@Override
 	public void writeJavaCode(MainLeekBlock mainblock, JavaWriter writer, boolean parenthesis) {
-		// writer.addCounter(1);
-		writer.addCode("while (ops(");
+		boolean rotated = writer.opsState.takeDefer();
+		writer.addCode(rotated ? "while (" : "while (ops(");
 		// Prevent unreachable code error. Une condition constante après pliage
 		// (champ static final, !/&&/|| de littéraux — cf ConstantFolder) doit être
 		// enveloppée comme un littéral : `while (false)` serait rejeté par javac.
@@ -52,26 +71,28 @@ public class WhileBlock extends AbstractLeekBlock {
 		} else {
 			writer.getBoolean(mainblock, mCondition, false);
 		}
-		writer.addCode(", " + (mCondition.getOperations()) + ")");
+		if (!rotated) writer.addCode(", " + (mCondition.getOperations()) + ")");
 		writer.addLine(") {", getLocation());
-		writer.addCounter(1);
-		super.writeJavaCode(mainblock, writer, false);
+		var tail = rotated ? rotatedTail() : List.<OpsGroups.Count>of();
+		writeJavaLoopBody(mainblock, writer, tail);
 		writer.addLine("}");
 	}
 
 	@Override
 	public void writeBytecode(MainLeekBlock mainblock, BytecodeWriter writer) {
+		boolean rotated = writer.opsState.takeDefer();
 		var start = writer.newLabel();
 		var end = writer.newLabel();
 		writer.bind(start);
 		writer.line(getLocation());
 		JExpr condition = writer.getBoolean(mainblock, mCondition);
 		if (ConstantFolder.isConstantEmission(mCondition, mainblock, mainblock.getWordCompiler().getCurrentClass())) condition = JExpr.call("bool", condition);
-		writer.jump(JExpr.call("ops", condition, JExpr.of(mCondition.getOperations())), false, end);
+		if (rotated) writer.checkSilent(mCondition, condition);
+		else condition = JExpr.call("ops", condition, JExpr.of(mCondition.getOperations()));
+		writer.jump(condition, false, end);
 		writer.pushLoop(new BytecodeWriter.Loop(end, start));
-		writer.pendingLine();
-		writer.counter(1);
-		writeBlockBytecode(mainblock, writer);
+		var tail = rotated ? rotatedTail() : List.<OpsGroups.Count>of();
+		writeLoopBodyBytecode(mainblock, writer, tail);
 		writer.popLoop();
 		if (writer.isAlive()) writer.goto_(start);
 		writer.bind(end);

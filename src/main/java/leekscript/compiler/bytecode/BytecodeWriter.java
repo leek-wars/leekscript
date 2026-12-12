@@ -27,6 +27,7 @@ import leekscript.common.CompoundType;
 import leekscript.common.LanguageFeature;
 import leekscript.common.Type;
 import leekscript.compiler.Options;
+import leekscript.compiler.OpsGroups;
 import leekscript.compiler.bloc.MainLeekBlock;
 import leekscript.compiler.instruction.LeekVariableDeclarationInstruction;
 import leekscript.compiler.expression.Expression;
@@ -126,6 +127,8 @@ public class BytecodeWriter {
 		int pendingLine = 0;
 		/** Repère sans ligne LeekScript en cours (cf noLine) : un appel de fonction lui donne la sienne. */
 		int unmappedLine = 0;
+		/** Le dernier repère posé : la ligne du code qui suit (cf opsGroup, qui la rétablit après lui). */
+		int currentLine = 0;
 		/** Les étiquettes visées par un goto (cf jumpedTo), créé au premier. */
 		java.util.Set<Label> jumped;
 
@@ -629,6 +632,7 @@ public class BytecodeWriter {
 	public void noLine() {
 		method.unmappedLine = nextLine++;
 		cb.lineNumber(method.unmappedLine);
+		method.currentLine = method.unmappedLine;
 	}
 
 	/**
@@ -788,6 +792,98 @@ public class BytecodeWriter {
 	/** `ops(n);` de JavaWriter.addCounter. */
 	public void counter(int count) {
 		if (isOperationsEnabled()) emitStatement(JExpr.call("ops", JExpr.of(count)));
+	}
+
+	/** Comptage par groupe (cf leekscript.compiler.OpsGroups) : l'état de l'écriture en cours. */
+	public final OpsGroups.State opsState = new OpsGroups.State();
+
+	/** Comptage par groupe pour ce writer (ops activées et coupe-circuit levé). */
+	public boolean groupsOps() {
+		return isOperationsEnabled() && OpsGroups.enabled();
+	}
+
+	/**
+	 * Garde-fou du comptage par groupe : une expression que l'analyse dit muette (Expression.isSilent) doit
+	 * s'écrire en code qui ne peut ni lever, ni écrire hors des variables locales, ni appeler quoi que ce soit.
+	 */
+	public void checkSilent(Expression source, JExpr e) {
+		if (!isSilentCode(e)) throw new OpsGroups.Mismatch("Expression dite muette mais pas son code : " + source + " → " + e);
+	}
+
+	private boolean isSilentCode(JExpr e) {
+		return switch (e) {
+			case JExpr.Lit l -> true;
+			case JExpr.Read r -> r.var() instanceof LocalVar;
+			// Sur des primitifs (un Long déballé peut être null), sauf == et != qui comparent aussi des références
+			case JExpr.Binary b -> isSilentCode(b.left()) && isSilentCode(b.right()) && (b.op().equals("==") || b.op().equals("!=") || typeOf(b.left()).isPrimitive() && typeOf(b.right()).isPrimitive()) && !mayDivideByZero(b.op(), typeOf(b.left()), b.right());
+			case JExpr.Unary u -> isSilentCode(u.expr()) && typeOf(u.expr()).isPrimitive();
+			case JExpr.Assign a -> a.var() instanceof LocalVar && isSilentCode(a.value()) && isSilentStore(a.var().type(), typeOf(a.value()));
+			case JExpr.Compound c -> c.var() instanceof LocalVar && c.var().type().isPrimitive() && isSilentCode(c.value()) && typeOf(c.value()).isPrimitive() && !mayDivideByZero(c.op(), c.var().type(), c.value());
+			case JExpr.Inc i -> i.var() instanceof LocalVar && i.var().type().isPrimitive();
+			case JExpr.Cast c -> isSilentCode(c.expr()) && (c.type().isPrimitive() ? typeOf(c.expr()).isPrimitive() : c.type().isAssignableFrom(typeOf(c.expr())));
+			case JExpr.StaticCall c -> (c.owner() == Long.class || c.owner() == Double.class || c.owner() == Boolean.class) && c.name().equals("valueOf") && c.args().size() == 1 && isSilentCode(c.args().get(0));
+			default -> false;
+		};
+	}
+
+	/** Ranger une valeur de type `value` dans une variable de type `target` sans conversion qui puisse lever (déballage, checkcast). */
+	private static boolean isSilentStore(Class<?> target, Class<?> value) {
+		if (target.isPrimitive()) return value.isPrimitive();
+		if (!value.isPrimitive()) return target.isAssignableFrom(value);
+		return target == Object.class || target == Number.class || target == JTypes.box(value);
+	}
+
+	/** Division ou modulo entier par autre chose qu'une constante non nulle : ArithmeticException possible. */
+	private boolean mayDivideByZero(String op, Class<?> left, JExpr right) {
+		if (!op.equals("/") && !op.equals("%")) return false;
+		// Un opérande réel : l'opération se fait en réels (promotion), sans exception
+		if (!isIntegral(left) || !isIntegral(typeOf(right))) return false;
+		return !(right instanceof JExpr.Lit l && l.value() instanceof Number n && n.longValue() != 0);
+	}
+
+	private static boolean isIntegral(Class<?> c) {
+		return c == long.class || c == int.class || c == Long.class || c == Integer.class;
+	}
+
+	/** JavaWriter.writeOpsGroup : `if (!opsGroup(total)) { ops(c1); … }`, chaque rejeu à la ligne de son instruction. */
+	public void opsGroup(List<OpsGroups.Count> counts) {
+		// Sans effet sur les lignes du code qui l'entoure : celle d'avant revient après lui, et une ligne en
+		// attente (`ops(1)` d'entrée d'un corps) n'est pas prise par un rejeu
+		int saved = method.currentLine, unmapped = method.unmappedLine;
+		endLine();
+		Label skip = null;
+		if (counts.size() > 1) {
+			skip = newLabel();
+			jump(JExpr.call("opsGroup", JExpr.of(OpsGroups.total(counts))), true, skip);
+		}
+		for (var count : counts) {
+			if (count.lineSlot() != 0) {
+				cb.lineNumber(count.lineSlot());
+				method.unmappedLine = 0;
+			} else if (count.location() != null && count.location().getFile() != null) line(count.location());
+			else noLine();
+			emitStatement(JExpr.call("ops", JExpr.of(count.cost())));
+		}
+		if (skip != null) bind(skip);
+		// (sans repère avant lui, le code n'avait aucune ligne : un repère neuf, sans ligne LeekScript)
+		int restored = saved != 0 ? saved : nextLine++;
+		cb.lineNumber(restored);
+		method.currentLine = restored;
+		method.unmappedLine = unmapped;
+	}
+
+	/**
+	 * Un repère réservé, sans ligne LeekScript tant que {@link #mapLikeCurrent} ne lui donne pas celle du code
+	 * en cours : celle que prenait le comptage de l'incrément d'un `for`, écrit après le corps (cf ForBlock).
+	 */
+	public int reserveLine() {
+		return nextLine++;
+	}
+
+	/** Le repère réservé prend la ligne LeekScript du code en cours (aucune s'il n'en a pas). */
+	public void mapLikeCurrent(int reserved) {
+		var mapping = lines.get(method.currentLine);
+		if (mapping != null && method.pendingLine != method.currentLine) lines.put(reserved, mapping);
 	}
 
 	/** Les numéros de ligne de la classe racine, connus une fois écrite (cf finishClass). */
@@ -1126,7 +1222,10 @@ public class BytecodeWriter {
 		method.pendingLine = 0;
 		method.unmappedLine = 0;
 		lines.put(line, new LineMapping(location.getStartLine(), fileIndex(location.getFile())));
-		if (!pending) cb.lineNumber(line);
+		if (!pending) {
+			cb.lineNumber(line);
+			method.currentLine = line;
+		}
 	}
 
 	/**
@@ -1138,6 +1237,7 @@ public class BytecodeWriter {
 		method.unmappedLine = 0;
 		method.pendingLine = nextLine++;
 		cb.lineNumber(method.pendingLine);
+		method.currentLine = method.pendingLine;
 	}
 
 	/** Fin de bloc (`}`) : une ligne en attente reste sans ligne LeekScript. */

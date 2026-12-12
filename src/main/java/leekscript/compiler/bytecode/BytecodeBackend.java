@@ -138,6 +138,7 @@ public final class BytecodeBackend {
 	 * Un programme au-delà d'une limite de la JVM est refusé (CODE_TOO_LARGE), situé à l'instruction en cours.
 	 */
 	public static Result compile(MainLeekBlock main, AIFile file, String className, Options options) throws LeekScriptException {
+		var groups = leekscript.compiler.OpsGroups.override.get();
 		try {
 			// Une valeur fonction demandée à une classe de module déjà écrite : on recommence en la
 			// déclarant d'avance (une par reprise, autant que le programme en a)
@@ -154,6 +155,15 @@ public final class BytecodeBackend {
 				} catch (BytecodeWriter.LongJumps jumps) {
 					if (record) throw new Unsupported("saut long hors d'une méthode enregistrée");
 					record = true;
+				} catch (leekscript.compiler.OpsGroups.Mismatch mismatch) {
+					// Une expression dite muette dont le code ne l'est pas : le programme s'écrit sans groupes
+					if (!leekscript.compiler.OpsGroups.enabled() || MODE.equals("check")) throw mismatch;
+					if (!forced()) report(file, mismatch.getMessage());
+					leekscript.compiler.OpsGroups.override.set(false);
+				} catch (RuntimeException | LinkageError e) {
+					// Les groupes grossissent le code : au-delà d'une limite de la JVM, on réessaie sans eux
+					if (jvmLimit(e) == null || !leekscript.compiler.OpsGroups.enabled()) throw e;
+					leekscript.compiler.OpsGroups.override.set(false);
 				}
 			}
 		} catch (Unsupported e) {
@@ -175,6 +185,8 @@ public final class BytecodeBackend {
 			if (!forced()) report(file, "erreur interne, " + e);
 			return null;
 		} finally {
+			if (groups == null) leekscript.compiler.OpsGroups.override.remove();
+			else leekscript.compiler.OpsGroups.override.set(groups);
 			// (la dernière position émise retiendrait l'AIFile, son source et son Java, dans le fil)
 			BytecodeWriter.CURRENT_LOCATION.remove();
 		}

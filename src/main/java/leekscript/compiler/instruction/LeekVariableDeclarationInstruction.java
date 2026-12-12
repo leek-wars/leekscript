@@ -3,6 +3,7 @@ package leekscript.compiler.instruction;
 import leekscript.compiler.AnalyzeError;
 import leekscript.compiler.Token;
 import leekscript.compiler.JavaWriter;
+import leekscript.compiler.OpsGroups;
 import leekscript.compiler.Location;
 import leekscript.compiler.NarrowingInfo;
 import leekscript.compiler.WordCompiler;
@@ -12,6 +13,10 @@ import leekscript.compiler.bloc.MainLeekBlock;
 import leekscript.compiler.exceptions.LeekCompilerException;
 import leekscript.compiler.expression.Expression;
 import leekscript.compiler.expression.LeekAnonymousFunction;
+import leekscript.compiler.expression.LeekBoolean;
+import leekscript.compiler.expression.LeekNull;
+import leekscript.compiler.expression.LeekNumber;
+import leekscript.compiler.expression.LeekString;
 import leekscript.compiler.expression.LeekExpression;
 import leekscript.compiler.expression.LeekExpressionException;
 import leekscript.compiler.expression.LeekType;
@@ -178,8 +183,35 @@ public class LeekVariableDeclarationInstruction extends LeekInstruction implemen
 		return r + ";";
 	}
 
+	/**
+	 * Comptage par groupe (cf OpsGroups) : hors v1 et hors boîte, `T u_x = ops(v, n)` ; muette si T est
+	 * any (v4+, sans copie) ou primitif et la valeur muette du même type. Un type référence passe par un
+	 * cast (castHere) : on n'y touche pas.
+	 */
+	@Override
+	public OpsGroups.Step opsStep(MainLeekBlock mainblock, OpsGroups.State state) {
+		int v = mainblock.getVersion();
+		if (v <= 1 || isCaptured()) return OpsGroups.Step.BOUNDARY;
+		if (this.type != Type.ANY && !this.type.isPrimitive()) return OpsGroups.Step.BOUNDARY;
+		int cost = 1 + (mValue == null ? 0 : mValue.getOperations());
+		return isSilent(mainblock) ? OpsGroups.Step.silent(cost, getLocation()) : OpsGroups.Step.head(cost, getLocation());
+	}
+
+	@Override
+	public boolean isSilent(MainLeekBlock mainblock) {
+		int v = mainblock.getVersion();
+		if (v <= 1 || isCaptured()) return false;
+		if (mValue == null) return this.type == Type.ANY || this.type == Type.INT || this.type == Type.REAL || this.type == Type.BOOL;
+		if (this.type == Type.ANY) return Expression.isSilentValue(mainblock, mValue) && (v >= 4 || mValue.trim() instanceof LeekNumber || mValue.trim() instanceof LeekBoolean || mValue.trim() instanceof LeekNull || mValue.trim() instanceof LeekString);
+		if (this.type != Type.INT && this.type != Type.REAL && this.type != Type.BOOL) return false;
+		var value = mValue.getType();
+		return Expression.isSilentPrimitive(mainblock, mValue) && (value == this.type || this.type == Type.REAL && value == Type.INT);
+	}
+
 	@Override
 	public void writeJavaCode(MainLeekBlock mainblock, JavaWriter writer, boolean parenthesis) {
+		// Comptage différé : un groupe l'émet (cf OpsGroups)
+		boolean counted = writer.isOperationsEnabled() && !writer.opsState.takeDefer();
 		if (isCaptured()) {
 			if (mValue != null && mValue.trim() instanceof LeekAnonymousFunction) {
 				writer.addCode("final var u_" + token.getWord() + " = new Wrapper<" + type.getJavaName(mainblock.getVersion()) + ">(new Box(" + writer.getAIThis() + ", null)); u_" + token.getWord() + ".set(");
@@ -259,8 +291,8 @@ public class LeekVariableDeclarationInstruction extends LeekInstruction implemen
 				writer.addCode(getSlotJavaName(mainblock.getVersion()));
 				writer.addCode(" u_" + token.getWord() + " = ");
 				// Sous ops(), un type référence est casté ici : la valeur peut rester un Object
-				var castHere = writer.isOperationsEnabled() && this.type != Type.ANY && !this.type.isPrimitive();
-				if (writer.isOperationsEnabled()) {
+				var castHere = counted && this.type != Type.ANY && !this.type.isPrimitive();
+				if (counted) {
 					if (castHere) {
 						writer.addCode("(" + this.type.getJavaPrimitiveName(mainblock.getVersion()) + ") ");
 					}
@@ -273,7 +305,7 @@ public class LeekVariableDeclarationInstruction extends LeekInstruction implemen
 				} else {
 					writer.compileConvertTyped(mainblock, 0, mValue, this.type, false);
 				}
-				if (writer.isOperationsEnabled()) {
+				if (counted) {
 					writer.addCode(", " + (1 + (mValue == null ? 0 : mValue.getOperations())) + ")");
 				}
 				writer.addLine(";", getLocation());
@@ -336,6 +368,7 @@ public class LeekVariableDeclarationInstruction extends LeekInstruction implemen
 
 	@Override
 	public void writeBytecode(MainLeekBlock mainblock, BytecodeWriter writer) {
+		boolean counted = writer.isOperationsEnabled() && !writer.opsState.takeDefer();
 		if (mainblock.getWordCompiler().getVersion() <= 1) {
 			writeBytecodeV1(mainblock, writer);
 			return;
@@ -361,7 +394,7 @@ public class LeekVariableDeclarationInstruction extends LeekInstruction implemen
 			return;
 		}
 		var javaType = writer.primitiveClass(this.type);
-		var castHere = writer.isOperationsEnabled() && this.type != Type.ANY && !this.type.isPrimitive();
+		var castHere = counted && this.type != Type.ANY && !this.type.isPrimitive();
 		JExpr value;
 		if (mValue == null) {
 			value = writer.defaultValue(this.type);
@@ -370,7 +403,8 @@ public class LeekVariableDeclarationInstruction extends LeekInstruction implemen
 		} else {
 			value = writer.compileConvertTyped(mainblock, 0, mValue, this.type);
 		}
-		if (writer.isOperationsEnabled()) {
+		if (writer.groupsOps() && isSilent(mainblock)) writer.checkSilent(this, value);
+		if (counted) {
 			value = JExpr.call("ops", value, JExpr.of(1 + (mValue == null ? 0 : mValue.getOperations())));
 			if (castHere) value = new JExpr.Cast(javaType, value);
 		}

@@ -53,6 +53,11 @@ public class LeekString extends Expression {
 	}
 
 	@Override
+	public boolean isSilent(MainLeekBlock mainblock) {
+		return true;
+	}
+
+	@Override
 	public JExpr toBytecode(MainLeekBlock mainblock, BytecodeWriter writer) {
 		return JExpr.of(JTypes.javaStringValue(getJavaLiteral(mainblock)));
 	}

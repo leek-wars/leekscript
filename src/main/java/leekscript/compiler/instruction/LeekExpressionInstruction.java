@@ -2,6 +2,7 @@ package leekscript.compiler.instruction;
 
 import leekscript.common.Type;
 import leekscript.compiler.JavaWriter;
+import leekscript.compiler.OpsGroups;
 import leekscript.compiler.Location;
 import leekscript.compiler.WordCompiler;
 import leekscript.compiler.bloc.MainLeekBlock;
@@ -49,16 +50,42 @@ public class LeekExpressionInstruction extends LeekInstruction {
 		return trimmed instanceof LeekTernaire || trimmed instanceof LeekFunctionCall || (trimmed instanceof LeekExpression && ((LeekExpression) trimmed).needsWrapper());
 	}
 
-	@Override
-	public void writeJavaCode(MainLeekBlock mainblock, JavaWriter writer, boolean parenthesis) {
-
-		// Simple values are not compiled if not last instruction
+	/** L'expression écrite : sans le `@` d'une référence. */
+	private Expression written() {
 		var trimmed = mExpression.trim();
 		if (trimmed instanceof LeekExpression && ((LeekExpression) trimmed).getOperator() == Operators.REFERENCE) {
 			trimmed = ((LeekExpression) trimmed).getExpression2().trim();
 		}
+		return trimmed;
+	}
+
+	/** Une valeur simple qui n'est pas la dernière instruction : rien n'est écrit. */
+	private static boolean isDropped(Expression trimmed) {
+		return trimmed instanceof LeekNull || trimmed instanceof LeekBoolean || trimmed instanceof LeekNumber || trimmed instanceof LeekString || trimmed instanceof LeekVariable || trimmed instanceof LeekObjectAccess || trimmed instanceof LeekArrayAccess || trimmed instanceof LeekAnonymousFunction;
+	}
+
+	/** Une valeur seule, hors dernière instruction du programme : rien n'est écrit (cf firstLineLocation des blocs). */
+	public boolean writesNothing() {
+		return isDropped(written());
+	}
+
+	@Override
+	public OpsGroups.Step opsStep(MainLeekBlock mainblock, OpsGroups.State state) {
+		var trimmed = written();
+		if (isDropped(trimmed) || trimmed instanceof LeekFunctionCall call && call.isEliminableStatement(mainblock)) return OpsGroups.Step.silent(0, null);
+		if (trimmed.isSilent(mainblock)) return OpsGroups.Step.silent(trimmed.getOperations(), getLocation());
+		return OpsGroups.Step.head(trimmed.getOperations(), getLocation());
+	}
+
+	@Override
+	public void writeJavaCode(MainLeekBlock mainblock, JavaWriter writer, boolean parenthesis) {
+
+		// Comptage différé : un groupe l'émet (cf OpsGroups)
+		boolean counted = writer.isOperationsEnabled() && !writer.opsState.takeDefer();
+		// Simple values are not compiled if not last instruction
+		var trimmed = written();
 		if (!writer.lastInstruction) {
-			if (trimmed instanceof LeekNull || trimmed instanceof LeekBoolean || trimmed instanceof LeekNumber || trimmed instanceof LeekString || trimmed instanceof LeekVariable || trimmed instanceof LeekObjectAccess || trimmed instanceof LeekArrayAccess || trimmed instanceof LeekAnonymousFunction) {
+			if (isDropped(trimmed)) {
 				return;
 			}
 			// Appel à une fonction VIDE ou CONSTANTE (après pliage) dont le résultat
@@ -74,17 +101,17 @@ public class LeekExpressionInstruction extends LeekInstruction {
 		if (trimmed instanceof LeekExpression expression) expression.markResultDiscarded(!writer.lastInstruction);
 		// Wrap an expression with a function call to avoid 'error: not a statement' error
 		if (needsStatementWrapper(trimmed)) {
-			if (writer.isOperationsEnabled() && trimmed.getOperations() > 0) writer.addCode("ops(");
+			if (counted && trimmed.getOperations() > 0) writer.addCode("ops(");
 			else if (!writer.lastInstruction) writer.addCode("nothing(");
 			var last = writer.lastInstruction;
 			writer.lastInstruction = false;
 			trimmed.writeJavaCode(mainblock, writer, false);
-			if (writer.isOperationsEnabled() && trimmed.getOperations() > 0) writer.addCode(", " + trimmed.getOperations() + ")");
+			if (counted && trimmed.getOperations() > 0) writer.addCode(", " + trimmed.getOperations() + ")");
 			else if (!last) writer.addCode(")");
 		} else {
-			if (writer.isOperationsEnabled() && trimmed.getOperations() > 0) writer.addCode("ops(");
+			if (counted && trimmed.getOperations() > 0) writer.addCode("ops(");
 			trimmed.writeJavaCode(mainblock, writer, false);
-			if (writer.isOperationsEnabled() && trimmed.getOperations() > 0) writer.addCode(", " + trimmed.getOperations() + ")");
+			if (counted && trimmed.getOperations() > 0) writer.addCode(", " + trimmed.getOperations() + ")");
 		}
 		// if (trimmed.getOperations() > 0) {
 		// 	writer.addCode("; ops(" + trimmed.getOperations() + ")");
@@ -94,11 +121,9 @@ public class LeekExpressionInstruction extends LeekInstruction {
 
 	@Override
 	public void writeBytecode(MainLeekBlock mainblock, BytecodeWriter writer) {
-		var trimmed = mExpression.trim();
-		if (trimmed instanceof LeekExpression && ((LeekExpression) trimmed).getOperator() == Operators.REFERENCE) {
-			trimmed = ((LeekExpression) trimmed).getExpression2().trim();
-		}
-		if (trimmed instanceof LeekNull || trimmed instanceof LeekBoolean || trimmed instanceof LeekNumber || trimmed instanceof LeekString || trimmed instanceof LeekVariable || trimmed instanceof LeekObjectAccess || trimmed instanceof LeekArrayAccess || trimmed instanceof LeekAnonymousFunction) {
+		boolean counted = writer.isOperationsEnabled() && !writer.opsState.takeDefer();
+		var trimmed = written();
+		if (isDropped(trimmed)) {
 			return;
 		}
 		// Instruction éliminée : JavaWriter écrit tout de même son `;` sur une ligne à elle
@@ -109,7 +134,8 @@ public class LeekExpressionInstruction extends LeekInstruction {
 		writer.line(getLocation());
 		if (trimmed instanceof LeekExpression expression) expression.markResultDiscarded(true);
 		var e = trimmed.toBytecode(mainblock, writer);
-		if (writer.isOperationsEnabled() && trimmed.getOperations() > 0) e = JExpr.call("ops", e, JExpr.of(trimmed.getOperations()));
+		if (writer.groupsOps() && trimmed.isSilent(mainblock)) writer.checkSilent(trimmed, e);
+		if (counted && trimmed.getOperations() > 0) e = JExpr.call("ops", e, JExpr.of(trimmed.getOperations()));
 		else if (needsStatementWrapper(trimmed)) e = JExpr.call("nothing", e);
 		writer.emitStatement(e);
 	}

@@ -1238,6 +1238,62 @@ public class LeekExpression extends Expression {
 		return;
 	}
 
+	/** Une affectation ou un incrément : l'expression écrit une variable. */
+	public boolean isAssignment() {
+		return switch (mOperator) {
+			case Operators.ASSIGN, Operators.ADDASSIGN, Operators.MINUSASSIGN, Operators.MULTIPLIEASSIGN, Operators.DIVIDEASSIGN,
+				Operators.MODULUSASSIGN, Operators.POWERASSIGN, Operators.INTEGER_DIVISION_EQ, Operators.BITOR_ASSIGN,
+				Operators.BITAND_ASSIGN, Operators.BITXOR_ASSIGN, Operators.SHIFT_LEFT_ASSIGN, Operators.SHIFT_RIGHT_ASSIGN,
+				Operators.SHIFT_UNSIGNED_RIGHT_ASSIGN, Operators.COALESCE_ASSIGN, Operators.INCREMENT, Operators.DECREMENT,
+				Operators.PRE_INCREMENT, Operators.PRE_DECREMENT -> true;
+			default -> false;
+		};
+	}
+
+	/**
+	 * Comptage par groupe (cf OpsGroups) : les opérateurs que toBytecode écrit en Java natif sur des
+	 * primitifs muets, et l'écriture d'une locale primitive (ou any, en v4+, d'une valeur muette).
+	 */
+	@Override
+	public boolean isSilent(MainLeekBlock mainblock) {
+		int v = mainblock.getVersion();
+		switch (mOperator) {
+			case Operators.ADD, Operators.MINUS, Operators.MULTIPLIE, Operators.LESS, Operators.MORE, Operators.LESSEQUALS, Operators.MOREEQUALS:
+				return isSilentNumber(mainblock, mExpression1) && isSilentNumber(mainblock, mExpression2);
+			case Operators.MODULUS:
+				// Modulo entier : ArithmeticException sur 0, sauf diviseur constant non nul
+				return isSilentNumber(mainblock, mExpression1) && isSilentNumber(mainblock, mExpression2)
+					&& (mExpression1.getType() == Type.REAL || mExpression2.getType() == Type.REAL || mExpression2.trim() instanceof LeekNumber n && n.getType() == Type.INT && n.getLongValue() != 0);
+			case Operators.EQUALS:
+				return v >= 4 && mExpression1.getType() == Type.INT && mExpression2.getType() == Type.INT
+					&& isSilentPrimitive(mainblock, mExpression1) && isSilentPrimitive(mainblock, mExpression2);
+			case Operators.NOT:
+				return mExpression2.getType() == Type.BOOL && isSilentPrimitive(mainblock, mExpression2);
+			case Operators.UNARY_MINUS:
+				return isSilentNumber(mainblock, mExpression2);
+			case Operators.INCREMENT, Operators.DECREMENT, Operators.PRE_INCREMENT, Operators.PRE_DECREMENT:
+				return mExpression2.trim() instanceof LeekVariable variable && variable.getType().isPrimitiveNumber() && variable.silentStoreType(v) == variable.getType();
+			case Operators.ADDASSIGN, Operators.MINUSASSIGN, Operators.MULTIPLIEASSIGN:
+				return mExpression1.trim() instanceof LeekVariable variable && variable.getType().isPrimitiveNumber() && variable.silentStoreType(v) == variable.getType()
+					&& isSilentNumber(mainblock, mExpression2) && (variable.getType() == Type.REAL || mExpression2.getType() == Type.INT);
+			case Operators.ASSIGN: {
+				if (!(mExpression1.trim() instanceof LeekVariable variable)) return false;
+				var target = variable.silentStoreType(v);
+				if (target == null) return false;
+				if (target == Type.ANY) return v >= 4 && isSilentValue(mainblock, mExpression2);
+				var value = mExpression2.getType();
+				if (target != Type.INT && target != Type.REAL && target != Type.BOOL) return false;
+				return isSilentPrimitive(mainblock, mExpression2) && (value == target || target == Type.REAL && value == Type.INT);
+			}
+			default:
+				return false;
+		}
+	}
+
+	private static boolean isSilentNumber(MainLeekBlock mainblock, Expression e) {
+		return e.getType().isPrimitiveNumber() && isSilentPrimitive(mainblock, e);
+	}
+
 	// ---- Backend bytecode : le Java de writeJavaCode, en JExpr ----
 
 	@Override

@@ -247,7 +247,7 @@ public class ForeachBlock extends AbstractLeekBlock {
 
 		mainblock.getWordCompiler().setCurrentBlock(initialBlock);
 
-		super.writeJavaCode(mainblock, writer, false);
+		writeJavaForeachBody(mainblock, writer);
 
 		writer.addLine("}}");
 	}
@@ -303,7 +303,7 @@ public class ForeachBlock extends AbstractLeekBlock {
 		mainblock.getWordCompiler().setCurrentBlock(initialBlock);
 
 		writer.pushLoop(new BytecodeWriter.Loop(end, test));
-		writeBlockBytecode(mainblock, writer);
+		writeForeachBodyBytecode(mainblock, writer);
 		writer.popLoop();
 		if (writer.isAlive()) writer.goto_(test);
 		writer.bind(end);

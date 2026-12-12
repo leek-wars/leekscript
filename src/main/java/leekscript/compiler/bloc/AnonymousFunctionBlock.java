@@ -171,8 +171,7 @@ public class AnonymousFunctionBlock extends AbstractLeekBlock {
 		int byValue = FunctionBlock.countCapturedByValue(mParameterDeclarations, mParameters.size());
 		if (byValue > 0 && writer.isOperationsEnabled()) sb.append("ops(").append(byValue).append(");");
 		writer.addLine(sb.toString(), getLocation());
-		writer.addCounter(1);
-		super.writeJavaCode(mainblock, writer, false);
+		writeJavaBody(mainblock, writer, null);
 		if (mEndInstruction == 0) {
 			writer.addLine("return " + type.returnType().getDefaultValue(writer, mainblock.getVersion()) + ";");
 		}
@@ -223,9 +222,7 @@ public class AnonymousFunctionBlock extends AbstractLeekBlock {
 		}
 		int byValue = FunctionBlock.countCapturedByValue(mParameterDeclarations, mParameters.size());
 		if (byValue > 0) writer.counter(byValue);
-		writer.pendingLine();
-		writer.counter(1);
-		writeBlockBytecode(mainblock, writer);
+		writeBodyBytecode(mainblock, writer, null);
 		if (mEndInstruction == 0 && writer.isAlive()) writer.emitReturn(writer.defaultValue(type.returnType()), writer.returnType());
 		mainblock.getWordCompiler().setCurrentFunction(previousFunction);
 	}

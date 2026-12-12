@@ -723,9 +723,17 @@ public class JavaCompiler {
 					}
 				}
 				if (bytecode == null && javaCode == null) {
-					// Repli du backend : javac compile, sur le Java de la même analyse
+					// Repli du backend : javac compile, sur le Java de la même analyse. Sans comptage par groupe
+					// (cf OpsGroups) : seul le backend vérifie le code des expressions dites muettes
 					t = System.nanoTime();
-					javaCode = lsCompiler.writeJava(file, options);
+					var groups = OpsGroups.override.get();
+					OpsGroups.override.set(false);
+					try {
+						javaCode = lsCompiler.writeJava(file, options);
+					} finally {
+						if (groups == null) OpsGroups.override.remove();
+						else OpsGroups.override.set(groups);
+					}
 					file.setCompiledCode(javaCode);
 					analyze_time += System.nanoTime() - t;
 				}

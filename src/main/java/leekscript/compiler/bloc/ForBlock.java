@@ -3,6 +3,9 @@ package leekscript.compiler.bloc;
 import leekscript.common.Type;
 import leekscript.compiler.Token;
 import leekscript.compiler.JavaWriter;
+import leekscript.compiler.OpsGroups;
+import java.util.ArrayList;
+import java.util.List;
 import leekscript.compiler.Location;
 import leekscript.compiler.NarrowingInfo;
 import leekscript.compiler.WordCompiler;
@@ -98,13 +101,53 @@ public class ForBlock extends AbstractLeekBlock {
 		}
 	}
 
+	/**
+	 * Rotation (cf OpsGroups) : initialisation, condition et incrément muets, leurs comptages quittent
+	 * l'en-tête. Celui du premier test va avant la boucle, avec celui de l'initialisation ; ceux de
+	 * l'incrément et des tests suivants, en fin d'itération (fin du corps et chaque `continue`).
+	 */
+	private boolean rotates(MainLeekBlock mainblock, OpsGroups.State state) {
+		if (mCondition == null || mIncrementation == null || mCondition.getType() != Type.BOOL) return false;
+		if (ConstantFolder.isConstantEmission(mCondition, mainblock, mainblock.getWordCompiler().getCurrentClass())) return false;
+		if (!Expression.isSilentPrimitive(mainblock, mCondition) || !mIncrementation.isSilent(mainblock)) return false;
+		// L'initialisation écrit la première ligne de la boucle : celle d'un `ops(1)` d'entrée écrit devant
+		if (!(mInitialisation instanceof LeekVariableDeclarationInstruction || mInitialisation instanceof LeekExpressionInstruction)) return false;
+		var init = mInitialisation.opsStep(mainblock, state);
+		return init.kind() == OpsGroups.Kind.SILENT && !init.counts().isEmpty();
+	}
+
+	@Override
+	public OpsGroups.Step opsStep(MainLeekBlock mainblock, OpsGroups.State state) {
+		if (!rotates(mainblock, state)) return OpsGroups.Step.BOUNDARY;
+		var counts = new ArrayList<OpsGroups.Count>(mInitialisation.opsStep(mainblock, state).counts());
+		counts.add(new OpsGroups.Count(mCondition.getOperations(), getLocation()));
+		return OpsGroups.Step.prefix(counts, true);
+	}
+
+	@Override
+	public Location firstLineLocation() {
+		return mInitialisation != null ? mInitialisation.getLocation() : getLocation();
+	}
+
+	/**
+	 * Les comptages d'une fin d'itération tournée : l'incrément puis le test suivant. javac rattache
+	 * l'incrément à l'en-tête ; le backend bytecode à `incrementLine` (cf writeBytecode).
+	 */
+	private List<OpsGroups.Count> rotatedTail(int incrementLine) {
+		return List.of(new OpsGroups.Count(mIncrementation.getOperations(), getLocation(), incrementLine), new OpsGroups.Count(mCondition.getOperations(), getLocation()));
+	}
+
 	@Override
 	public void writeJavaCode(MainLeekBlock mainblock, JavaWriter writer, boolean parenthesis) {
+		boolean rotated = writer.opsState.takeDefer();
+		boolean counted = writer.isOperationsEnabled() && !rotated;
 
 		writer.addCode("for (");
+		writer.opsState.defer = rotated;
 		mInitialisation.writeJavaCode(mainblock, writer, false);
+		writer.opsState.defer = false;
 
-		if (writer.isOperationsEnabled()) {
+		if (counted) {
 			writer.addCode("ops(");
 		}
 		// Prevent unreachable code error (aussi pour une condition constante après
@@ -116,18 +159,18 @@ public class ForBlock extends AbstractLeekBlock {
 		} else {
 			writer.getBoolean(mainblock, mCondition, false);
 		}
-		if (writer.isOperationsEnabled()) {
+		if (counted) {
 			writer.addCode(", " + mCondition.getOperations() + ")");
 		}
 		writer.addCode("; ");
 		var incrementation = mIncrementation.trim();
-		if (writer.isOperationsEnabled()) {
+		if (counted) {
 			writer.addCode("ops(");
 			mIncrementation.writeJavaCode(mainblock, writer, false);
 			writer.addCode(", " + mIncrementation.getOperations() + ")");
 		} else if (!(incrementation instanceof LeekFunctionCall call && call.isEliminable(mainblock))) {
-			// Ops désactivées (CLI) : un appel éliminé se substituerait par sa valeur
-			// (« null »), qui n'est pas une statement expression valide en position
+			// Ops désactivées (CLI) ou comptées en fin d'itération : un appel éliminé se substituerait par sa
+			// valeur (« null »), qui n'est pas une statement expression valide en position
 			// d'incrément — on émet un update vide, valide en Java. Le reste est enveloppé dans
 			// nothing(...) comme une instruction (cf LeekExpressionInstruction.needsStatementWrapper :
 			// appel, ternaire, opérateurs, `??=` en expression switch).
@@ -137,15 +180,19 @@ public class ForBlock extends AbstractLeekBlock {
 			if (wrap) writer.addCode(")");
 		}
 		writer.addLine(") {", getLocation());
-		writer.addCounter(1);
-		super.writeJavaCode(mainblock, writer, false);
+		var tail = rotated ? rotatedTail(0) : List.<OpsGroups.Count>of();
+		writeJavaLoopBody(mainblock, writer, tail);
 		writer.addLine("}");
 	}
 
 	@Override
 	public void writeBytecode(MainLeekBlock mainblock, BytecodeWriter writer) {
+		boolean rotated = writer.opsState.takeDefer();
+		boolean counted = writer.isOperationsEnabled() && !rotated;
 		writer.openScope();
+		writer.opsState.defer = rotated;
 		mInitialisation.writeBytecode(mainblock, writer);
+		writer.opsState.defer = false;
 		var start = writer.newLabel();
 		var step = writer.newLabel();
 		var end = writer.newLabel();
@@ -153,19 +200,24 @@ public class ForBlock extends AbstractLeekBlock {
 		writer.line(getLocation());
 		JExpr condition = writer.getBoolean(mainblock, mCondition);
 		if (ConstantFolder.isConstantEmission(mCondition, mainblock, mainblock.getWordCompiler().getCurrentClass())) condition = JExpr.call("bool", condition);
-		if (writer.isOperationsEnabled()) condition = JExpr.call("ops", condition, JExpr.of(mCondition.getOperations()));
+		if (rotated) writer.checkSilent(mCondition, condition);
+		if (counted) condition = JExpr.call("ops", condition, JExpr.of(mCondition.getOperations()));
 		writer.jump(condition, false, end);
 		writer.pushLoop(new BytecodeWriter.Loop(end, step));
-		writer.pendingLine();
-		writer.counter(1);
-		writeBlockBytecode(mainblock, writer);
+		// L'incrément, écrit après le corps, prenait la ligne du code en fin de corps : son rejeu prend un
+		// repère qui reçoit cette ligne une fois le corps écrit
+		int incrementLine = rotated ? writer.reserveLine() : 0;
+		var tail = rotated ? rotatedTail(incrementLine) : List.<OpsGroups.Count>of();
+		writeLoopBodyBytecode(mainblock, writer, tail);
+		if (rotated) writer.mapLikeCurrent(incrementLine);
 		writer.popLoop();
 		writer.bind(step);
 		var incrementation = mIncrementation.trim();
-		if (writer.isOperationsEnabled()) {
+		if (counted) {
 			writer.emitStatement(JExpr.call("ops", mIncrementation.toBytecode(mainblock, writer), JExpr.of(mIncrementation.getOperations())));
 		} else if (!(incrementation instanceof LeekFunctionCall call && call.isEliminable(mainblock))) {
 			JExpr e = mIncrementation.toBytecode(mainblock, writer);
+			if (rotated) writer.checkSilent(mIncrementation, e);
 			if (LeekExpressionInstruction.needsStatementWrapper(incrementation)) e = JExpr.call("nothing", e);
 			writer.emitStatement(e);
 		}

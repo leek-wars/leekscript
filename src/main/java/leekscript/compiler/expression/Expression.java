@@ -182,6 +182,29 @@ public abstract class Expression {
 	}
 
 	/**
+	 * Comptage par groupe (cf OpsGroups) : l'évaluation est-elle « muette » ? Elle ne peut alors ni
+	 * lever, ni écrire ailleurs que dans une variable locale Java, ni compter ou lire les opérations.
+	 * Faux par défaut ; BytecodeWriter.checkSilent vérifie le code écrit de ce qui répond vrai.
+	 */
+	public boolean isSilent(MainLeekBlock mainblock) {
+		return false;
+	}
+
+	/** Muette, sans écriture, et de valeur Java primitive (ni boîte, ni Object) : opérande d'un opérateur natif. */
+	public static boolean isSilentPrimitive(MainLeekBlock mainblock, Expression e) {
+		var type = e.getType();
+		if (type != Type.INT && type != Type.REAL && type != Type.BOOL) return false;
+		return isSilentValue(mainblock, e) && !e.hasBoxedJavaResult() && !e.hasObjectJavaResult();
+	}
+
+	/** Muette et sans écriture. */
+	public static boolean isSilentValue(MainLeekBlock mainblock, Expression e) {
+		var trimmed = e.trim();
+		if (trimmed instanceof LeekExpression le && le.isAssignment()) return false;
+		return trimmed.isSilent(mainblock);
+	}
+
+	/**
 	 * Type pour un avertissement « peut être null » : getType, sauf là où le contexte exclut
 	 * null sans que le type le dise (LeekArrayAccess.getWarningType). Ne sert qu'à taire un
 	 * avertissement, jamais pour le Java, une erreur ou un autre diagnostic (NarrowingInfo.warningCast).

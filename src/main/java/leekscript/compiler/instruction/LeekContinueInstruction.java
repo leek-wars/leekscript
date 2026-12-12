@@ -2,6 +2,7 @@ package leekscript.compiler.instruction;
 
 import leekscript.common.Type;
 import leekscript.compiler.JavaWriter;
+import leekscript.compiler.OpsGroups;
 import leekscript.compiler.Location;
 import leekscript.compiler.Token;
 import leekscript.compiler.WordCompiler;
@@ -22,16 +23,30 @@ public class LeekContinueInstruction extends LeekInstruction {
 		return "continue;";
 	}
 
+	/**
+	 * Comptage par groupe (cf OpsGroups) : `ops(1);` avant de sauter, suivi des comptages que la rotation
+	 * de la boucle a déplacés en fin d'itération (incrément, condition) : le saut les passe.
+	 */
+	@Override
+	public OpsGroups.Step opsStep(MainLeekBlock mainblock, OpsGroups.State state) {
+		var tail = state.continueTail();
+		var counts = new java.util.ArrayList<OpsGroups.Count>(1 + tail.size());
+		counts.add(new OpsGroups.Count(1, getLocation()));
+		counts.addAll(tail);
+		return OpsGroups.Step.prefix(counts, !tail.isEmpty());
+	}
+
 	@Override
 	public void writeJavaCode(MainLeekBlock mainblock, JavaWriter writer, boolean parenthesis) {
-		writer.addCounter(1);
+		if (!writer.opsState.takeDefer()) writer.addCounter(1);
 		writer.addLine("continue;", getLocation());
 	}
 
 	@Override
 	public void writeBytecode(MainLeekBlock mainblock, BytecodeWriter writer) {
+		boolean counted = !writer.opsState.takeDefer();
 		writer.line(getLocation());
-		writer.counter(1);
+		if (counted) writer.counter(1);
 		writer.goto_(writer.currentLoop().continueLabel());
 	}
 

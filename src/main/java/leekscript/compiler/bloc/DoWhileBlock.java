@@ -59,8 +59,8 @@ public class DoWhileBlock extends AbstractLeekBlock {
 	@Override
 	public void writeJavaCode(MainLeekBlock mainblock, JavaWriter writer, boolean parenthesis) {
 		writer.addLine("do {");
-		writer.addCounter(1);
-		super.writeJavaCode(mainblock, writer, false);
+		// Un `continue` saute au test, qui compte à sa place : pas de fin d'itération déplacée
+		writeJavaLoopBody(mainblock, writer, java.util.List.of());
 		writer.addCode("} while (");
 		if (writer.isOperationsEnabled()) {
 			writer.addCode("ops(");
@@ -87,9 +87,7 @@ public class DoWhileBlock extends AbstractLeekBlock {
 		var end = writer.newLabel();
 		writer.bind(start);
 		writer.pushLoop(new BytecodeWriter.Loop(end, test));
-		writer.pendingLine();
-		writer.counter(1);
-		writeBlockBytecode(mainblock, writer);
+		writeLoopBodyBytecode(mainblock, writer, java.util.List.of());
 		writer.popLoop();
 		// Comme javac (Gen.genLoop) : la condition n'est écrite que si la fin du corps ou un `continue`
 		// l'atteint, et la suite n'est vivante que par elle ou par un `break`

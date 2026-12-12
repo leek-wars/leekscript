@@ -77,6 +77,13 @@ public class TestCommon {
 	private static final boolean DIFFERENTIAL = System.getProperty("leekscript.bytecode.diff") != null;
 	private static final java.util.concurrent.atomic.AtomicInteger bytecodeCompared = new java.util.concurrent.atomic.AtomicInteger();
 	private static List<String> disabledTests = new CopyOnWriteArrayList<>();
+	/**
+	 * `-Dleekscript.opsTrace=<fichier>` : chaque cas est rejoué sous une série de limites d'opérations, et
+	 * chaque exécution note l'erreur, sa position, le compteur, les logs et les globales. Deux passes (deux
+	 * compilateurs) donnent deux fichiers à trier puis comparer : le dépassement doit tomber au même endroit.
+	 */
+	private static final String OPS_TRACE = System.getProperty("leekscript.opsTrace");
+	private static FileWriter opsTraceWriter;
 
 	public static class Case {
 		String code;
@@ -503,8 +510,100 @@ public class TestCommon {
 			}
 
 			operations.add(ops);
+			if (OPS_TRACE != null) traceOperations(version, result.operations, result.exec_time);
 
 			return result.result;
+		}
+
+		/** Une ligne du mode -Dleekscript.opsTrace par limite d'opérations (cf OPS_TRACE). */
+		private void traceOperations(int version, long total, long micros) {
+			var lines = new ArrayList<String>();
+			var key = "v" + version + (strict ? "s" : "") + " " + Integer.toHexString(code.hashCode()) + " " + code.replace("\n", " ").substring(0, Math.min(60, code.length())).replace("\n", " ");
+			try {
+				var options = new Options(version, strict, false, true, null, true);
+				AI model = code.contains(".leek") ? LeekScript.compileFile(code, "AI", options) : LeekScript.compileSnippet(code, "AI", options);
+				var limits = new java.util.TreeSet<Long>();
+				long top = Math.min(total, this.maxOperations);
+				// Un cas lent (gros tableaux, limite de RAM) : quelques limites seulement
+				int steps = micros > 20_000 ? 6 : 40;
+				for (long l = 1; l <= Math.min(top, steps); l++) limits.add(l);
+				for (int k = 1; k <= steps && top > steps; k++) limits.add(steps + (top - steps) * k / steps);
+				limits.add(top + 1);
+				for (long limit : limits) {
+					lines.add(key + " L=" + limit + " " + traceRun(model, limit));
+				}
+			} catch (Throwable e) {
+				lines.add(key + " compile " + e.getClass().getSimpleName());
+			}
+			synchronized (TestCommon.class) {
+				try {
+					if (opsTraceWriter == null) opsTraceWriter = new FileWriter(OPS_TRACE);
+					for (var line : lines) opsTraceWriter.write(line + "\n");
+					opsTraceWriter.flush();
+				} catch (IOException e) {
+					throw new RuntimeException(e);
+				}
+			}
+		}
+
+		private String traceRun(AI model, long limit) {
+			AI ai;
+			try {
+				ai = model.getClass().getDeclaredConstructor().newInstance();
+				ai.setFile(model.getFile());
+				ai.setId(model.getId());
+			} catch (Throwable e) {
+				return "instance " + e.getClass().getSimpleName();
+			}
+			var logs = new ArrayList<String>();
+			String outcome;
+			try {
+				ai.init();
+				ai.getRandom().seed(42);
+				ai.staticInit();
+				ai.resetCounter();
+				ai.maxOperations = limit;
+				ai.maxRAM = this.maxRAM;
+				ai.getLogs().setStream(a -> logs.add(a.toString()));
+				var v = ai.runIA();
+				outcome = "ok ops=" + ai.operations() + " r=" + Integer.toHexString(String.valueOf(ai.export(v, new HashSet<>())).hashCode());
+			} catch (LeekRunException e) {
+				String location;
+				try {
+					location = ai.getErrorMessage(e);
+				} catch (Throwable t) {
+					location = "?";
+				}
+				outcome = e.getError() + " ops=" + ai.getOperations() + " at=" + String.valueOf(location).replace("\n", " | ").replaceAll("<snippet \\d+>", "<snippet>");
+			} catch (Throwable e) {
+				outcome = "throw " + ai.throwableToError(e).type + " ops=" + ai.getOperations();
+			}
+			return outcome + " logs=" + Integer.toHexString(logs.toString().replaceAll("<snippet \\d+>", "<snippet>").hashCode()) + "/" + logs.size() + " globals=" + globals(ai);
+		}
+
+		/** Les globales de l'IA (champs g_*) : ce qu'un tour suivant verrait. */
+		private static String globals(AI ai) {
+			var sb = new StringBuilder();
+			for (var field : ai.getClass().getDeclaredFields()) {
+				if (!field.getName().startsWith("g_")) continue;
+				try {
+					field.setAccessible(true);
+					var value = field.get(ai);
+					String text;
+					if (value == null || value instanceof Number || value instanceof Boolean || value instanceof String) text = String.valueOf(value);
+					else {
+						try {
+							text = String.valueOf(ai.export(value, new HashSet<>()));
+						} catch (Throwable t) {
+							text = value.getClass().getSimpleName();
+						}
+					}
+					sb.append(field.getName()).append('=').append(text).append(';');
+				} catch (Throwable e) {
+					sb.append(field.getName()).append("=?;");
+				}
+			}
+			return Integer.toHexString(sb.toString().hashCode());
 		}
 
 		public Case max_ops(long ops) {

@@ -7,6 +7,7 @@ import java.util.Map;
 
 import leekscript.common.Type;
 import leekscript.compiler.JavaWriter;
+import leekscript.compiler.OpsGroups;
 import leekscript.compiler.Location;
 import leekscript.compiler.NarrowingInfo;
 import leekscript.compiler.Token;
@@ -223,15 +224,28 @@ public class ConditionalBloc extends AbstractLeekBlock {
 		mPresentEntries = null;
 	}
 
+	/**
+	 * Comptage par groupe (cf OpsGroups) : la condition muette d'un `if` (pas d'un `else if`, évaluée
+	 * seulement si les précédentes sont fausses) compte avant le branchement, avec la région d'avant.
+	 */
+	@Override
+	public OpsGroups.Step opsStep(MainLeekBlock mainblock, OpsGroups.State state) {
+		if (mParentCondition != null || mCondition == null || mCondition.getOperations() <= 0 || mCondition.getType() != Type.BOOL) return OpsGroups.Step.BOUNDARY;
+		if (ConstantFolder.truthiness(mCondition, mainblock.getWordCompiler().getCurrentClass()) != null) return OpsGroups.Step.BOUNDARY;
+		if (!Expression.isSilentPrimitive(mainblock, mCondition)) return OpsGroups.Step.BOUNDARY;
+		return OpsGroups.Step.prefix(java.util.List.of(new OpsGroups.Count(mCondition.getOperations(), getLocation())), false);
+	}
+
 	@Override
 	public void writeJavaCode(MainLeekBlock mainblock, JavaWriter writer, boolean parenthesis) {
+		boolean counted = !writer.opsState.takeDefer();
 		if (mParentCondition == null) {
 			writer.addCode("if (");
-			writeCondition(mainblock, writer);
+			writeCondition(mainblock, writer, counted);
 			writer.addLine(") {", getLocation());
 		} else if (mCondition != null) {
 			writer.addCode("else if (");
-			writeCondition(mainblock, writer);
+			writeCondition(mainblock, writer, true);
 			writer.addLine(") {", getLocation());
 		}
 		else writer.addLine("else {", getLocation());
@@ -240,9 +254,10 @@ public class ConditionalBloc extends AbstractLeekBlock {
 	}
 
 	/** La condition du `if`, telle que writeCondition l'écrit ; null quand elle est constante (cf ConstantFolder.truthiness). */
-	private JExpr bytecodeCondition(MainLeekBlock mainblock, BytecodeWriter writer) {
+	private JExpr bytecodeCondition(MainLeekBlock mainblock, BytecodeWriter writer, boolean counted) {
 		JExpr condition = writer.getBoolean(mainblock, mCondition);
-		if (writer.isOperationsEnabled() && mCondition.getOperations() > 0) condition = JExpr.call("ops", condition, JExpr.of(mCondition.getOperations()));
+		if (!counted) writer.checkSilent(mCondition, condition);
+		if (counted && writer.isOperationsEnabled() && mCondition.getOperations() > 0) condition = JExpr.call("ops", condition, JExpr.of(mCondition.getOperations()));
 		return condition;
 	}
 
@@ -251,6 +266,8 @@ public class ConditionalBloc extends AbstractLeekBlock {
 	 * testée et sa branche morte n'est pas émise, comme javac le fait de `if (true)` / `if (false)`.
 	 */
 	public static void writeChainBytecode(MainLeekBlock mainblock, BytecodeWriter writer, List<ConditionalBloc> chain) {
+		// Le comptage de la première condition, différé : un groupe l'émet (cf opsStep)
+		boolean counted = !writer.opsState.takeDefer();
 		var end = writer.newLabel();
 		boolean jumpsToEnd = false;
 		for (int k = 0; k < chain.size(); k++) {
@@ -263,7 +280,7 @@ public class ConditionalBloc extends AbstractLeekBlock {
 				if (constant == Boolean.FALSE) continue;
 				if (constant == null) {
 					next = writer.newLabel();
-					writer.jump(c.bytecodeCondition(mainblock, writer), false, next);
+					writer.jump(c.bytecodeCondition(mainblock, writer, counted || k > 0), false, next);
 				}
 			}
 			c.writeBlockBytecode(mainblock, writer);
@@ -284,17 +301,17 @@ public class ConditionalBloc extends AbstractLeekBlock {
 	 * bytecode. Pas de risque « unreachable » : la JLS (14.21) exempte le `if`
 	 * des règles d'atteignabilité, contrairement aux boucles.
 	 */
-	private void writeCondition(MainLeekBlock mainblock, JavaWriter writer) {
+	private void writeCondition(MainLeekBlock mainblock, JavaWriter writer, boolean counted) {
 		Boolean constant = ConstantFolder.truthiness(mCondition, mainblock.getWordCompiler().getCurrentClass());
 		if (constant != null) {
 			writer.addCode(constant ? "true" : "false");
 			return;
 		}
-		if (writer.isOperationsEnabled() && mCondition.getOperations() > 0) {
+		if (counted && writer.isOperationsEnabled() && mCondition.getOperations() > 0) {
 			writer.addCode("ops(");
 		}
 		writer.getBoolean(mainblock, mCondition, false);
-		if (writer.isOperationsEnabled() && mCondition.getOperations() > 0) {
+		if (counted && writer.isOperationsEnabled() && mCondition.getOperations() > 0) {
 			writer.addCode(", " + mCondition.getOperations() + ")");
 		}
 	}

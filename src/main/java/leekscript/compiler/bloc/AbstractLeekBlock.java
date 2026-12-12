@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import leekscript.compiler.Location;
 import leekscript.compiler.Token;
 import leekscript.compiler.AnalyzeError;
 import leekscript.compiler.JavaWriter;
@@ -25,6 +26,7 @@ import leekscript.common.Annotation;
 import leekscript.common.Error;
 import leekscript.common.Type;
 import leekscript.compiler.NarrowingInfo;
+import leekscript.compiler.OpsGroups;
 import leekscript.compiler.bytecode.BytecodeWriter;
 import leekscript.compiler.bytecode.JExpr;
 
@@ -402,10 +404,80 @@ public abstract class AbstractLeekBlock extends LeekInstruction {
 
 	@Override
 	public void writeJavaCode(MainLeekBlock mainblock, JavaWriter writer, boolean parenthesis) {
+		writeJavaCode(mainblock, writer, opsPlan(mainblock, writer.opsState, writer.groupsOps(), getWrittenInstructions(), 0, -1, null));
+	}
+
+	/**
+	 * Le corps d'une boucle : son `ops(1)` d'entrée puis ses instructions, comptés par groupe (cf OpsGroups).
+	 * `tail` : les comptages de fin d'itération déplacés là par la rotation de la boucle.
+	 */
+	protected void writeJavaBody(MainLeekBlock mainblock, JavaWriter writer, List<OpsGroups.Count> tail) {
+		var plan = bodyPlan(mainblock, writer.opsState, writer.groupsOps(), tail);
+		if (!plan.entryDeferred) writer.addCounter(1);
+		writeJavaCode(mainblock, writer, plan);
+	}
+
+	/** Le corps d'une boucle (cf writeJavaBody) : un `continue` y émet `tail` (vide : rien de déplacé). */
+	protected void writeJavaLoopBody(MainLeekBlock mainblock, JavaWriter writer, List<OpsGroups.Count> tail) {
+		writer.opsState.loopTails.push(tail);
+		try {
+			writeJavaBody(mainblock, writer, tail);
+		} finally {
+			writer.opsState.loopTails.pop();
+		}
+	}
+
+	/** writeJavaLoopBody pour le backend bytecode. */
+	protected void writeLoopBodyBytecode(MainLeekBlock mainblock, BytecodeWriter writer, List<OpsGroups.Count> tail) {
+		writer.opsState.loopTails.push(tail);
+		try {
+			writeBodyBytecode(mainblock, writer, tail);
+		} finally {
+			writer.opsState.loopTails.pop();
+		}
+	}
+
+	/** Les instructions d'un foreach, qui compte lui-même son entrée : un `continue` n'y émet rien de déplacé. */
+	protected void writeJavaForeachBody(MainLeekBlock mainblock, JavaWriter writer) {
+		writer.opsState.loopTails.push(List.of());
+		try {
+			// (celui d'AbstractLeekBlock : le foreach redéfinit writeJavaCode)
+			writeJavaCode(mainblock, writer, opsPlan(mainblock, writer.opsState, writer.groupsOps(), getWrittenInstructions(), 0, -1, null));
+		} finally {
+			writer.opsState.loopTails.pop();
+		}
+	}
+
+	/** writeJavaForeachBody pour le backend bytecode. */
+	protected void writeForeachBodyBytecode(MainLeekBlock mainblock, BytecodeWriter writer) {
+		writer.opsState.loopTails.push(List.of());
+		try {
+			writeBlockBytecode(mainblock, writer);
+		} finally {
+			writer.opsState.loopTails.pop();
+		}
+	}
+
+	/** Le plan d'un corps dont le conteneur émet le `ops(1)` d'entrée seulement si le plan ne le prend pas. */
+	protected OpsGroups.Plan bodyPlan(MainLeekBlock mainblock, OpsGroups.State state, boolean enabled, List<OpsGroups.Count> tail) {
+		return bodyPlan(mainblock, state, enabled, tail, -1);
+	}
+
+	/**
+	 * `previousOps` (≥ 0) : un comptage que le conteneur écrit juste avant le `ops(1)` d'entrée, sur la même
+	 * ligne (celui de la valeur par défaut du dernier paramètre absent, cf FunctionBlock) : le plan le prend avec lui.
+	 */
+	protected OpsGroups.Plan bodyPlan(MainLeekBlock mainblock, OpsGroups.State state, boolean enabled, List<OpsGroups.Count> tail, int previousOps) {
+		return opsPlan(mainblock, state, enabled, getWrittenInstructions(), 1, previousOps, tail);
+	}
+
+	protected void writeJavaCode(MainLeekBlock mainblock, JavaWriter writer, OpsGroups.Plan plan) {
 		int i = 0;
 		writer.lastInstruction = false;
 		var instructions = getWrittenInstructions();
 		for (LeekInstruction instruction : instructions) {
+			if (plan.before.get(i) != null) writer.writeOpsGroup(plan.before.get(i));
+			writer.opsState.defer = plan.deferred[i];
 			i++;
 			var last = i == instructions.size();
 			if (last && this instanceof MainLeekBlock) {
@@ -424,31 +496,88 @@ public abstract class AbstractLeekBlock extends LeekInstruction {
 			} else {
 				instruction.writeJavaCode(mainblock, writer, false);
 			}
+			if (writer.opsState.defer) throw new IllegalStateException("comptage différé non pris : " + instruction.getClass().getSimpleName());
 		}
+		if (plan.end != null) writer.writeOpsGroup(plan.end);
 		if (this instanceof MainLeekBlock && mInstructions.size() == 0) {
 			writer.addLine("return null;");
 		}
 	}
 
+	/** Le bloc est dans le code de runIA, hors de toute fonction. */
+	private boolean isMainCode() {
+		for (AbstractLeekBlock block = this; block != null; block = block.mParent) {
+			if (block instanceof FunctionBlock || block instanceof AnonymousFunctionBlock || block instanceof ClassMethodBlock) return false;
+			if (block instanceof MainLeekBlock) return true;
+		}
+		return false;
+	}
+
+	/**
+	 * Le plan de comptage par groupe de `instructions` (cf OpsGroups). `entryCost` : le comptage d'entrée
+	 * du bloc, que son conteneur n'émet que si le plan ne le prend pas (0 : aucun). Le bloc principal rend
+	 * sa dernière instruction : elle ne se groupe pas.
+	 */
+	protected OpsGroups.Plan opsPlan(MainLeekBlock mainblock, OpsGroups.State state, boolean enabled, List<LeekInstruction> instructions, int entryCost, int previousOps, List<OpsGroups.Count> tail) {
+		if (!enabled) return OpsGroups.Plan.empty(instructions.size());
+		state.inMainCode = isMainCode();
+		var steps = new ArrayList<OpsGroups.Step>(instructions.size());
+		for (int i = 0; i < instructions.size(); i++) {
+			var instruction = instructions.get(i);
+			boolean returned = this instanceof MainLeekBlock && i == instructions.size() - 1;
+			steps.add(returned ? OpsGroups.Step.BOUNDARY : instruction.opsStep(mainblock, state));
+		}
+		var entry = new ArrayList<OpsGroups.Count>(2);
+		if (entryCost > 0) {
+			// Le `ops(1)` d'entrée est sur la ligne de la première instruction écrite
+			Location first = null;
+			for (var instruction : instructions) {
+				if (instruction instanceof LeekExpressionInstruction expression && expression.writesNothing()) continue;
+				first = instruction.firstLineLocation();
+				break;
+			}
+			if (previousOps >= 0) entry.add(new OpsGroups.Count(previousOps, first));
+			entry.add(new OpsGroups.Count(entryCost, first));
+		}
+		return OpsGroups.plan(steps, entry, tail, mEndInstruction == 0);
+	}
 
 	/**
 	 * Les instructions du bloc pour le backend bytecode (cf writeJavaCode). Une instruction qui
 	 * commence dans du code mort n'est pas émise : javac ne l'émettrait pas non plus.
 	 */
 	public void writeBlockBytecode(MainLeekBlock mainblock, BytecodeWriter writer) {
-		writeInstructionsBytecode(mainblock, writer, getWrittenInstructions(), this instanceof MainLeekBlock);
+		var instructions = getWrittenInstructions();
+		boolean main = this instanceof MainLeekBlock;
+		writeInstructionsBytecode(mainblock, writer, instructions, main, opsPlan(mainblock, writer.opsState, writer.groupsOps(), instructions, 0, -1, null));
+	}
+
+	/** writeJavaBody pour le backend bytecode. */
+	protected void writeBodyBytecode(MainLeekBlock mainblock, BytecodeWriter writer, List<OpsGroups.Count> tail) {
+		var plan = bodyPlan(mainblock, writer.opsState, writer.groupsOps(), tail);
+		// Le repère en attente même si le groupe prend le comptage : les lignes du code restent celles d'avant
+		writer.pendingLine();
+		if (!plan.entryDeferred) writer.counter(1);
+		writeBlockBytecode(mainblock, writer, plan);
+	}
+
+	/** writeBlockBytecode selon un plan déjà fait (cf bodyPlan). */
+	protected void writeBlockBytecode(MainLeekBlock mainblock, BytecodeWriter writer, OpsGroups.Plan plan) {
+		writeInstructionsBytecode(mainblock, writer, getWrittenInstructions(), false, plan);
 	}
 
 	/** Des instructions hors de tout bloc à elles : le code de haut niveau d'un module (méthode `$run`). */
 	public void writeInstructionsBytecode(MainLeekBlock mainblock, BytecodeWriter writer, List<LeekInstruction> instructions) {
-		writeInstructionsBytecode(mainblock, writer, instructions, false);
+		writeInstructionsBytecode(mainblock, writer, instructions, false, opsPlan(mainblock, writer.opsState, writer.groupsOps(), instructions, 0, -1, null));
 	}
 
 	/** `main` : le corps de runIA, qui rend la valeur de sa dernière expression. */
-	private void writeInstructionsBytecode(MainLeekBlock mainblock, BytecodeWriter writer, List<LeekInstruction> instructions, boolean main) {
+	private void writeInstructionsBytecode(MainLeekBlock mainblock, BytecodeWriter writer, List<LeekInstruction> instructions, boolean main, OpsGroups.Plan plan) {
 		writer.openScope();
 		for (int i = 0; i < instructions.size() && writer.isAlive(); i++) {
 			var instruction = instructions.get(i);
+			if (plan.before.get(i) != null) writer.opsGroup(plan.before.get(i));
+			writer.opsState.defer = plan.deferred[i];
 			if (instruction instanceof ConditionalBloc condition && condition.getParentCondition() == null) {
 				// La chaîne if / else if / else : les blocs suivants dont le parent est le précédent
 				var chain = new ArrayList<ConditionalBloc>();
@@ -459,16 +588,19 @@ public abstract class AbstractLeekBlock extends LeekInstruction {
 				}
 				ConditionalBloc.writeChainBytecode(mainblock, writer, chain);
 			} else if (main && i == instructions.size() - 1 && instruction instanceof LeekExpressionInstruction expression) {
+				writer.opsState.defer = false;
 				writer.line(expression.getLocation());
 				writer.emitReturn(expression.bytecodeValue(mainblock, writer), writer.returnType());
 				continue;
 			} else {
 				instruction.writeBytecode(mainblock, writer);
 			}
+			if (writer.opsState.defer) throw new OpsGroups.Mismatch("comptage différé non pris : " + instruction.getClass().getSimpleName());
 			if (main && i == instructions.size() - 1 && mEndInstruction == 0 && writer.isAlive()) {
 				writer.emitReturn(JExpr.nul(), writer.returnType());
 			}
 		}
+		if (plan.end != null && writer.isAlive()) writer.opsGroup(plan.end);
 		if (main && mInstructions.size() == 0) {
 			writer.emitReturn(JExpr.nul(), writer.returnType());
 		}

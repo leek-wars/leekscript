@@ -843,6 +843,10 @@ public abstract class AIModule {
 		return ai.opsAny(a0, a1);
 	}
 
+	public final boolean opsGroup(int a0) {
+		return ai.opsGroup(a0);
+	}
+
 	public final void opsNoCheck(int a0) {
 		ai.opsNoCheck(a0);
 	}

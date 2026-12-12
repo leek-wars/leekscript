@@ -730,8 +730,11 @@ public class FunctionBlock extends AbstractLeekBlock implements Annotatable, Tes
 		if (byValue > 0 && writer.isOperationsEnabled()) sb.append("ops(").append(byValue).append(");");
 		writer.addLine(sb.toString(), getLocation());
 
-		// Paramètres avec valeur par défaut (non passés en argument)
+		// Paramètres avec valeur par défaut (non passés en argument). Les opérations du dernier ouvrent la
+		// ligne du `ops(1)` d'entrée : un groupe qui prend celui-ci les prend aussi (cf bodyPlan)
+		var plan = bodyPlan(mainblock, writer.opsState, writer.groupsOps(), null, paramCount < maxParameters ? defaultValues.get(maxParameters - 1).operations : -1);
 		for (int i = paramCount; i < maxParameters; i++) {
+			boolean counted = i < maxParameters - 1 || !plan.entryDeferred;
 			var declaration = mParameterDeclarations.get(i);
 			var defaultValue = defaultValues.get(i);
 			var parameter = mParameters.get(i);
@@ -742,7 +745,7 @@ public class FunctionBlock extends AbstractLeekBlock implements Annotatable, Tes
 				writer.addCode("final var u_" + parameter + " = " + (v1 ? "new Wrapper<" + javaType + ">(new Box(" : "new Box<" + javaType + ">(") + writer.getAIThis() + ", ");
 				writer.compileDefaultValue(mainblock, i, defaultValue, declaration.getType());
 				writer.addLine(v1 ? "));" : ");");
-				writer.addCounter(defaultValue.operations);
+				if (counted) writer.addCounter(defaultValue.operations);
 			} else {
 				if (v1) {
 					writer.addCode("var u_" + parameter + " = new Box(" + writer.getAIThis() + ", ");
@@ -757,12 +760,12 @@ public class FunctionBlock extends AbstractLeekBlock implements Annotatable, Tes
 					if (slotByValue) writer.addCounter(1);
 					writer.addLine("");
 				}
-				writer.addCounter(defaultValue.operations);
+				if (counted) writer.addCounter(defaultValue.operations);
 			}
 		}
 
-		writer.addCounter(1);
-		super.writeJavaCode(mainblock, writer, false);
+		if (!plan.entryDeferred) writer.addCounter(1);
+		writeJavaCode(mainblock, writer, plan);
 		if (mEndInstruction == 0) {
 			writer.addLine("return " + type.returnType().getDefaultValue(writer, mainblock.getVersion()) + ";");
 		}
@@ -902,9 +905,12 @@ public class FunctionBlock extends AbstractLeekBlock implements Annotatable, Tes
 				if (declaration.isCapturedByValue()) writer.counter(1);
 			}
 			writer.pendingLine();
-			if (previousOps >= 0) writer.counter(previousOps);
-			writer.counter(1);
-			writeBlockBytecode(mainblock, writer);
+			var plan = bodyPlan(mainblock, writer.opsState, writer.groupsOps(), null, previousOps);
+			if (!plan.entryDeferred) {
+				if (previousOps >= 0) writer.counter(previousOps);
+				writer.counter(1);
+			}
+			writeBlockBytecode(mainblock, writer, plan);
 			if (mEndInstruction == 0 && writer.isAlive()) writer.emitReturn(writer.defaultValue(type.returnType()), returnClass);
 		});
 	}

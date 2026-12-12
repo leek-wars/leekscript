@@ -2,6 +2,7 @@ package leekscript.compiler.instruction;
 
 import leekscript.common.Type;
 import leekscript.compiler.JavaWriter;
+import leekscript.compiler.OpsGroups;
 import leekscript.compiler.Location;
 import leekscript.compiler.Token;
 import leekscript.compiler.WordCompiler;
@@ -22,16 +23,23 @@ public class LeekBreakInstruction extends LeekInstruction {
 		return "break;";
 	}
 
+	/** Comptage par groupe (cf OpsGroups) : `ops(1);` avant de sortir. */
+	@Override
+	public OpsGroups.Step opsStep(MainLeekBlock mainblock, OpsGroups.State state) {
+		return OpsGroups.Step.prefix(java.util.List.of(new OpsGroups.Count(1, getLocation())), false);
+	}
+
 	@Override
 	public void writeJavaCode(MainLeekBlock mainblock, JavaWriter writer, boolean parenthesis) {
-		writer.addCounter(1);
+		if (!writer.opsState.takeDefer()) writer.addCounter(1);
 		writer.addLine("break;", getLocation());
 	}
 
 	@Override
 	public void writeBytecode(MainLeekBlock mainblock, BytecodeWriter writer) {
+		boolean counted = !writer.opsState.takeDefer();
 		writer.line(getLocation());
-		writer.counter(1);
+		if (counted) writer.counter(1);
 		writer.goto_(writer.currentLoop().breakLabel());
 	}
 

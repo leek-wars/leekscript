@@ -7,6 +7,7 @@ import leekscript.common.Type.CastType;
 import leekscript.compiler.Token;
 import leekscript.compiler.AnalyzeError;
 import leekscript.compiler.JavaWriter;
+import leekscript.compiler.OpsGroups;
 import leekscript.compiler.Location;
 import leekscript.compiler.NarrowingInfo;
 import leekscript.compiler.VarInference;
@@ -169,8 +170,16 @@ public class LeekReturnInstruction extends LeekInstruction {
 		}
 	}
 
+	/** Comptage par groupe (cf OpsGroups) : `ops(n);` avant l'expression, hors runIA (export de la console). */
+	@Override
+	public OpsGroups.Step opsStep(MainLeekBlock mainblock, OpsGroups.State state) {
+		if (state.inMainCode || expression == null || expression.trim().getOperations() <= 0) return OpsGroups.Step.BOUNDARY;
+		return OpsGroups.Step.prefix(java.util.List.of(new OpsGroups.Count(expression.trim().getOperations(), getLocation())), false);
+	}
+
 	@Override
 	public void writeJavaCode(MainLeekBlock mainblock, JavaWriter writer, boolean parenthesis) {
+		boolean counted = !writer.opsState.takeDefer();
 		if (writer.currentBlock == mainblock) {
 			mainblock.writeBeforeReturn(writer);
 		}
@@ -181,7 +190,7 @@ public class LeekReturnInstruction extends LeekInstruction {
 			writer.addCode(optional ? "if (true) return null;" : "return null;");
 		} else {
 			var finalExpression = expression.trim();
-			if (finalExpression.getOperations() > 0) {
+			if (counted && finalExpression.getOperations() > 0) {
 				writer.addCode("ops(" + finalExpression.getOperations() + "); ");
 			}
 			if (optional) {
@@ -218,6 +227,7 @@ public class LeekReturnInstruction extends LeekInstruction {
 
 	@Override
 	public void writeBytecode(MainLeekBlock mainblock, BytecodeWriter writer) {
+		boolean counted = !writer.opsState.takeDefer();
 		writer.line(getLocation());
 		if (expression == null) {
 			// (`return?` nu : `if (true) return null;`, le même bytecode)
@@ -225,7 +235,7 @@ public class LeekReturnInstruction extends LeekInstruction {
 			return;
 		}
 		var finalExpression = expression.trim();
-		if (finalExpression.getOperations() > 0) writer.emitStatement(JExpr.call("ops", JExpr.of(finalExpression.getOperations())));
+		if (counted && finalExpression.getOperations() > 0) writer.emitStatement(JExpr.call("ops", JExpr.of(finalExpression.getOperations())));
 		if (optional) {
 			// `T $ret = <valeur>; if (bool($ret)) return $ret;`
 			var converter = orNullConverter(mainblock, finalExpression.getType());

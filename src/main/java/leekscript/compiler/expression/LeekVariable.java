@@ -1434,6 +1434,31 @@ public class LeekVariable extends Expression {
 	 * For example: a variable declared as Map|integer (Object in Java) narrowed
 	 * to integer cannot be used in arithmetic without conversion.
 	 */
+	/**
+	 * Comptage par groupe (cf OpsGroups) : une variable locale ou un paramètre lu directement dans son
+	 * emplacement Java (ni boîte, ni affinage qui demande une conversion). v1 : toute variable est une boîte.
+	 */
+	public boolean isSilentLocal(int version) {
+		if (version < 2 || this.variable == null) return false;
+		if (type != VariableType.LOCAL && type != VariableType.ARGUMENT) return false;
+		if (isBoxSlot() || declaration != null && declaration.hasBoxedSlot()) return false;
+		return !hasNarrowingMismatch(version) && !readsNarrowedRaw();
+	}
+
+	@Override
+	public boolean isSilent(MainLeekBlock mainblock) {
+		return isSilentLocal(mainblock.getVersion());
+	}
+
+	/**
+	 * Le type déclaré d'une variable qu'on peut écrire sans rien qui lève (cf isSilentLocal), null sinon :
+	 * celui vers lequel bytecodeSet convertit la valeur.
+	 */
+	public Type silentStoreType(int version) {
+		if (!isSilentLocal(version)) return null;
+		return this.declaration != null ? this.declaration.getType() : this.variableType;
+	}
+
 	public boolean hasNarrowingMismatch(int version) {
 		if (this.variable == null || this.variableType == null) return false;
 		Type declType = this.variable.getType();

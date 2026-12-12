@@ -76,6 +76,11 @@ public class LeekParenthesis extends Expression {
 	}
 
 	@Override
+	public boolean isSilent(MainLeekBlock mainblock) {
+		return mExpression.isSilent(mainblock);
+	}
+
+	@Override
 	public JExpr toBytecode(MainLeekBlock mainblock, BytecodeWriter writer) {
 		return mExpression.toBytecode(mainblock, writer);
 	}

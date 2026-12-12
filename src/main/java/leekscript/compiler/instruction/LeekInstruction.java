@@ -2,6 +2,7 @@ package leekscript.compiler.instruction;
 
 import leekscript.compiler.JavaWriter;
 import leekscript.compiler.Location;
+import leekscript.compiler.OpsGroups;
 import leekscript.compiler.WordCompiler;
 import leekscript.compiler.bloc.MainLeekBlock;
 import leekscript.compiler.bytecode.BytecodeWriter;
@@ -32,5 +33,19 @@ public abstract class LeekInstruction extends Expression {
 
 	public int getOperations() {
 		return 0;
+	}
+
+	/**
+	 * Comptage par groupe (cf OpsGroups) : ce que l'instruction permet. Par défaut rien ne la traverse.
+	 * Une instruction qui rend autre chose lit `opsState.takeDefer()` en s'écrivant : vrai, elle
+	 * n'émet pas ses comptages (un groupe s'en charge).
+	 */
+	public OpsGroups.Step opsStep(MainLeekBlock mainblock, OpsGroups.State state) {
+		return OpsGroups.Step.BOUNDARY;
+	}
+
+	/** L'instruction de la première ligne Java de celle-ci, celle que prend un `ops(1)` d'entrée de bloc écrit devant elle. */
+	public Location firstLineLocation() {
+		return getLocation();
 	}
 }

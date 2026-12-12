@@ -696,6 +696,18 @@ public abstract class AI {
 		return x;
 	}
 
+	/**
+	 * Les comptages d'un groupe (cf compiler.OpsGroups), d'un coup : ajoute `total` et rend vrai si le
+	 * compteur reste sous la limite. Sinon ne touche à rien et rend faux : le code compilé rejoue alors
+	 * les comptages un par un, chacun à la ligne de son instruction, pour dépasser au même endroit.
+	 */
+	public boolean opsGroup(int total) {
+		long operations = mOperations + total;
+		if (operations >= maxOperations) return false;
+		mOperations = operations;
+		return true;
+	}
+
 	public void opsNoCheck(int nb) {
 		mOperations += nb;
 	}
