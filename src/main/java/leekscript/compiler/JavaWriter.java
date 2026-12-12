@@ -31,6 +31,7 @@ import leekscript.compiler.expression.LeekArray;
 import leekscript.compiler.expression.LeekMap;
 import leekscript.compiler.expression.LeekAnonymousFunction;
 import leekscript.compiler.expression.LeekFileContent;
+import leekscript.compiler.expression.LeekFunctionCall;
 import leekscript.compiler.expression.LeekVariable;
 import leekscript.compiler.expression.LeekVariable.VariableType;
 import leekscript.runner.AI;
@@ -636,15 +637,16 @@ public class JavaWriter {
 	}
 
 	/**
-	 * Méthode lue comme valeur par son nom nu dans sa classe (`m`, `sm`) : écrite
-	 * `u_X.getField("m")`, un Object, quoique typée par sa signature. Vers une destination
-	 * Java typée (paramètre `Function<…>`), elle doit être castée, sinon javac la refuse.
-	 * Les autres usages (appel système, comparaison, globale) la gardent telle quelle.
+	 * Valeur écrite en Object quoique typée, que seule une destination Java typée (variable,
+	 * paramètre, retour, champ) convertit, sinon javac la refuse : méthode lue comme valeur par son
+	 * nom nu dans sa classe (`u_X.getField("m")`), appel d'un élément de tableau (`executeArrayAccess`).
+	 * Pas par hasObjectJavaResult : ses autres consommateurs (ternaire, argument natif) changeraient le
+	 * résultat d'un élément mal typé dans du code qui compile déjà.
 	 */
-	public static boolean readsMethodAsObject(MainLeekBlock mainblock, Expression value, Type type) {
-		return value.trim() instanceof LeekVariable v
-			&& (v.getVariableType() == VariableType.METHOD || v.getVariableType() == VariableType.STATIC_METHOD)
-			&& mainblock.getWordCompiler().getCurrentClassVariable() != null
+	public static boolean writesObjectForTypedDestination(MainLeekBlock mainblock, Expression value, Type type) {
+		return (LeekFunctionCall.callsArrayElement(value) || value.trim() instanceof LeekVariable v
+				&& (v.getVariableType() == VariableType.METHOD || v.getVariableType() == VariableType.STATIC_METHOD)
+				&& mainblock.getWordCompiler().getCurrentClassVariable() != null)
 			&& !type.getJavaPrimitiveName(mainblock.getVersion()).equals("Object");
 	}
 
@@ -691,7 +693,7 @@ public class JavaWriter {
 		}
 		// Types identiques : la valeur s'écrit telle quelle, sauf un résultat Java en Object vers
 		// une destination typée, converti plus bas comme une valeur any.
-		if (convertsAsIs(value.getType(), type) && !(typed && (value.hasObjectJavaResult() || readsMethodAsObject(mainblock, value, type)))) {
+		if (convertsAsIs(value.getType(), type) && !(typed && (value.hasObjectJavaResult() || writesObjectForTypedDestination(mainblock, value, type)))) {
 			value.writeJavaCode(mainblock, this, parenthesis);
 			return;
 		}

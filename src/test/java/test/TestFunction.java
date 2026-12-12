@@ -238,6 +238,22 @@ public class TestFunction extends TestCommon {
 	}
 
 	@Test
+	public void testArrayElementCall_typedDestination() throws Exception {
+		section("Array element call to a typed destination");
+		// t[i](x) rend un Object en Java : une destination typée (variable, paramètre, retour) le convertit
+		code_v4_("Array<Function<integer => boolean>> t = [function(integer c) { return c > 2 }] boolean? b = null b = t[0](5) return b").equals("true");
+		code_v4_("Array<Function<integer => integer>> t = [function(integer c) { return c + 2 }] integer? x = null x = t[0](5) return x").equals("7");
+		code_v4_("Array<Function<integer => real>> t = [function(integer c) { return c + 0.5 }] real? x = null x = t[0](5) return x").equals("5.5");
+		code_v4_("Array<Function<integer => string>> t = [function(integer c) { return 'a' + c }] string? x = null x = t[0](5) return x").equals("\"a5\"");
+		code_v4_("Array<Function<integer => Array>> t = [function(integer c) { return [c] }] Array? x = null x = t[0](5) return x").equals("[5]");
+		code_strict_v4_("Array<Function<integer => integer>> t = [function(integer c) { return c + 2 }] function f(integer p) { return p } return f(t[0](5))").equals("7");
+		// Retour d'une fonction anonyme (Java en Object) : l'élément, même mal typé, s'y renvoie tel quel
+		code_v2_4("var u = [function(c) { return 12 }] Array<Function<integer => string?>> t = u var g = function(integer c) => string? { return t[0](c) } return g(5)").equals("12");
+		code_v4_("global Array<Function<integer => boolean>> t = [function(integer c) { return c > 2 }] function f(integer c) => boolean? { return t[0](c) } return f(5)").equals("true");
+		code_v4_("Array<Function<integer? => boolean>> t = [function(integer? c) { return c == 3 }] var f = function(integer? c) { boolean? r = null r = t[0](c) return r } return f(3)").equals("true");
+	}
+
+	@Test
 	public void testDefault_null_parameter() throws Exception {
 		section("Default null parameter (regression: javac cannot infer var = null)");
 		code_v4_("function f(x = null) { return x == null ? 1 : 2 } return f()").equals("1");

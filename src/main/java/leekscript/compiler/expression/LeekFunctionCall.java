@@ -260,6 +260,11 @@ public class LeekFunctionCall extends Expression {
 		return mExpression;
 	}
 
+	/** `t[i](args)` : son Java (executeArrayAccess) est un Object, quel que soit son type. */
+	public static boolean callsArrayElement(Expression expression) {
+		return expression.trim() instanceof LeekFunctionCall call && call.mExpression instanceof LeekArrayAccess;
+	}
+
 	/** Nom de la fonction native appelée (connu dès le preAnalyze), ou null. */
 	public String systemFunctionName() {
 		return mExpression instanceof LeekVariable function && function.getVariableType() == VariableType.SYSTEM_FUNCTION ? function.getName() : null;

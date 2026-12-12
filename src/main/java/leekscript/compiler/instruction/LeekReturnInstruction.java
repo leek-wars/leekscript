@@ -196,6 +196,8 @@ public class LeekReturnInstruction extends LeekInstruction {
 				writer.addCode("return ");
 				if (mainblock.getWordCompiler().getVersion() == 1 && !convertsV1Return(finalExpression)) {
 					finalExpression.compileL(mainblock, writer, false);
+				} else if (returnsArrayElementAsObject(finalExpression)) {
+					writer.compileConvert(mainblock, 0, finalExpression, returnType, false);
 				} else {
 					writer.compileConvertTyped(mainblock, 0, finalExpression, returnType, false);
 				}
@@ -236,7 +238,15 @@ public class LeekReturnInstruction extends LeekInstruction {
 			writer.emitReturn(finalExpression.bytecodeL(mainblock, writer), writer.returnType());
 			return;
 		}
-		writer.emitReturn(writer.compileConvertTyped(mainblock, 0, finalExpression, returnType), writer.returnType());
+		var value = returnsArrayElementAsObject(finalExpression)
+			? writer.compileConvert(mainblock, 0, finalExpression, returnType)
+			: writer.compileConvertTyped(mainblock, 0, finalExpression, returnType);
+		writer.emitReturn(value, writer.returnType());
+	}
+
+	/** Fonction anonyme : son Java rend un Object, `t[i](x)` s'y renvoie tel quel (cf JavaWriter.writesObjectForTypedDestination). */
+	private boolean returnsArrayElementAsObject(Expression expression) {
+		return !typedJavaReturn && LeekFunctionCall.callsArrayElement(expression);
 	}
 
 	/**
