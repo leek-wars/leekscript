@@ -905,6 +905,18 @@ public abstract class AI {
 
 	}
 
+	/**
+	 * L'instruction dont un groupe compte les opérations (cf compiler.OpsGroups) : `deferred(e);` à la place
+	 * de `ops(e, n);`, avec les mêmes surcharges, pour que toute expression reste une instruction Java.
+	 */
+	protected void deferred(Object value) {}
+
+	protected void deferred(long value) {}
+
+	protected void deferred(double value) {}
+
+	protected void deferred(boolean value) {}
+
 	public GenericArrayLeekValue newArray() throws LeekRunException {
 		if (version >= 4) {
 			return new ArrayLeekValue(this);

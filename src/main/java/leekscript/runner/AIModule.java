@@ -303,6 +303,22 @@ public abstract class AIModule {
 		ai.decreaseRAM(a0, a1);
 	}
 
+	protected final void deferred(boolean a0) {
+		ai.deferred(a0);
+	}
+
+	protected final void deferred(double a0) {
+		ai.deferred(a0);
+	}
+
+	protected final void deferred(java.lang.Object a0) {
+		ai.deferred(a0);
+	}
+
+	protected final void deferred(long a0) {
+		ai.deferred(a0);
+	}
+
 	public final void disableRamTracking() {
 		ai.disableRamTracking();
 	}

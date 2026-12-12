@@ -59,6 +59,10 @@ public class LeekExpressionInstruction extends LeekInstruction {
 		return trimmed;
 	}
 
+	private int trimmedOperations() {
+		return written().getOperations();
+	}
+
 	/** Une valeur simple qui n'est pas la dernière instruction : rien n'est écrit. */
 	private static boolean isDropped(Expression trimmed) {
 		return trimmed instanceof LeekNull || trimmed instanceof LeekBoolean || trimmed instanceof LeekNumber || trimmed instanceof LeekString || trimmed instanceof LeekVariable || trimmed instanceof LeekObjectAccess || trimmed instanceof LeekArrayAccess || trimmed instanceof LeekAnonymousFunction;
@@ -80,8 +84,11 @@ public class LeekExpressionInstruction extends LeekInstruction {
 	@Override
 	public void writeJavaCode(MainLeekBlock mainblock, JavaWriter writer, boolean parenthesis) {
 
-		// Comptage différé : un groupe l'émet (cf OpsGroups)
-		boolean counted = writer.isOperationsEnabled() && !writer.opsState.takeDefer();
+		// Comptage différé : un groupe l'émet (cf OpsGroups). Une expression non muette prend alors
+		// `deferred(e)` à la place de `ops(e, n)` : la même forme, toujours une instruction Java
+		boolean deferred = writer.opsState.takeDefer();
+		boolean counted = writer.isOperationsEnabled() && !deferred;
+		boolean wrapDeferred = deferred && trimmedOperations() > 0 && !written().isSilent(mainblock);
 		// Simple values are not compiled if not last instruction
 		var trimmed = written();
 		if (!writer.lastInstruction) {
@@ -100,7 +107,11 @@ public class LeekExpressionInstruction extends LeekInstruction {
 
 		if (trimmed instanceof LeekExpression expression) expression.markResultDiscarded(!writer.lastInstruction);
 		// Wrap an expression with a function call to avoid 'error: not a statement' error
-		if (needsStatementWrapper(trimmed)) {
+		if (wrapDeferred) {
+			writer.addCode("deferred(");
+			trimmed.writeJavaCode(mainblock, writer, false);
+			writer.addCode(")");
+		} else if (needsStatementWrapper(trimmed)) {
 			if (counted && trimmed.getOperations() > 0) writer.addCode("ops(");
 			else if (!writer.lastInstruction) writer.addCode("nothing(");
 			var last = writer.lastInstruction;
@@ -121,7 +132,9 @@ public class LeekExpressionInstruction extends LeekInstruction {
 
 	@Override
 	public void writeBytecode(MainLeekBlock mainblock, BytecodeWriter writer) {
-		boolean counted = writer.isOperationsEnabled() && !writer.opsState.takeDefer();
+		boolean deferred = writer.opsState.takeDefer();
+		boolean counted = writer.isOperationsEnabled() && !deferred;
+		boolean wrapDeferred = deferred && trimmedOperations() > 0 && !written().isSilent(mainblock);
 		var trimmed = written();
 		if (isDropped(trimmed)) {
 			return;
@@ -135,7 +148,8 @@ public class LeekExpressionInstruction extends LeekInstruction {
 		if (trimmed instanceof LeekExpression expression) expression.markResultDiscarded(true);
 		var e = trimmed.toBytecode(mainblock, writer);
 		if (writer.groupsOps() && trimmed.isSilent(mainblock)) writer.checkSilent(trimmed, e);
-		if (counted && trimmed.getOperations() > 0) e = JExpr.call("ops", e, JExpr.of(trimmed.getOperations()));
+		if (wrapDeferred) e = JExpr.call("deferred", e);
+		else if (counted && trimmed.getOperations() > 0) e = JExpr.call("ops", e, JExpr.of(trimmed.getOperations()));
 		else if (needsStatementWrapper(trimmed)) e = JExpr.call("nothing", e);
 		writer.emitStatement(e);
 	}

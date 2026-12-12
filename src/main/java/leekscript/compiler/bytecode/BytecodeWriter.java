@@ -813,6 +813,8 @@ public class BytecodeWriter {
 	private boolean isSilentCode(JExpr e) {
 		return switch (e) {
 			case JExpr.Lit l -> true;
+			// `∞`, `-∞` (cf LeekNumber.toBytecode)
+			case JExpr.GetStatic g -> g.owner() == Double.class;
 			case JExpr.Read r -> r.var() instanceof LocalVar;
 			// Sur des primitifs (un Long déballé peut être null), sauf == et != qui comparent aussi des références
 			case JExpr.Binary b -> isSilentCode(b.left()) && isSilentCode(b.right()) && (b.op().equals("==") || b.op().equals("!=") || typeOf(b.left()).isPrimitive() && typeOf(b.right()).isPrimitive()) && !mayDivideByZero(b.op(), typeOf(b.left()), b.right());
