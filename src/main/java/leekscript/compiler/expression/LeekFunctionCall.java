@@ -1191,7 +1191,14 @@ public class LeekFunctionCall extends Expression {
 	 * générique ; une conversion sûre (integer vers real, vers un nullable) garde l'appel direct.
 	 */
 	private boolean builtinArgumentsNeedConversion(MainLeekBlock mainblock) {
+		// Plusieurs versions (cf integerVersionOfBigIntUnion) : seule l'enveloppe choisit au runtime
+		if (callable_versions.size() > 1) return true;
 		var version = callable_versions.get(0);
+		// Receveur à convertir (`(c >> 1).abs()`, integer | big_integer vers big_integer) : l'appel
+		// direct ne trouverait pas la surcharge Java
+		var receiver = ((LeekObjectAccess) mExpression).getObject();
+		var receiverCast = version.arguments[0].accepts(receiver.getType());
+		if (receiverCast != CastType.EQUALS && (receiverCast != CastType.UPCAST || receiver.hasObjectJavaResult())) return true;
 		for (int i = 0; i < mParameters.size(); i++) {
 			var formal = version.arguments[i + 1];
 			var parameter = mParameters.get(i);
@@ -1946,11 +1953,7 @@ public class LeekFunctionCall extends Expression {
 			int distance = 0;
 			for (int i = 0; i < n; ++i) {
 				var cast = version.arguments[i].accepts(argTypes.get(i));
-				if (cast == CastType.UPCAST) distance += 1;
-				else if (cast == CastType.SAFE_DOWNCAST) distance += 100;
-				else if (cast == CastType.UNSAFE_DOWNCAST) distance += 1000;
-				else if (cast == CastType.INCOMPATIBLE) distance += OVERLOAD_INCOMPATIBLE;
-				// CastType.EQUALS : +0
+				distance += cast == CastType.INCOMPATIBLE ? OVERLOAD_INCOMPATIBLE : castDistance(cast);
 			}
 			if (distance < best) best = distance;
 		}
@@ -2015,10 +2018,7 @@ public class LeekFunctionCall extends Expression {
 					version_unsafe = true;
 				}
 				// System.out.println("cast " + f_type + " accepts " + a_type + " = " + cast_type);
-				if (cast_type == CastType.UPCAST) distance += 1;
-				else if (cast_type == CastType.SAFE_DOWNCAST) distance += 100;
-				else if (cast_type == CastType.UNSAFE_DOWNCAST) distance += 1000;
-				else if (cast_type == CastType.INCOMPATIBLE) distance += 10000;
+				distance += castDistance(cast_type);
 			}
 			if (distance > 1000) distance = 1000;
 			// Type de retour de cette version, substitué si générique.
@@ -2041,6 +2041,13 @@ public class LeekFunctionCall extends Expression {
 				compiler.addError(error);
 			}
 		}
+		if (best_versions.size() == 1 && compiler.getVersion() >= 5) {
+			var integerVersion = integerVersionOfBigIntUnion(versions, best_versions.get(0), types);
+			if (integerVersion != null) {
+				best_versions.add(integerVersion);
+				best_return = Type.compound(best_return, integerVersion.return_type);
+			}
+		}
 		if (best_versions.size() > 0) {
 			// Plusieurs versions à égalité : l'appel direct n'en viserait qu'une, l'enveloppe
 			// générique choisit au runtime
@@ -2051,6 +2058,58 @@ public class LeekFunctionCall extends Expression {
 		} else {
 			unsafe = true;
 		}
+	}
+
+	/** Coût d'une conversion d'argument dans le choix de la version d'une native. */
+	private static int castDistance(CastType cast) {
+		return switch (cast) {
+			case UPCAST -> 1;
+			case SAFE_DOWNCAST -> 100;
+			case UNSAFE_DOWNCAST -> 1000;
+			case INCOMPATIBLE -> 10000;
+			default -> 0;
+		};
+	}
+
+	/**
+	 * Un argument `integer | big_integer` (opérateur de bits ou `\` sur un any) : la version
+	 * big_integer l'accepte sans perte et gagne seule, si bien que abs(), min()… convertiraient un
+	 * entier en big_integer. Rend la version que choisirait la partie sans big_integer de ces
+	 * arguments : l'enveloppe générique la prend pour un entier, la version big_integer en repli
+	 * sinon. null si aucun argument n'est une telle union, ou si la même version gagne. Forme libre
+	 * (`abs(x)`) comme forme méthode (`x.abs()`, le receveur en premier argument).
+	 */
+	private static CallableVersion integerVersionOfBigIntUnion(CallableVersion[] versions, CallableVersion chosen, List<Type> types) {
+		if (chosen.isGeneric()) return null;
+		ArrayList<Type> narrowed = null;
+		for (int i = 0; i < types.size(); ++i) {
+			if (chosen.arguments[i] == Type.BIG_INT && types.get(i) instanceof CompoundType ct && ct.getTypes().contains(Type.BIG_INT)) {
+				var rest = ct.removeType(Type.BIG_INT);
+				if (rest == Type.NULL) continue;
+				if (narrowed == null) narrowed = new ArrayList<>(types);
+				narrowed.set(i, rest);
+			}
+		}
+		if (narrowed == null) return null;
+		// Strictement meilleure que la version big_integer sur la partie entière : à égalité (pow,
+		// sans version integer), l'ajouter élargirait le type sans changer la version exécutée
+		CallableVersion best = null;
+		int bestDistance = versionDistance(chosen, narrowed);
+		for (var version : versions) {
+			if (version.arguments.length != types.size() || version.isGeneric()) continue;
+			int distance = versionDistance(version, narrowed);
+			if (distance < bestDistance) {
+				bestDistance = distance;
+				best = version;
+			}
+		}
+		return best;
+	}
+
+	private static int versionDistance(CallableVersion version, List<Type> types) {
+		int distance = 0;
+		for (int i = 0; i < types.size(); ++i) distance += castDistance(version.arguments[i].accepts(types.get(i)));
+		return distance;
 	}
 
 	/**
@@ -2200,10 +2259,7 @@ public class LeekFunctionCall extends Expression {
 				var f_type = bindings != null ? version.arguments[i].substitute(bindings) : version.arguments[i];
 				var cast = f_type.accepts(argTypes.get(i));
 				if (cast != CastType.EQUALS) unsafe = true;
-				if (cast == CastType.UPCAST) distance += 1;
-				else if (cast == CastType.SAFE_DOWNCAST) distance += 100;
-				else if (cast == CastType.UNSAFE_DOWNCAST) distance += 1000;
-				else if (cast == CastType.INCOMPATIBLE) distance += 10000;
+				distance += castDistance(cast);
 			}
 			if (distance > 1000) distance = 1000;
 			if (distance < bestDistance) {
@@ -2220,6 +2276,11 @@ public class LeekFunctionCall extends Expression {
 		this.callable_versions = new ArrayList<>();
 		this.callable_versions.add(best);
 		this.functionType = best.getType();
+		var integerVersion = integerVersionOfBigIntUnion(method.getVersions(), best, argTypes);
+		if (integerVersion != null) {
+			this.callable_versions.add(integerVersion);
+			bestReturn = Type.compound(bestReturn, integerVersion.return_type);
+		}
 		this.type = bestReturn;
 		return true;
 	}

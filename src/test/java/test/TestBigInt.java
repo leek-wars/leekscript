@@ -448,6 +448,16 @@ public class TestBigInt extends TestCommon {
 		code_v5_("function f(c) { return Math.abs(c >> 1) } return f(-8)").equals("4");
 		code_v5_("function f(c) => integer { return c | 1 } return f(4)").equals("5");
 		code_v5_("function f(c) { var s = 0 for (var i = 0; i < (c & 7); i++) s += i return s } return f(13)").equals("10");
+		// abs/min/max d'un `integer | big_integer` : un entier reste un entier (un index), un big_integer reste exact
+		code_v5_("global W = 50 function f(c) { var t = [10, 20, 30] return t[Math.abs(c \\ W)] } return f(-103)").equals("30");
+		code_v5_("function f(c) { var t = [10, 20, 30] return [t[Math.min(c \\ 2, 2)], t[Math.max(0, c >> 1)]] } return f(3)").equals("[20, 20]");
+		code_v5_("function f(c) { return Math.abs(c \\ 1) == 1L << 70 } return f(-(1L << 70))").equals("true");
+		code_v5_("function f(c) { return [Math.min(c >> 1, 3), Math.max(c >> 1, 3) == 1L << 69] } return f(1L << 70)").equals("[3, true]");
+		code_v5_("function g(big_integer z) { return z + 1 } function f(c) { big_integer z = Math.abs(c \\ 1) return [z, g(Math.max(c \\ 1, 0))] } return f(-8)").equals("[8, 1]");
+		code_v5_("function f(c) { return Math.pow(c >> 1, 2) } return f(-8)").equals("16.0");
+		// Forme méthode : le receveur integer | big_integer compilait vers une surcharge Java introuvable
+		code_v5_("global W = 50 function f(c) { var t = [10, 20, 30] return [t[(c \\ W).abs()], t[(c >> 1).min(2)], t[(c >> 6).setBit(0)]] } return f(103)").equals("[30, 30, 20]");
+		code_v5_("function f(c) { return [(c \\ 1).abs() == 1L << 70, (c >> 1).max(3) == 1L << 69] } return f(-(1L << 70))").equals("[true, false]");
 	}
 
 	@Test
