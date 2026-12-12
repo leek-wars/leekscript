@@ -731,8 +731,7 @@ public class JavaCompiler {
 					try {
 						javaCode = lsCompiler.writeJava(file, options);
 					} finally {
-						if (groups == null) OpsGroups.override.remove();
-						else OpsGroups.override.set(groups);
+						OpsGroups.restore(groups);
 					}
 					file.setCompiledCode(javaCode);
 					analyze_time += System.nanoTime() - t;

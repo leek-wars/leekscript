@@ -403,7 +403,7 @@ public class LeekVariableDeclarationInstruction extends LeekInstruction implemen
 		} else {
 			value = writer.compileConvertTyped(mainblock, 0, mValue, this.type);
 		}
-		if (writer.groupsOps() && isSilent(mainblock)) writer.checkSilent(this, value);
+		if (!counted && writer.groupsOps() && isSilent(mainblock)) writer.checkSilent(this, value);
 		if (counted) {
 			value = JExpr.call("ops", value, JExpr.of(1 + (mValue == null ? 0 : mValue.getOperations())));
 			if (castHere) value = new JExpr.Cast(javaType, value);

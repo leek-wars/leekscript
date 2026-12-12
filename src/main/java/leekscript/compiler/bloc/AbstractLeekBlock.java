@@ -22,6 +22,7 @@ import leekscript.compiler.instruction.LeekBreakInstruction;
 import leekscript.compiler.instruction.LeekContinueInstruction;
 import leekscript.compiler.instruction.LeekExpressionInstruction;
 import leekscript.compiler.instruction.LeekInstruction;
+import leekscript.compiler.instruction.LeekReturnInstruction;
 import leekscript.common.Annotation;
 import leekscript.common.Error;
 import leekscript.common.Type;
@@ -419,43 +420,23 @@ public abstract class AbstractLeekBlock extends LeekInstruction {
 
 	/** Le corps d'une boucle (cf writeJavaBody) : un `continue` y émet `tail` (vide : rien de déplacé). */
 	protected void writeJavaLoopBody(MainLeekBlock mainblock, JavaWriter writer, List<OpsGroups.Count> tail) {
-		writer.opsState.loopTails.push(tail);
-		try {
-			writeJavaBody(mainblock, writer, tail);
-		} finally {
-			writer.opsState.loopTails.pop();
-		}
+		writer.opsState.inLoop(tail, () -> writeJavaBody(mainblock, writer, tail));
 	}
 
 	/** writeJavaLoopBody pour le backend bytecode. */
 	protected void writeLoopBodyBytecode(MainLeekBlock mainblock, BytecodeWriter writer, List<OpsGroups.Count> tail) {
-		writer.opsState.loopTails.push(tail);
-		try {
-			writeBodyBytecode(mainblock, writer, tail);
-		} finally {
-			writer.opsState.loopTails.pop();
-		}
+		writer.opsState.inLoop(tail, () -> writeBodyBytecode(mainblock, writer, tail));
 	}
 
 	/** Les instructions d'un foreach, qui compte lui-même son entrée : un `continue` n'y émet rien de déplacé. */
 	protected void writeJavaForeachBody(MainLeekBlock mainblock, JavaWriter writer) {
-		writer.opsState.loopTails.push(List.of());
-		try {
-			// (celui d'AbstractLeekBlock : le foreach redéfinit writeJavaCode)
-			writeJavaCode(mainblock, writer, opsPlan(mainblock, writer.opsState, writer.groupsOps(), getWrittenInstructions(), 0, -1, null));
-		} finally {
-			writer.opsState.loopTails.pop();
-		}
+		// (celui d'AbstractLeekBlock : le foreach redéfinit writeJavaCode)
+		writer.opsState.inLoop(List.of(), () -> writeJavaCode(mainblock, writer, opsPlan(mainblock, writer.opsState, writer.groupsOps(), getWrittenInstructions(), 0, -1, null)));
 	}
 
 	/** writeJavaForeachBody pour le backend bytecode. */
 	protected void writeForeachBodyBytecode(MainLeekBlock mainblock, BytecodeWriter writer) {
-		writer.opsState.loopTails.push(List.of());
-		try {
-			writeBlockBytecode(mainblock, writer);
-		} finally {
-			writer.opsState.loopTails.pop();
-		}
+		writer.opsState.inLoop(List.of(), () -> writeBlockBytecode(mainblock, writer));
 	}
 
 	/** Le plan d'un corps dont le conteneur émet le `ops(1)` d'entrée seulement si le plan ne le prend pas. */
@@ -476,7 +457,8 @@ public abstract class AbstractLeekBlock extends LeekInstruction {
 		writer.lastInstruction = false;
 		var instructions = getWrittenInstructions();
 		for (LeekInstruction instruction : instructions) {
-			if (plan.before.get(i) != null) writer.writeOpsGroup(plan.before.get(i));
+			var group = plan.before.get(i);
+			if (group != null) writer.writeOpsGroup(group);
 			writer.opsState.defer = plan.deferred[i];
 			i++;
 			var last = i == instructions.size();
@@ -519,12 +501,13 @@ public abstract class AbstractLeekBlock extends LeekInstruction {
 	 * sa dernière instruction : elle ne se groupe pas.
 	 */
 	protected OpsGroups.Plan opsPlan(MainLeekBlock mainblock, OpsGroups.State state, boolean enabled, List<LeekInstruction> instructions, int entryCost, int previousOps, List<OpsGroups.Count> tail) {
-		if (!enabled) return OpsGroups.Plan.empty(instructions.size());
-		state.inMainCode = isMainCode();
+		if (!enabled) return new OpsGroups.Plan(instructions.size());
+		// Dans runIA, un `return` exporte d'abord les variables de la console : il ne se groupe pas
+		boolean mainCode = isMainCode();
 		var steps = new ArrayList<OpsGroups.Step>(instructions.size());
 		for (int i = 0; i < instructions.size(); i++) {
 			var instruction = instructions.get(i);
-			boolean returned = this instanceof MainLeekBlock && i == instructions.size() - 1;
+			boolean returned = this instanceof MainLeekBlock && i == instructions.size() - 1 || mainCode && instruction instanceof LeekReturnInstruction;
 			steps.add(returned ? OpsGroups.Step.BOUNDARY : instruction.opsStep(mainblock, state));
 		}
 		var entry = new ArrayList<OpsGroups.Count>(2);
@@ -576,7 +559,8 @@ public abstract class AbstractLeekBlock extends LeekInstruction {
 		writer.openScope();
 		for (int i = 0; i < instructions.size() && writer.isAlive(); i++) {
 			var instruction = instructions.get(i);
-			if (plan.before.get(i) != null) writer.opsGroup(plan.before.get(i));
+			var group = plan.before.get(i);
+			if (group != null) writer.opsGroup(group);
 			writer.opsState.defer = plan.deferred[i];
 			if (instruction instanceof ConditionalBloc condition && condition.getParentCondition() == null) {
 				// La chaîne if / else if / else : les blocs suivants dont le parent est le précédent

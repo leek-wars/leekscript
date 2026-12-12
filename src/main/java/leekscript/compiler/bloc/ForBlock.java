@@ -106,20 +106,22 @@ public class ForBlock extends AbstractLeekBlock {
 	 * l'en-tête. Celui du premier test va avant la boucle, avec celui de l'initialisation ; ceux de
 	 * l'incrément et des tests suivants, en fin d'itération (fin du corps et chaque `continue`).
 	 */
-	private boolean rotates(MainLeekBlock mainblock, OpsGroups.State state) {
-		if (mCondition == null || mIncrementation == null || mCondition.getType() != Type.BOOL) return false;
-		if (ConstantFolder.isConstantEmission(mCondition, mainblock, mainblock.getWordCompiler().getCurrentClass())) return false;
-		if (!Expression.isSilentPrimitive(mainblock, mCondition) || !mIncrementation.isSilent(mainblock)) return false;
+	/** Le pas de l'initialisation si la boucle tourne, null sinon. */
+	private OpsGroups.Step rotatedInitialisation(MainLeekBlock mainblock, OpsGroups.State state) {
+		if (mCondition == null || mIncrementation == null || mCondition.getType() != Type.BOOL) return null;
+		if (ConstantFolder.isConstantEmission(mCondition, mainblock, mainblock.getWordCompiler().getCurrentClass())) return null;
+		if (!Expression.isSilentPrimitive(mainblock, mCondition) || !mIncrementation.isSilent(mainblock)) return null;
 		// L'initialisation écrit la première ligne de la boucle : celle d'un `ops(1)` d'entrée écrit devant
-		if (!(mInitialisation instanceof LeekVariableDeclarationInstruction || mInitialisation instanceof LeekExpressionInstruction)) return false;
+		if (!(mInitialisation instanceof LeekVariableDeclarationInstruction || mInitialisation instanceof LeekExpressionInstruction)) return null;
 		var init = mInitialisation.opsStep(mainblock, state);
-		return init.kind() == OpsGroups.Kind.SILENT && !init.counts().isEmpty();
+		return init.kind() == OpsGroups.Kind.SILENT && !init.counts().isEmpty() ? init : null;
 	}
 
 	@Override
 	public OpsGroups.Step opsStep(MainLeekBlock mainblock, OpsGroups.State state) {
-		if (!rotates(mainblock, state)) return OpsGroups.Step.BOUNDARY;
-		var counts = new ArrayList<OpsGroups.Count>(mInitialisation.opsStep(mainblock, state).counts());
+		var init = rotatedInitialisation(mainblock, state);
+		if (init == null) return OpsGroups.Step.BOUNDARY;
+		var counts = new ArrayList<OpsGroups.Count>(init.counts());
 		counts.add(new OpsGroups.Count(mCondition.getOperations(), getLocation()));
 		return OpsGroups.Step.prefix(counts, true);
 	}

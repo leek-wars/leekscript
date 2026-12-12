@@ -31,6 +31,12 @@ public final class OpsGroups {
 		return forced != null ? forced : ENABLED;
 	}
 
+	/** Remet `override` à `previous` (lu avant de le changer) : null le retire. */
+	public static void restore(Boolean previous) {
+		if (previous == null) override.remove();
+		else override.set(previous);
+	}
+
 	/** Le code d'une expression dite muette ne l'est pas (cf BytecodeWriter.checkSilent) : le programme se réécrit sans groupes. */
 	public static final class Mismatch extends RuntimeException {
 		private static final long serialVersionUID = 1L;
@@ -95,14 +101,10 @@ public final class OpsGroups {
 		public List<Count> end;
 		public boolean entryDeferred;
 
-		Plan(int size) {
+		public Plan(int size) {
 			deferred = new boolean[size];
 			before = new ArrayList<>(size);
 			for (int i = 0; i < size; i++) before.add(null);
-		}
-
-		public static Plan empty(int size) {
-			return new Plan(size);
 		}
 	}
 
@@ -110,8 +112,6 @@ public final class OpsGroups {
 	public static final class State {
 		/** L'instruction en cours d'écriture n'émet pas ses comptages : un groupe les émet. */
 		public boolean defer = false;
-		/** Le bloc planifié est du code de runIA : un `return` y exporte d'abord les variables de la console. */
-		public boolean inMainCode = false;
 		/** Par boucle englobante (la plus proche en tête) : les comptages déplacés à sa fin d'itération (rotation), vide sinon. */
 		public final ArrayDeque<List<Count>> loopTails = new ArrayDeque<>();
 
@@ -119,6 +119,16 @@ public final class OpsGroups {
 			boolean d = defer;
 			defer = false;
 			return d;
+		}
+
+		/** Écrit le corps d'une boucle : un `continue` y émet `tail` (vide : rien de déplacé). */
+		public void inLoop(List<Count> tail, Runnable body) {
+			loopTails.push(tail);
+			try {
+				body.run();
+			} finally {
+				loopTails.pop();
+			}
 		}
 
 		/** Les comptages qu'un `continue` doit émettre avant de sauter (fin d'itération de sa boucle). */

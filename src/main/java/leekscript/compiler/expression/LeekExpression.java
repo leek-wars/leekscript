@@ -1240,14 +1240,7 @@ public class LeekExpression extends Expression {
 
 	/** Une affectation ou un incrément : l'expression écrit une variable. */
 	public boolean isAssignment() {
-		return switch (mOperator) {
-			case Operators.ASSIGN, Operators.ADDASSIGN, Operators.MINUSASSIGN, Operators.MULTIPLIEASSIGN, Operators.DIVIDEASSIGN,
-				Operators.MODULUSASSIGN, Operators.POWERASSIGN, Operators.INTEGER_DIVISION_EQ, Operators.BITOR_ASSIGN,
-				Operators.BITAND_ASSIGN, Operators.BITXOR_ASSIGN, Operators.SHIFT_LEFT_ASSIGN, Operators.SHIFT_RIGHT_ASSIGN,
-				Operators.SHIFT_UNSIGNED_RIGHT_ASSIGN, Operators.COALESCE_ASSIGN, Operators.INCREMENT, Operators.DECREMENT,
-				Operators.PRE_INCREMENT, Operators.PRE_DECREMENT -> true;
-			default -> false;
-		};
+		return Operators.isAssign(mOperator) || Operators.isIncrement(mOperator);
 	}
 
 	/**

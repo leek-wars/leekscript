@@ -839,12 +839,9 @@ public class BytecodeWriter {
 	private boolean mayDivideByZero(String op, Class<?> left, JExpr right) {
 		if (!op.equals("/") && !op.equals("%")) return false;
 		// Un opérande réel : l'opération se fait en réels (promotion), sans exception
-		if (!isIntegral(left) || !isIntegral(typeOf(right))) return false;
+		var promoted = JTypes.promote(left, typeOf(right));
+		if (promoted != long.class && promoted != int.class) return false;
 		return !(right instanceof JExpr.Lit l && l.value() instanceof Number n && n.longValue() != 0);
-	}
-
-	private static boolean isIntegral(Class<?> c) {
-		return c == long.class || c == int.class || c == Long.class || c == Integer.class;
 	}
 
 	/** JavaWriter.writeOpsGroup : `if (!opsGroup(total)) { ops(c1); … }`, chaque rejeu à la ligne de son instruction. */

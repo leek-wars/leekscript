@@ -59,10 +59,6 @@ public class LeekExpressionInstruction extends LeekInstruction {
 		return trimmed;
 	}
 
-	private int trimmedOperations() {
-		return written().getOperations();
-	}
-
 	/** Une valeur simple qui n'est pas la dernière instruction : rien n'est écrit. */
 	private static boolean isDropped(Expression trimmed) {
 		return trimmed instanceof LeekNull || trimmed instanceof LeekBoolean || trimmed instanceof LeekNumber || trimmed instanceof LeekString || trimmed instanceof LeekVariable || trimmed instanceof LeekObjectAccess || trimmed instanceof LeekArrayAccess || trimmed instanceof LeekAnonymousFunction;
@@ -88,9 +84,9 @@ public class LeekExpressionInstruction extends LeekInstruction {
 		// `deferred(e)` à la place de `ops(e, n)` : la même forme, toujours une instruction Java
 		boolean deferred = writer.opsState.takeDefer();
 		boolean counted = writer.isOperationsEnabled() && !deferred;
-		boolean wrapDeferred = deferred && trimmedOperations() > 0 && !written().isSilent(mainblock);
 		// Simple values are not compiled if not last instruction
 		var trimmed = written();
+		boolean wrapDeferred = deferred && trimmed.getOperations() > 0 && !trimmed.isSilent(mainblock);
 		if (!writer.lastInstruction) {
 			if (isDropped(trimmed)) {
 				return;
@@ -134,8 +130,9 @@ public class LeekExpressionInstruction extends LeekInstruction {
 	public void writeBytecode(MainLeekBlock mainblock, BytecodeWriter writer) {
 		boolean deferred = writer.opsState.takeDefer();
 		boolean counted = writer.isOperationsEnabled() && !deferred;
-		boolean wrapDeferred = deferred && trimmedOperations() > 0 && !written().isSilent(mainblock);
 		var trimmed = written();
+		boolean silent = deferred && trimmed.isSilent(mainblock);
+		boolean wrapDeferred = deferred && trimmed.getOperations() > 0 && !silent;
 		if (isDropped(trimmed)) {
 			return;
 		}
@@ -147,7 +144,7 @@ public class LeekExpressionInstruction extends LeekInstruction {
 		writer.line(getLocation());
 		if (trimmed instanceof LeekExpression expression) expression.markResultDiscarded(true);
 		var e = trimmed.toBytecode(mainblock, writer);
-		if (writer.groupsOps() && trimmed.isSilent(mainblock)) writer.checkSilent(trimmed, e);
+		if (silent) writer.checkSilent(trimmed, e);
 		if (wrapDeferred) e = JExpr.call("deferred", e);
 		else if (counted && trimmed.getOperations() > 0) e = JExpr.call("ops", e, JExpr.of(trimmed.getOperations()));
 		else if (needsStatementWrapper(trimmed)) e = JExpr.call("nothing", e);

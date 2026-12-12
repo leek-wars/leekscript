@@ -148,6 +148,16 @@ public final class BytecodeBackend {
 			while (true) {
 				try {
 					var result = build(main, file, className, options, predeclared, record);
+					if (leekscript.compiler.OpsGroups.enabled()) {
+						int huge = hugeMethods(result);
+						if (huge > 0) {
+							// Au-delà de 8 000 octets, la JVM ne compile pas une méthode (DontCompileHugeMethods) : les
+							// groupes, qui grossissent le code, ne doivent pas en faire franchir le seuil à une méthode
+							leekscript.compiler.OpsGroups.override.set(false);
+							var without = build(main, file, className, options, predeclared, record);
+							if (hugeMethods(without) < huge) result = without;
+						}
+					}
 					compiled.increment();
 					return result;
 				} catch (BytecodeWriter.Retry retry) {
@@ -185,11 +195,22 @@ public final class BytecodeBackend {
 			if (!forced()) report(file, "erreur interne, " + e);
 			return null;
 		} finally {
-			if (groups == null) leekscript.compiler.OpsGroups.override.remove();
-			else leekscript.compiler.OpsGroups.override.set(groups);
+			leekscript.compiler.OpsGroups.restore(groups);
 			// (la dernière position émise retiendrait l'AIFile, son source et son Java, dans le fil)
 			BytecodeWriter.CURRENT_LOCATION.remove();
 		}
+	}
+
+	/** Le nombre de méthodes du programme que la JVM ne compile pas par défaut (plus de 8 000 octets de bytecode). */
+	private static int hugeMethods(Result result) {
+		int huge = 0;
+		for (var bytes : result.classes().values()) {
+			for (var method : java.lang.classfile.ClassFile.of().parse(bytes).methods()) {
+				var code = method.findAttribute(java.lang.classfile.Attributes.code());
+				if (code.isPresent() && code.get().codeLength() > 8000) huge++;
+			}
+		}
+		return huge;
 	}
 
 	/** CODE_TOO_LARGE situé à l'instruction en cours d'émission. */

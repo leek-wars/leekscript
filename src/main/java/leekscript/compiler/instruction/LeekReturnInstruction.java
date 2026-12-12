@@ -170,10 +170,10 @@ public class LeekReturnInstruction extends LeekInstruction {
 		}
 	}
 
-	/** Comptage par groupe (cf OpsGroups) : `ops(n);` avant l'expression, hors runIA (export de la console). */
+	/** Comptage par groupe (cf OpsGroups) : `ops(n);` avant l'expression (hors runIA, cf AbstractLeekBlock.opsPlan). */
 	@Override
 	public OpsGroups.Step opsStep(MainLeekBlock mainblock, OpsGroups.State state) {
-		if (state.inMainCode || expression == null || expression.trim().getOperations() <= 0) return OpsGroups.Step.BOUNDARY;
+		if (expression == null || expression.trim().getOperations() <= 0) return OpsGroups.Step.BOUNDARY;
 		return OpsGroups.Step.prefix(java.util.List.of(new OpsGroups.Count(expression.trim().getOperations(), getLocation())), false);
 	}
 
