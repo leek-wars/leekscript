@@ -888,9 +888,10 @@ public class LeekExpression extends Expression {
 				// par equals_equals comme deux valeurs any
 				if (mExpression1.getType() == Type.INT && mExpression2.getType() == Type.INT && !(mExpression1.hasBoxedJavaResult() && mExpression2.hasBoxedJavaResult())) {
 					if (parenthesis) writer.addCode("(");
-					writer.getInt(mainblock, mExpression1, true);
+					boolean raw = comparesRawReferences(mainblock);
+					if (raw) mExpression1.writeJavaCode(mainblock, writer, true); else writer.getInt(mainblock, mExpression1, true);
 					writer.addCode(" == ");
-					writer.getInt(mainblock, mExpression2, true);
+					if (raw) mExpression2.writeJavaCode(mainblock, writer, true); else writer.getInt(mainblock, mExpression2, true);
 					if (parenthesis) writer.addCode(")");
 				} else {
 					writer.addCode("equals_equals(");
@@ -1304,6 +1305,7 @@ public class LeekExpression extends Expression {
 			if (isReferenceComparison()) return bytecodeReferenceEquality(mainblock, writer, "==");
 			if (mainblock.getWordCompiler().getVersion() >= 4) {
 				if (mExpression1.getType() == Type.INT && mExpression2.getType() == Type.INT && !(mExpression1.hasBoxedJavaResult() && mExpression2.hasBoxedJavaResult())) {
+					if (comparesRawReferences(mainblock)) return new JExpr.Binary("==", writer.expr(mainblock, mExpression1), writer.expr(mainblock, mExpression2));
 					return new JExpr.Binary("==", writer.getInt(mainblock, mExpression1), writer.getInt(mainblock, mExpression2));
 				}
 				return bytecodeCall(mainblock, writer, "equals_equals");
@@ -2070,6 +2072,17 @@ public class LeekExpression extends Expression {
 		int tick = compiler.getMainBlock().getNarrowingTick();
 		mExpression2.analyze(compiler);
 		rightOperandMayReassign = compiler.getMainBlock().getNarrowingTick() != tick;
+	}
+
+	/**
+	 * v1-4 : `t[i](x) == y` d'entiers, y étant un autre `t[j](z)` ou un Long boxé, compilait en `==` de
+	 * deux références Java (deux grands entiers égaux mais distincts y diffèrent). On garde cette
+	 * comparaison ; la v5 compare les valeurs (longint, cf JavaWriter.codegenType).
+	 */
+	private boolean comparesRawReferences(MainLeekBlock mainblock) {
+		if (mainblock.getVersion() >= 5) return false;
+		boolean raw1 = LeekFunctionCall.callsArrayElement(mExpression1), raw2 = LeekFunctionCall.callsArrayElement(mExpression2);
+		return (raw1 || raw2) && (raw1 || mExpression1.hasBoxedJavaResult()) && (raw2 || mExpression2.hasBoxedJavaResult());
 	}
 
 	/**

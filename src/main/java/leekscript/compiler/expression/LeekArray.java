@@ -127,6 +127,8 @@ public class LeekArray extends Expression {
 		if (primitiveClass(element) == null) return null;
 		for (var value : mValues) {
 			if (!JavaWriter.storesPrimitive(mainblock.getVersion(), element, value)) return null;
+			// `t[i](x)` y serait écrit tel quel, un Object (seul l'entier vers real est converti)
+			if (LeekFunctionCall.callsArrayElement(value) && !toReal(mainblock, value)) return null;
 		}
 		return element;
 	}

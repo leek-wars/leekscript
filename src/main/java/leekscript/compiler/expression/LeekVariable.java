@@ -1757,7 +1757,7 @@ public class LeekVariable extends Expression {
 		if (slotJava.equals("Object")) return type;
 		var value = writtenType(mainblock, expr);
 		if (value == Type.NULL) return slot.isPrimitive() ? slot : type;
-		var valueJava = expr.hasObjectJavaResult() ? "Object" : value.getJavaPrimitiveName(mainblock.getVersion());
+		var valueJava = expr.hasObjectJavaResult() || LeekFunctionCall.callsArrayElement(expr) ? "Object" : value.getJavaPrimitiveName(mainblock.getVersion());
 		var fits = switch (slotJava) {
 			case "long", "Long" -> valueJava.equals("long") || valueJava.equals("Long");
 			case "double" -> valueJava.equals("double") || valueJava.equals("Double") || valueJava.equals("long") || valueJava.equals("Long");

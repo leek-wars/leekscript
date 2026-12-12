@@ -2335,7 +2335,7 @@ public class BytecodeWriter {
 	}
 
 	private static Type codegenType(Expression expression) {
-		return expression.hasObjectJavaResult() ? Type.ANY : expression.getType();
+		return JavaWriter.codegenType(expression);
 	}
 
 	/** L'IA, telle que JavaWriter.getAIThis() la désigne (`AI_N.this`, `AI_N_<module>.this.ai` dans un module). */
@@ -2653,8 +2653,14 @@ public class BytecodeWriter {
 		return compileTyped(mainblock, expression, expression.getType());
 	}
 
+	/** cf JavaWriter.writeCastReceiver. */
+	public JExpr castReceiver(MainLeekBlock mainblock, Expression receiver) {
+		var e = expr(mainblock, receiver);
+		return leekscript.compiler.expression.LeekFunctionCall.callsArrayElement(receiver) ? new JExpr.Cast(javaClass(receiver.getType()), e) : e;
+	}
+
 	public JExpr compileTyped(MainLeekBlock mainblock, Expression expression, Type type) {
-		if (expression.hasObjectJavaResult()) return compileConvertTyped(mainblock, 0, expression, type);
+		if (JavaWriter.convertsForTypedDestination(mainblock, expression, type)) return compileConvertTyped(mainblock, 0, expression, type);
 		return expr(mainblock, expression);
 	}
 
@@ -2707,7 +2713,7 @@ public class BytecodeWriter {
 		if (type == Type.INT && value.getType().isIntOrReal()) {
 			return new JExpr.Call(new JExpr.Cast(Number.class, expr(mainblock, value)), "longValue", List.of());
 		}
-		if (convertsAsIs(value.getType(), type) && !(typed && (value.hasObjectJavaResult() || leekscript.compiler.JavaWriter.writesObjectForTypedDestination(mainblock, value, type)))) {
+		if (convertsAsIs(value.getType(), type) && !(typed && JavaWriter.convertsForTypedDestination(mainblock, value, type))) {
 			return expr(mainblock, value);
 		}
 		var converter = containerConverter(type);

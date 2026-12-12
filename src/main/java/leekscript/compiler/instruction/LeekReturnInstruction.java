@@ -244,7 +244,7 @@ public class LeekReturnInstruction extends LeekInstruction {
 		writer.emitReturn(value, writer.returnType());
 	}
 
-	/** Fonction anonyme : son Java rend un Object, `t[i](x)` s'y renvoie tel quel (cf JavaWriter.writesObjectForTypedDestination). */
+	/** Fonction anonyme : son Java rend un Object, `t[i](x)` s'y renvoie tel quel (cf JavaWriter.convertsForTypedDestination). */
 	private boolean returnsArrayElementAsObject(Expression expression) {
 		return !typedJavaReturn && LeekFunctionCall.callsArrayElement(expression);
 	}

@@ -370,8 +370,11 @@ public class JavaWriter {
 	 * Le type qui décide du chemin Java d'une expression : le sien, sauf quand son Java est un
 	 * Object (cf hasObjectJavaResult), qui se traite alors comme une valeur any.
 	 */
-	private static Type codegenType(Expression expression) {
-		return expression.hasObjectJavaResult() ? Type.ANY : expression.getType();
+	public static Type codegenType(Expression expression) {
+		// `t[i](x)` aussi (executeArrayAccess, un Object) : getBoolean, getInt et getString seuls le lisent,
+		// là où son Object brut ne compilait pas (condition, `!`, `obj != 0l`…)
+		if (expression.hasObjectJavaResult() || LeekFunctionCall.callsArrayElement(expression)) return Type.ANY;
+		return expression.getType();
 	}
 
 	public void getBoolean(MainLeekBlock mainblock, Expression expression, boolean parenthesis) {
@@ -430,10 +433,21 @@ public class JavaWriter {
 	 * (que compileConvert casterait).
 	 */
 	public void compileTyped(MainLeekBlock mainblock, Expression expression, Type type, boolean parenthesis) {
-		if (expression.hasObjectJavaResult()) {
+		if (convertsForTypedDestination(mainblock, expression, type)) {
 			compileConvertTyped(mainblock, 0, expression, type, parenthesis);
 		} else {
 			expression.writeJavaCode(mainblock, this, parenthesis);
+		}
+	}
+
+	/** Receveur d'un accès direct (`.get(`, `.put(`, `.x`, `.u_m(`) : `t[i](x)`, un Object, y est casté vers son type. */
+	public void writeCastReceiver(MainLeekBlock mainblock, Expression receiver) {
+		if (LeekFunctionCall.callsArrayElement(receiver)) {
+			addCode("((" + receiver.getType().getJavaName(mainblock.getVersion()) + ") ");
+			receiver.writeJavaCode(mainblock, this, false);
+			addCode(")");
+		} else {
+			receiver.writeJavaCode(mainblock, this, true);
 		}
 	}
 
@@ -637,13 +651,15 @@ public class JavaWriter {
 	}
 
 	/**
-	 * Valeur écrite en Object quoique typée, que seule une destination Java typée (variable,
-	 * paramètre, retour, champ) convertit, sinon javac la refuse : méthode lue comme valeur par son
-	 * nom nu dans sa classe (`u_X.getField("m")`), appel d'un élément de tableau (`executeArrayAccess`).
-	 * Pas par hasObjectJavaResult : ses autres consommateurs (ternaire, argument natif) changeraient le
-	 * résultat d'un élément mal typé dans du code qui compile déjà.
+	 * Une destination Java typée `type` (variable, paramètre, retour, champ, opérande natif) doit-elle
+	 * convertir `value`, écrite en Object quoique typée ? Oui pour hasObjectJavaResult, et vers une
+	 * destination qui n'est pas un Object, pour une méthode lue comme valeur par son nom nu dans sa
+	 * classe (`u_X.getField("m")`) ou un appel d'un élément de tableau (`executeArrayAccess`). Ces deux
+	 * derniers ne passent pas par hasObjectJavaResult : ses autres consommateurs (ternaire, argument
+	 * natif) changeraient le résultat d'un élément mal typé dans du code qui compile déjà.
 	 */
-	public static boolean writesObjectForTypedDestination(MainLeekBlock mainblock, Expression value, Type type) {
+	public static boolean convertsForTypedDestination(MainLeekBlock mainblock, Expression value, Type type) {
+		if (value.hasObjectJavaResult()) return true;
 		return (LeekFunctionCall.callsArrayElement(value) || value.trim() instanceof LeekVariable v
 				&& (v.getVariableType() == VariableType.METHOD || v.getVariableType() == VariableType.STATIC_METHOD)
 				&& mainblock.getWordCompiler().getCurrentClassVariable() != null)
@@ -693,7 +709,7 @@ public class JavaWriter {
 		}
 		// Types identiques : la valeur s'écrit telle quelle, sauf un résultat Java en Object vers
 		// une destination typée, converti plus bas comme une valeur any.
-		if (convertsAsIs(value.getType(), type) && !(typed && (value.hasObjectJavaResult() || writesObjectForTypedDestination(mainblock, value, type)))) {
+		if (convertsAsIs(value.getType(), type) && !(typed && convertsForTypedDestination(mainblock, value, type))) {
 			value.writeJavaCode(mainblock, this, parenthesis);
 			return;
 		}

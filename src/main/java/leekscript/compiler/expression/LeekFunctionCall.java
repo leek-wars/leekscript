@@ -560,7 +560,7 @@ public class LeekFunctionCall extends Expression {
 			return bytecodeStaticMethod(writer, name, method.block, bytecodeArguments(mainblock, writer, true, true));
 		}
 		if (is_method) {
-			JExpr call = new JExpr.Call(writer.expr(mainblock, object), "u_" + field, bytecodeArguments(mainblock, writer, true, true));
+			JExpr call = new JExpr.Call(writer.castReceiver(mainblock, object), "u_" + field, bytecodeArguments(mainblock, writer, true, true));
 			if (object.getType() instanceof ParameterizedClassType && functionType instanceof FunctionType ft && ft.returnType().containsTypeVariable()
 					&& this.type != Type.ANY && this.type != Type.VOID) {
 				call = new JExpr.Cast(writer.javaClass(this.type), call);
@@ -883,7 +883,7 @@ public class LeekFunctionCall extends Expression {
 						&& this.type != Type.ANY && this.type != Type.VOID) {
 					openGenericReturnCast(mainblock, writer);
 				}
-				object.writeJavaCode(mainblock, writer, true);
+				writer.writeCastReceiver(mainblock, object);
 				writer.addCode(".u_" + field + "(");
 				addComma = false;
 				typedArguments = true;

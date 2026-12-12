@@ -251,6 +251,29 @@ public class TestFunction extends TestCommon {
 		code_v2_4("var u = [function(c) { return 12 }] Array<Function<integer => string?>> t = u var g = function(integer c) => string? { return t[0](c) } return g(5)").equals("12");
 		code_v4_("global Array<Function<integer => boolean>> t = [function(integer c) { return c > 2 }] function f(integer c) => boolean? { return t[0](c) } return f(5)").equals("true");
 		code_v4_("Array<Function<integer? => boolean>> t = [function(integer? c) { return c == 3 }] var f = function(integer? c) { boolean? r = null r = t[0](c) return r } return f(3)").equals("true");
+		// Strict : le type de l'appel n'est plus nullable, ses usages natifs le convertissent aussi
+		code_strict_v4_("Array<Function<integer => boolean>> t = [function(integer c) { return c > 2 }] boolean b = false b = t[0](5) return b").equals("true");
+		code_strict_v4_("Array<Function<integer => boolean>> t = [function(integer c) { return c > 2 }] if (t[0](5)) return 1 return 0").equals("1");
+		code_strict_v4_("Array<Function<integer => boolean>> t = [function(integer c) { return c > 2 }] return !t[0](5)").equals("false");
+		code_strict_v4_("Array<Function<integer => integer>> t = [function(integer c) { return c + 2 }] return t[0](5) + 1").equals("8");
+		code_strict_v4_("Array<Function<integer => integer>> t = [function(integer c) { return c + 2 }] integer x = 1 x += t[0](5) return x").equals("8");
+		code_strict_v4_("Array<Function<integer => integer?>> t = [function(integer c) { return null }] return t[0](5) ?? 3").equals("3");
+		code_strict_v4_("Array<Function<integer => integer>> t = [function(integer c) { return c + 2 }] global g = 0 g = t[0](5) return g").equals("7");
+		code_strict_v4_("Array<Function<integer => Array<integer>>> t = [function(integer c) { return [c] }] return t[0](5)[0]").equals("5");
+		code_strict_v4_("class A { x = 4 } Array<Function<integer => A>> t = [function(integer c) { return new A() }] return t[0](5).x").equals("4");
+		// v1-4 : le ternaire casté et le receveur d'une native gardent leur Java, élément mal typé compris
+		code_strict_v4("Array<Function<integer => integer>> t = [function(integer c) { return c + 2 }] integer x = true ? t[0](5) : 0 return x").equals("7");
+		code_strict_v4("Array<Function<integer => Array>> t = [function(integer c) { return [1, 2] }] return count(t[0](5))").equals("2");
+		code_strict_v4_("class A { m() { return 7 } } Array<Function<integer => A>> t = [function(integer c) { return new A() }] return t[0](5).m()").equals("7");
+		code_strict_v4_("Array<integer> a = [0] Array<Function<integer => Array<integer>>> t = [function(integer c) { return a }] t[0](5)[0] = 9 return a").equals("[9]");
+		code_strict_v4_("Map<string, integer> m = ['a': 1] Array<Function<integer => Map<string, integer>>> t = [function(integer c) { return m }] t[0](5)['a'] = 3 return [t[0](5)['a'], m]").equals("[3, [\"a\" : 3]]");
+		code_strict_v4_("class A { x = 4 } A a = new A() Array<Function<integer => A>> t = [function(integer c) { return a }] t[0](5).x = 8 return a.x").equals("8");
+		code_strict_v5_("Array<Function<integer => integer>> t = [function(integer c) { return c }] Array<integer> a = [t[0](5), 1] return a").equals("[5, 1]");
+		code_strict_v5_("Array<Function<integer => integer>> t = [function(integer c) { return c }] Array<real> a = [t[0](5)] return a").equals("[5.0]");
+		// v1-4 : `t[0](x) == t[1](x)` d'entiers compare deux références Java (comportement figé) ; la v5 compare les valeurs
+		code_strict_v4("Array<Function<integer => integer>> t = [function(integer c) { return c * 1000 }, function(integer c) { return c * 1000 }] return t[0](5) == t[1](5)").equals("false");
+		code_strict_v4_("Array<Function<integer => integer>> t = [function(integer c) { return c }, function(integer c) { return c }] return t[0](5) == t[1](5)").equals("true");
+		code_strict_v5_("Array<Function<integer => integer>> t = [function(integer c) { return c * 1000 }, function(integer c) { return c * 1000 }] return t[0](5) == t[1](5)").equals("true");
 	}
 
 	@Test

@@ -615,7 +615,7 @@ public class LeekObjectAccess extends Expression {
 			if (castTarget == null && resolvedOnClassType != null && resolvedOnClassType != ct) castTarget = resolvedOnClassType;
 			if (castTarget != null) return new JExpr.Cast(writer.typeNamed(castTarget.getJavaName(mainblock.getVersion())), writer.expr(mainblock, object));
 		}
-		return writer.expr(mainblock, object);
+		return writer.castReceiver(mainblock, object);
 	}
 
 	/** Le champ Java lu directement (`x` dans la classe, `o.x` sur un objet de classe connue), null sinon. */
@@ -1165,7 +1165,7 @@ public class LeekObjectAccess extends Expression {
 				return;
 			}
 		}
-		object.writeJavaCode(mainblock, writer, true);
+		writer.writeCastReceiver(mainblock, object);
 	}
 
 	public Token getLastToken() {
