@@ -1715,10 +1715,10 @@ public class LeekVariable extends Expression {
 	}
 
 	/**
-	 * Plus large que la règle des opérateurs simples (LeekExpression.bitResultType) : `x |= v`
-	 * sur un any passe par la variante any désormais, `x | v` reste sur 64 bits.
+	 * `x |= v` sur un any passe par la variante any dans toutes les versions ; `x | v` seulement
+	 * depuis la v5 (LeekExpression.bitResultType), il reste sur 64 bits avant.
 	 */
-	private static boolean mayBeBigInt(Type type) {
+	static boolean mayBeBigInt(Type type) {
 		return type == Type.ANY || type instanceof CompoundType ct && ct.getTypes().contains(Type.BIG_INT);
 	}
 

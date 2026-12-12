@@ -193,7 +193,7 @@ public class NumberClass {
 	}
 
 	public static long bitCount(AI ai, BigIntegerValue x) throws LeekRunException {
-		ai.ops(1 + x.bitLength() / 256); // O(n) sur le nombre de mots, comme xor
+		ai.ops(1 + x.bitLength() / 256); // O(n) sur le nombre de mots, mais sans allocation : mesuré bien moins cher que xor
 		return x.bitCount();
 	}
 
@@ -202,7 +202,7 @@ public class NumberClass {
 	}
 
 	public static long trailingZeros(AI ai, BigIntegerValue x) throws LeekRunException {
-		ai.ops(1 + x.bitLength() / 512); // scan des mots de poids faible, comme or
+		ai.ops(1 + x.bitLength() / 512); // scan des mots de poids faible, sans allocation
 		return x.getLowestSetBit();
 	}
 

@@ -45,6 +45,13 @@ public class BigIntegerValue extends Number implements LeekValue, Comparable<Big
 	// `n *= n` en boucle ne génère un nombre gigantesque qui ferait ramer le serveur.
 	public final static long MAX_BITLENGTH = 1L << 20;
 
+	// Coûts mesurés par rapport à une opération arithmétique ordinaire. Créer un
+	// big_integer alloue le BigInteger, son tableau de mots et le suivi RAM (~40 ops
+	// réelles quelle que soit la taille) ; une opération linéaire (& | ^ ~ + -) coûte
+	// ensuite 2 à 3,5 ops par mot de 64 bits, un décalage environ 0,5.
+	private final static int CREATION_OPS = 16;
+	private final static int OPS_PER_WORD = 3;
+
 	public BigIntegerValue(AI ai, String val, int radix) throws LeekRunException {
 		this.ai = ai;
 		checkDigits(val, radix);
@@ -78,14 +85,12 @@ public class BigIntegerValue extends Number implements LeekValue, Comparable<Big
 	}
 
 	public BigIntegerValue add(BigIntegerValue val) throws LeekRunException {
-		ops();
-		val.ops();
+		linearOps(val);
 		return new BigIntegerValue(ai, value.add(val.value));
 	}
 
 	public BigIntegerValue subtract(BigIntegerValue val) throws LeekRunException {
-		ops();
-		val.ops();
+		linearOps(val);
 		return new BigIntegerValue(ai, value.subtract(val.value));
 	}
 
@@ -96,19 +101,14 @@ public class BigIntegerValue extends Number implements LeekValue, Comparable<Big
 		// multiplication (sinon le calcul Java, très coûteux en CPU et en mémoire
 		// transitoire, aurait déjà eu lieu au moment de construire le résultat).
 		checkResultSize(bitsA + bitsB);
-		// Coût ~ produit des tailles en mots : borne haute du coût réel (Java reste
-		// sous-quadratique au-delà de quelques milliers de bits). Indispensable car un
-		// coût LINÉAIRE laissait `n *= n` (carrés successifs, taille qui double à chaque
-		// tour) atteindre des nombres de plusieurs centaines de Mo avant que la limite
-		// d'opérations ne réagisse.
+		// Coût quadratique (cf mulCost) : un coût linéaire laissait `n *= n` atteindre des
+		// nombres de plusieurs centaines de Mo avant que la limite d'opérations ne réagisse.
 		ai.ops(mulCost(bitsA, bitsB));
 		return new BigIntegerValue(ai, value.multiply(val.value));
 	}
 
 	public BigIntegerValue divide(BigIntegerValue val) throws LeekRunException {
-		// La division d'un grand nombre par un autre est aussi coûteuse qu'une
-		// multiplication : on la facture pareil (le résultat ne grandit pas).
-		ai.ops(mulCost(value.bitLength(), val.value.bitLength()));
+		ai.ops(divCost(val));
 		return new BigIntegerValue(ai, value.divide(val.value));
 	}
 
@@ -126,7 +126,7 @@ public class BigIntegerValue extends Number implements LeekValue, Comparable<Big
 		// base ∈ {-1, 0, 1} ou exposant ≤ 0 : résultat trivial (instantané), on garde
 		// le comportement existant (value.pow(exponent) lève si exponent < 0).
 		if (baseBits <= 1 || exponent <= 0) {
-			ops(1);
+			ai.ops(1);
 			return new BigIntegerValue(ai, value.pow(exponent));
 		}
 		// Taille du résultat ~ exponent * bits de la base. On refuse les résultats
@@ -148,7 +148,7 @@ public class BigIntegerValue extends Number implements LeekValue, Comparable<Big
 	}
 
 	public BigIntegerValue mod(BigIntegerValue m) throws LeekRunException {
-		ai.ops(mulCost(value.bitLength(), m.value.bitLength()));
+		ai.ops(divCost(m));
 		return new BigIntegerValue(ai, value.mod(m.value));
 	}
 
@@ -157,7 +157,7 @@ public class BigIntegerValue extends Number implements LeekValue, Comparable<Big
 	 * l'opérateur `%` sur les entiers. À distinguer de {@link #mod} (toujours positif).
 	 */
 	public BigIntegerValue remainder(BigIntegerValue m) throws LeekRunException {
-		ai.ops(mulCost(value.bitLength(), m.value.bitLength()));
+		ai.ops(divCost(m));
 		return new BigIntegerValue(ai, value.remainder(m.value));
 	}
 
@@ -172,25 +172,22 @@ public class BigIntegerValue extends Number implements LeekValue, Comparable<Big
 	}
 
 	public BigIntegerValue and(BigIntegerValue val) throws LeekRunException {
-		ops(value.bitLength() / 128);
-		val.ops(val.value.bitLength() / 128);
+		linearOps(val);
 		return new BigIntegerValue(ai, value.and(val.value));
 	}
 
 	public BigIntegerValue or(BigIntegerValue val) throws LeekRunException {
-		ops(value.bitLength() / 512);
-		val.ops(val.value.bitLength() / 512);
+		linearOps(val);
 		return new BigIntegerValue(ai, value.or(val.value));
 	}
 
 	public BigIntegerValue xor(BigIntegerValue val) throws LeekRunException {
-		ops(value.bitLength() / 256);
-		val.ops(val.value.bitLength() / 256);
+		linearOps(val);
 		return new BigIntegerValue(ai, value.xor(val.value));
 	}
 
 	public BigIntegerValue not() throws LeekRunException {
-		ops(value.bitLength() / 256);
+		ai.ops(linearCost(value.bitLength()));
 		return new BigIntegerValue(ai, value.not());
 	}
 
@@ -210,7 +207,7 @@ public class BigIntegerValue extends Number implements LeekValue, Comparable<Big
 		// min : n + 1 déborderait pour n = Long.MAX_VALUE
 		long bits = Math.max(value.bitLength(), Math.min(n, MAX_BITLENGTH) + 1);
 		checkResultSize(bits);
-		ai.ops(1 + (int) (bits / 128)); // reconstruit le tableau de mots du résultat, comme and
+		ai.ops(1 + 2 * words(bits)); // recopie le tableau de mots du résultat
 		return new BigIntegerValue(ai, val ? value.setBit((int) n) : value.clearBit((int) n));
 	}
 
@@ -349,7 +346,7 @@ public class BigIntegerValue extends Number implements LeekValue, Comparable<Big
 	}
 
 	public String toString(int radix) throws LeekRunException {
-		ops(2 + (int) Math.pow(value.bitLength(), 2) / 400 / radix);
+		ai.ops(2 + (int) Math.pow(value.bitLength(), 2) / 400 / radix + value.bitLength() / 1000);
 		return value.toString(radix);
 	}
 
@@ -381,33 +378,50 @@ public class BigIntegerValue extends Number implements LeekValue, Comparable<Big
 	 * écrit, qui détermine le coût — sinon deux écritures du même calcul se
 	 * facturent différemment.
 	 *
-	 * Seul un décalage vers la gauche fait grandir le nombre : lui seul est facturé
-	 * à l'amplitude, et lui seul peut dépasser la taille max. Le contrôle a lieu
+	 * Le coût suit la taille du résultat, qui est recopié mot à mot. Seul un
+	 * décalage vers la gauche peut dépasser la taille max. Le contrôle a lieu
 	 * AVANT le calcul Java, car le clamp de `AI.intShift` laisse passer des montants
 	 * de l'ordre de 2³¹, dont l'allocation (des centaines de Mo) aurait déjà eu lieu
 	 * au moment où le constructeur du résultat vérifie la taille.
 	 */
 	private void shiftOps(long shift) throws LeekRunException {
-		if (shift <= 0) { // décalage vers la droite : le résultat ne peut que rétrécir
-			ops(1);
-			return;
-		}
-		checkResultSize(value.bitLength() + shift);
-		ops(shift < 4000 ? 1 : (int) (shift / 2000));
+		long resultBits = Math.max(0, value.bitLength() + shift);
+		if (shift > 0) checkResultSize(resultBits); // à droite, le résultat ne fait que rétrécir
+		ai.ops(1 + words(resultBits));
 	}
 
 	/**
 	 * Coût d'une multiplication (ou division/modulo) de deux nombres de tailles
-	 * données, proportionnel au produit des tailles en mots de 64 bits. C'est une
-	 * borne HAUTE du coût réel (Java passe en Karatsuba/Toom-Cook au-delà de quelques
-	 * milliers de bits, donc moins cher), ce qui garantit qu'on ne sous-facture jamais.
-	 * Le facteur 8 laisse de la marge pour les usages légitimes (ex : exponentiation
-	 * modulaire sur quelques milliers de bits) tout en stoppant net les carrés successifs.
+	 * données, proportionnel au produit des tailles en mots de 64 bits : le coût
+	 * quadratique stoppe net les carrés successifs. Java passe en Karatsuba/Toom-Cook
+	 * au-delà de quelques milliers de bits, le coût réel y croît moins vite : facturé
+	 * ~1,4 fois le réel à 65 536 bits, mais encore sous le réel en dessous de
+	 * quelques milliers de bits, où l'allocation domine.
 	 */
 	private static long mulCost(long bitsA, long bitsB) {
 		long wa = Math.max(1, bitsA / 64);
 		long wb = Math.max(1, bitsB / 64);
-		return 1 + wa * wb / 8;
+		return 1 + wa * wb / 2;
+	}
+
+	/** Division ou reste : comme une multiplication, et au moins un parcours du dividende (petit diviseur). */
+	private long divCost(BigIntegerValue divisor) {
+		return Math.max(mulCost(value.bitLength(), divisor.value.bitLength()), linearCost(value.bitLength()));
+	}
+
+	/** Nombre de mots de 64 bits d'un nombre de `bits` bits. */
+	private static long words(long bits) {
+		return (bits + 63) >> 6;
+	}
+
+	/** Coût d'un parcours mot à mot d'un nombre de `bits` bits (& | ^ ~ + -). */
+	private static long linearCost(long bits) {
+		return 1 + OPS_PER_WORD * words(bits);
+	}
+
+	/** Opération qui parcourt les mots des deux opérandes. */
+	private void linearOps(BigIntegerValue val) throws LeekRunException {
+		ai.ops(linearCost(Math.max(value.bitLength(), val.value.bitLength())));
 	}
 
 	/** Refuse, AVANT le calcul, une opération qui produirait un nombre trop grand. */
@@ -427,16 +441,7 @@ public class BigIntegerValue extends Number implements LeekValue, Comparable<Big
 	/** Enregistre un nouveau big_integer : vérifie la taille puis facture ops + RAM. */
 	private void register() throws LeekRunException {
 		checkResultSize(value.bitLength());
-		ops(4);
+		ai.ops(CREATION_OPS); // la taille est facturée par l'opération qui produit le nombre
 		ai.allocateRAM(this, value.bitLength() / 64);
-	}
-
-	private void ops() throws LeekRunException {
-		ops(1);
-	}
-
-	private void ops(int nb) throws LeekRunException {
-		int size = (int) (value.bitLength() / 1000);
-		ai.ops(nb + size);
 	}
 }

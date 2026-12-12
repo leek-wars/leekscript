@@ -388,6 +388,68 @@ public class TestBigInt extends TestCommon {
 		code_v4_("var p = 20000 var m = -20000 big_integer x = 1L << 40000 var a = getOperations() var l = x >> p var b = getOperations() var r = x << m var c = getOperations() return l == r and (b - a) == (c - b)").equals("true");
 	}
 
+	/** Opérations de `expr` sur a et b, deux big_integer typés de `bits` bits (6 ops de mesure comprises). */
+	private static String bigOps(int bits, String expr) {
+		return "big_integer a = (1L << " + bits + ") - 12345L big_integer b = (1L << " + bits + ") - 6789L "
+			+ "var before = getOperations() var r = " + expr + " return getOperations() - before";
+	}
+
+	/**
+	 * Le coût suit la taille : une opération linéaire paie 3 ops par mot de 64 bits, un décalage
+	 * 1 op par mot du résultat, et chaque résultat 16 ops de création. Un masque
+	 * de 640 bits ne remplace plus pour rien une boucle sur dix entiers.
+	 */
+	@Test
+	public void testCostPerWord() throws Exception {
+		section("Coût par mot de 64 bits");
+		for (var op : new String[] { "a & b", "a | b", "a ^ b", "a + b", "a - b", "~a" }) {
+			// 6 + 1 + 3 × 10 mots + 16
+			code_v4_(bigOps(640, op)).equals("53");
+		}
+		// 6 + 1 + 3 × 1000 mots + 16
+		code_v4_(bigOps(64000, "a & b")).equals("3023");
+		code_v4_(bigOps(64000, "a + b")).equals("3023");
+		code_v4_(bigOps(64000, "a ^ b")).equals("3023");
+		// 6 + 1 + 11 (ou 10) mots du résultat + 16
+		code_v4_(bigOps(640, "a << 7")).equals("34");
+		code_v4_(bigOps(640, "a >> 7")).equals("33");
+		// 1 + 10 × 10 / 2, plus la création du résultat et la mesure
+		code_v4_(bigOps(640, "a * b")).equals("74");
+		// Diviser par un petit nombre parcourt quand même tout le dividende : 1 + 3 × 1000 mots, plus
+		// les créations du littéral 3L et du résultat
+		code_v4_(bigOps(64000, "a \\ 3L")).equals("3043");
+		code_v4_(bigOps(64000, "a % 3L")).equals("3043");
+		// Un petit big_integer reste bon marché
+		code_v4_(bigOps(60, "a | b")).equals("26");
+	}
+
+	/**
+	 * Deux variables non typées qui contiennent des big_integer : avant la v5, l'opération de bits
+	 * calcule sur 64 bits et tronque (comportement conservé) ; en v5 elle promeut à l'exécution.
+	 */
+	@Test
+	public void testBitOpsOnUntypedVariables() throws Exception {
+		section("Opérateurs de bits sur des variables non typées");
+		var setup = "var t = 1L << 100 var u = t + 5 ";
+		code_v4(setup + "return bitLength(t & u)").equals("0");
+		code_v5_(setup + "return bitLength(t & u)").equals("101");
+		code_v5_(setup + "return bitLength(t | u)").equals("101");
+		code_v5_(setup + "return bitLength(t ^ u)").equals("3");
+		code_v5_(setup + "return bitLength(t << 2)").equals("103");
+		code_v5_(setup + "return bitLength(u >> 1)").equals("100");
+		code_v5_(setup + "return ~t == -t - 1").equals("true");
+		code_v5_(setup + "return t \\ 2 == 1L << 99").equals("true");
+		// Des entiers ordinaires donnent toujours des entiers
+		code_v5_("var x = [12, 10] return [x[0] & x[1], x[0] | x[1], x[0] << 2, ~x[0]]").equals("[8, 14, 48, -13]");
+		code_v5_("function f(x) { return x & 1 } return [f(5), f(1L << 70)]").equals("[1, 0]");
+		// Le résultat d'une opération sur un non typé se range toujours dans un integer, un index, une native
+		code_v5_("function f(c) { integer x = c & 255 return x } return f(1000)").equals("232");
+		code_v5_("function f(c) { var t = [10, 20, 30] return t[c & 1] } return f(3)").equals("20");
+		code_v5_("function f(c) { return Math.abs(c >> 1) } return f(-8)").equals("4");
+		code_v5_("function f(c) => integer { return c | 1 } return f(4)").equals("5");
+		code_v5_("function f(c) { var s = 0 for (var i = 0; i < (c & 7); i++) s += i return s } return f(13)").equals("10");
+	}
+
 	@Test
 	public void testSortAndJson() throws Exception {
 		section("Tri par défaut (#bug : comparaison double lossy)");

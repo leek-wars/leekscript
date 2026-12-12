@@ -604,13 +604,16 @@ public class LeekExpression extends Expression {
 	 * Type d'une opération de bits ou d'une division entière (#bigint) : big_integer si un
 	 * opérande l'est, nullable compris (`m[k] | 1` sur une `Map<integer, big_integer>`) ;
 	 * `integer | big_integer` si un opérande est une union d'entiers qui en contient un, la
-	 * promotion se décidant au runtime ; integer sinon. Pas `any` ni `integer | real |
-	 * big_integer` (retour d'abs()…) : les promouvoir ferait passer par le runtime la plupart
-	 * des opérations de bits des IA (cf LeekVariable.mayBeBigInt, plus large pour `|=`).
+	 * promotion se décidant au runtime ; integer sinon. Avant la v5, `any` et `integer | real |
+	 * big_integer` (retour d'abs()…) restent sur 64 bits, ce qui tronque un big_integer ; en v5
+	 * ils passent par la variante runtime, plus lente mais juste.
 	 */
-	private static Type bitResultType(Type a, Type b) {
+	private static Type bitResultType(Type a, Type b, int version) {
 		if (a.assertNotNull() == Type.BIG_INT || b.assertNotNull() == Type.BIG_INT) return Type.BIG_INT;
-		if (isIntegerUnionWithBigInt(a) || isIntegerUnionWithBigInt(b)) return Type.INT_OR_BIG_INT;
+		boolean promoted = version >= 5
+			? LeekVariable.mayBeBigInt(a) || LeekVariable.mayBeBigInt(b)
+			: isIntegerUnionWithBigInt(a) || isIntegerUnionWithBigInt(b);
+		if (promoted) return Type.INT_OR_BIG_INT;
 		return Type.INT;
 	}
 
@@ -1821,14 +1824,14 @@ public class LeekExpression extends Expression {
 			type = Type.BOOL;
 		}
 		else if (mOperator == Operators.BITAND || mOperator == Operators.BITOR || mOperator == Operators.BITXOR || mOperator == Operators.INTEGER_DIVISION) {
-			type = bitResultType(mExpression1 != null ? mExpression1.getType() : Type.INT, mExpression2.getType());
+			type = bitResultType(mExpression1 != null ? mExpression1.getType() : Type.INT, mExpression2.getType(), compiler.getVersion());
 		}
 		else if (mOperator == Operators.SHIFT_LEFT || mOperator == Operators.SHIFT_RIGHT || mOperator == Operators.SHIFT_UNSIGNED_RIGHT) {
 			// le décalage suit le type de l'opérande gauche (le nombre décalé)
-			type = bitResultType(mExpression1 != null ? mExpression1.getType() : Type.INT, Type.INT);
+			type = bitResultType(mExpression1 != null ? mExpression1.getType() : Type.INT, Type.INT, compiler.getVersion());
 		}
 		else if (mOperator == Operators.BITNOT) {
-			type = bitResultType(mExpression2.getType(), Type.INT);
+			type = bitResultType(mExpression2.getType(), Type.INT, compiler.getVersion());
 		}
 		else if (mOperator == Operators.COALESCE) {
 			var leftType = mExpression1.getType();
