@@ -99,7 +99,7 @@ public class LeekTernaire extends LeekExpression {
 		return branchesType(type1, type2);
 	}
 
-	private static Type branchesType(Type type1, Type type2) {
+	public static Type branchesType(Type type1, Type type2) {
 		return Type.compound(type1 == Type.VOID ? Type.NULL : type1, type2 == Type.VOID ? Type.NULL : type2);
 	}
 

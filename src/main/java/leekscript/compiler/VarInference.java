@@ -463,31 +463,37 @@ public final class VarInference {
 	}
 
 	/**
-	 * Le type qu'aurait `e` sans l'inférence : celui que l'analyse lui donne, sauf dans un arbre exact qui
-	 * lit une variable inférée, où la variable vaut `any` et le calcul suit les règles de l'analyse
-	 * (`any + integer` = `any`, mais `/` rend un real et `\\` ou les bits un integer quoi qu'il arrive).
+	 * Le type qu'aurait `e` sans l'inférence : celui que l'analyse lui donne, sauf dans un arbre de calcul qui
+	 * lit une variable inférée, où la variable vaut `any` et le type de chaque opération est recalculé par
+	 * les mêmes règles que l'analyse (LeekExpression.analyze, LeekTernaire.analyze) : `any + integer` vaut
+	 * `any`, `string + any` vaut `string`, `/` rend un real et `\\` ou les bits un integer quoi qu'il arrive.
 	 */
 	public Type baselineType(Expression e) {
-		if (candidates.isEmpty()) return e.getType();
+		if (candidates.isEmpty() || !readsInferred(e)) return e.getType();
+		var t = e.trim();
+		if (t instanceof LeekVariable) return Type.ANY;
+		if (t instanceof LeekTernaire x) return LeekTernaire.branchesType(baselineType(x.getExpression1()), baselineType(x.getExpression2()));
+		var x = (LeekExpression) t;
+		return switch (x.getOperator()) {
+			case Operators.ADD -> baselineType(x.getExpression1()).add(baselineType(x.getExpression2()));
+			case Operators.MINUS -> baselineType(x.getExpression1()).sub(baselineType(x.getExpression2()));
+			case Operators.MULTIPLIE, Operators.MODULUS -> baselineType(x.getExpression1()).mul(baselineType(x.getExpression2()));
+			case Operators.UNARY_MINUS, Operators.INCREMENT, Operators.DECREMENT, Operators.PRE_INCREMENT, Operators.PRE_DECREMENT -> baselineType(x.getExpression2());
+			// `/` (real), `\\` et les bits (integer) : leur type ne dépend pas d'une opérande `any`
+			default -> e.getType();
+		};
+	}
+
+	/** L'arbre de calcul de `e` lit-il une variable inférée ? */
+	private boolean readsInferred(Expression e) {
+		if (e == null) return false;
 		var t = e.trim();
 		if (t instanceof LeekVariable v) {
 			var c = candidate(v);
-			return c != null && c.type != null ? Type.ANY : e.getType();
+			return c != null && c.type != null;
 		}
-		if (t instanceof LeekTernaire x) {
-			return baselineType(x.getExpression1()) == Type.ANY || baselineType(x.getExpression2()) == Type.ANY ? Type.ANY : e.getType();
-		}
-		if (t instanceof LeekExpression x) {
-			switch (x.getOperator()) {
-				case Operators.ADD, Operators.MINUS, Operators.MULTIPLIE, Operators.MODULUS, Operators.UNARY_MINUS,
-					Operators.INCREMENT, Operators.DECREMENT, Operators.PRE_INCREMENT, Operators.PRE_DECREMENT -> {
-					if (x.getExpression1() != null && baselineType(x.getExpression1()) == Type.ANY) return Type.ANY;
-					if (x.getExpression2() != null && baselineType(x.getExpression2()) == Type.ANY) return Type.ANY;
-				}
-				default -> {}
-			}
-		}
-		return e.getType();
+		if (t instanceof LeekTernaire x) return readsInferred(x.getExpression1()) || readsInferred(x.getExpression2());
+		return t instanceof LeekExpression x && transparent(x.getOperator()) && (readsInferred(x.getExpression1()) || readsInferred(x.getExpression2()));
 	}
 
 	/* ---------- Utilitaires ---------- */

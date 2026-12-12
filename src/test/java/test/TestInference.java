@@ -268,6 +268,24 @@ public class TestInference extends TestCommon {
 		assertTrue(ret.contains("private Object f_f("), ret);
 	}
 
+	private static String diagnosticsOf(String code) throws Exception {
+		var file = new leekscript.compiler.AIFile("<inference>", code, 0, 5, -1, false);
+		file.setRootClass("AI");
+		file.setJavaClass("AI_inference");
+		new leekscript.compiler.IACompiler().compile(file, new leekscript.compiler.Options(5, false, false, true, null, true), true);
+		var out = new StringBuilder();
+		for (var e : file.getErrors()) out.append(e.toJSON()).append('\n');
+		return out.toString();
+	}
+
+	@Test
+	public void testVarInference_diagnostics() throws Exception {
+		// Les messages gardent le type d'avant l'inférence : `any` pour la variable inférée, `string` pour
+		// `'s' + d` (d dynamique), comme sans inférence
+		var d = diagnosticsOf("var x = 3 var d = 0 d = 'a' var b = x < 'z' return true | ('s' + d)");
+		assertTrue(d.contains("[\"<\",\"any\",\"string\"]") && d.contains("[\"|\",\"boolean\",\"string\"]"), d);
+	}
+
 	@Test
 	public void testVarInference_semantics() throws Exception {
 		section("Var inference — mêmes résultats et opérations (non strict v5)");
