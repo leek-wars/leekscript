@@ -80,7 +80,7 @@ public final class ConstantFolder {
 	 * Littéral direct : nombre, chaîne, booléen, null, ou moins unaire sur un
 	 * nombre. Ne suit aucun champ (utilisé pour qualifier un initialiseur).
 	 */
-	private static Expression directLiteral(Expression expr) {
+	public static Expression directLiteral(Expression expr) {
 		if (expr instanceof LeekNumber || expr instanceof LeekString || expr instanceof LeekBoolean || expr instanceof LeekNull) {
 			return expr;
 		}

@@ -63,7 +63,6 @@ public class ClassLeekValue extends FunctionLeekValue<Object> {
 	public HashMap<String, Object> genericMethods = new HashMap<>();
 	public HashMap<String, ClassStaticMethod> staticMethods = new HashMap<>();
 	public HashMap<String, Object> genericStaticMethods = new HashMap<>();
-	public FunctionLeekValue initFields = null;
 	public Class<?> clazz;
 	// Le constructeur Java de la classe (paramètre : son propriétaire), cherché une fois : getConstructor
 	// refait une recherche par réflexion et copie un Constructor à chaque appel, soit à chaque `new`

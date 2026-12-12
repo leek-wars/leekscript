@@ -787,20 +787,32 @@ public class FunctionBlock extends AbstractLeekBlock implements Annotatable, Tes
 		int count = countParameters();
 		var parameters = bytecodeParameters(writer, count);
 		var returnClass = writer.primitiveClass(type.returnType());
-		var runParams = List.<Class<?>>of(leekscript.runner.AI.class, Object.class, Object[].class);
-		return writer.anonymous(leekscript.runner.values.FunctionLeekValue.class, List.of(JExpr.of(count), JExpr.of("#Function " + getName())),
-			List.of(new BytecodeWriter.AnonymousMethod("run", java.lang.classfile.ClassFile.ACC_PUBLIC | java.lang.classfile.ClassFile.ACC_VARARGS, runParams, Object.class, () -> {
-				var values = new JExpr.Read(new BytecodeWriter.LocalVar(3, Object[].class, "values"));
-				var args = new ArrayList<JExpr>();
-				for (int a = 0; a < count; a++) {
-					JExpr given = new JExpr.ArrayGet(values, JExpr.of(a));
-					if (type != Type.ANY) given = new JExpr.Cast(writer.typeNamed(type.getArgument(a).getJavaName(version)), given);
-					var fallback = defaultValues.get(a) != null ? writer.compileDefaultValue(mainblock, a, defaultValues.get(a), type.getArgument(a)) : writer.defaultValue(type.getArgument(a));
-					var length = new JExpr.ArrayLength(values);
-					args.add(new JExpr.Cond(new JExpr.Binary(">", length, JExpr.of(a)), given, fallback));
-				}
-				writer.emitReturn(new JExpr.Self("f_" + getInternalName(), parameters, returnClass, args), Object.class);
-			})));
+		var name = "#Function " + getName();
+		Runnable body = () -> {
+			var values = new JExpr.Read(new BytecodeWriter.LocalVar(3, Object[].class, "values"));
+			var args = new ArrayList<JExpr>();
+			for (int a = 0; a < count; a++) {
+				JExpr given = new JExpr.ArrayGet(values, JExpr.of(a));
+				if (type != Type.ANY) given = new JExpr.Cast(writer.typeNamed(type.getArgument(a).getJavaName(version)), given);
+				var fallback = defaultValues.get(a) != null ? writer.compileDefaultValue(mainblock, a, defaultValues.get(a), type.getArgument(a)) : writer.defaultValue(type.getArgument(a));
+				var length = new JExpr.ArrayLength(values);
+				args.add(new JExpr.Cond(new JExpr.Binary(">", length, JExpr.of(a)), given, fallback));
+			}
+			writer.emitReturn(new JExpr.Self("f_" + getInternalName(), parameters, returnClass, args), Object.class);
+		};
+		// (une valeur par défaut qui n'est pas un littéral pourrait écrire une classe ou lire l'état du bloc : à part)
+		return literalDefaults() ? writer.functionValue(count, name, leekscript.compiler.SharedFunctions.functionValueBytes(count), body) : writer.anonymousFunctionValue(count, name, body);
+	}
+
+	/**
+	 * Les valeurs par défaut des paramètres sont toutes absentes ou des littéraux (null, nombre, chaîne,
+	 * booléen, nombre négatif) : la valeur fonction peut être partagée, son corps s'écrivant plus tard.
+	 */
+	private boolean literalDefaults() {
+		for (var value : defaultValues) {
+			if (value != null && leekscript.compiler.expression.ConstantFolder.directLiteral(value) == null) return false;
+		}
+		return true;
 	}
 
 	/** Une méthode `f_<nom>` par arité, et les variantes monomorphisées, pour le backend bytecode. */
@@ -915,7 +927,18 @@ public class FunctionBlock extends AbstractLeekBlock implements Annotatable, Tes
 	public void compileAnonymousFunction(MainLeekBlock mainblock, JavaWriter writer) {
 		// Une fonction déclarée a un nom : on le transmet à la valeur fonction pour que
 		// `string(f)` affiche `#Function f` et non `#Anonymous Function`.
+		if (literalDefaults()) {
+			writer.addSharedFunction(countParameters(), "#Function " + getName(), leekscript.compiler.SharedFunctions.functionValueBytes(countParameters()), () -> writeFunctionValueReturn(mainblock, writer));
+			return;
+		}
 		writer.addCode("new FunctionLeekValue(" + this.countParameters() + ", \"#Function " + this.getName() + "\") { public Object run(AI ai, Object thiz, Object... values) throws LeekRunException {");
+		writeFunctionValueReturn(mainblock, writer);
+		writer.addLine("");
+		writer.addLine("}}");
+	}
+
+	/** `return f_<nom>(values[0] ou son défaut, …);` du run de la valeur fonction, sur une seule ligne (cf JavaWriter.addSharedFunction). */
+	private void writeFunctionValueReturn(MainLeekBlock mainblock, JavaWriter writer) {
 		writer.addCode("return f_" + getInternalName() + "(");
 		for (int a = 0; a < this.countParameters(); ++a) {
 			if (a > 0) writer.addCode(", ");
@@ -926,9 +949,9 @@ public class FunctionBlock extends AbstractLeekBlock implements Annotatable, Tes
 				writer.addCode(this.type.getArgument(a).getDefaultValue(writer, mainblock.getVersion()));
 			}
 		}
-		writer.addLine(");");
-		writer.addLine("}}");
+		writer.addCode(");");
 	}
+
 
 	public boolean isReference(int i) {
 		return mReferences.get(i);

@@ -260,6 +260,98 @@ public class BytecodeWriter {
 		innerClasses.computeIfAbsent(desc, k -> new ArrayList<>()).add(info);
 	}
 
+	/**
+	 * Les FunctionLeekValue sans capture de la classe racine (enveloppes des méthodes de classe, valeurs
+	 * des fonctions) : chacune est un cas du `run` d'une classe `<racine>$Fn<k>` partagée, choisi par son
+	 * numéro, plutôt qu'une classe anonyme à elle (cf SharedFunctions pour le découpage en groupes).
+	 */
+	private final leekscript.compiler.SharedFunctions<Runnable> sharedFunctions = new leekscript.compiler.SharedFunctions<>();
+	private final ArrayList<ClassDesc> sharedFunctionClasses = new ArrayList<>();
+	/** Les classes partagées sont écrites : plus de valeur fonction partagée après. */
+	private boolean sharedFunctionsWritten = false;
+
+	/** Les paramètres de `FunctionLeekValue.run(ai, thiz, values)`. */
+	private static final List<Class<?>> RUN_PARAMETERS = List.of(leekscript.runner.AI.class, Object.class, Object[].class);
+
+	/**
+	 * Une FunctionLeekValue `(count, name)` dont `run(ai, thiz, values)` est `body`, qui ne lit que ses
+	 * paramètres : un cas d'une classe partagée de la classe racine (`cost` estime sa taille en octets de
+	 * bytecode, cf SharedFunctions). JavaWriter partage les mêmes valeurs : hors de la classe racine, ou
+	 * après l'écriture des classes partagées, le backend renonce (le programme passe par javac).
+	 */
+	public JExpr functionValue(int count, String name, int cost, Runnable body) {
+		if (context != aiContext || sharedFunctionsWritten) throw new Unsupported("valeur fonction partagée hors de la classe racine");
+		var slot = sharedFunctions.add(cost, body);
+		if (slot.group() == sharedFunctionClasses.size()) {
+			var desc = ClassDesc.of(aiContext.desc.displayName() + "$" + leekscript.compiler.SharedFunctions.className(slot.group()));
+			sharedFunctionClasses.add(desc);
+			registerInnerClass(desc, JTypes.desc(leekscript.runner.values.FunctionLeekValue.class), aiContext.desc,
+				leekscript.compiler.SharedFunctions.className(slot.group()), java.lang.classfile.ClassFile.ACC_FINAL);
+		}
+		return new JExpr.NewInner(sharedFunctionClasses.get(slot.group()), List.of(int.class, String.class, int.class), List.of(JExpr.of(count), JExpr.of(name), JExpr.of(slot.id())), leekscript.runner.values.FunctionLeekValue.class);
+	}
+
+	/** Une FunctionLeekValue `(count, name)` dans sa propre classe anonyme, dont `run(ai, thiz, values)` est `body`. */
+	public JExpr anonymousFunctionValue(int count, String name, Runnable body) {
+		return anonymous(leekscript.runner.values.FunctionLeekValue.class, List.of(JExpr.of(count), JExpr.of(name)),
+			List.of(new AnonymousMethod("run", java.lang.classfile.ClassFile.ACC_PUBLIC | java.lang.classfile.ClassFile.ACC_VARARGS, RUN_PARAMETERS, Object.class, body)));
+	}
+
+	/**
+	 * Écrit les classes partagées de functionValue, juste après le constructeur de la classe racine (qui
+	 * crée les dernières valeurs fonction) : avant les tables qui se remplissent en écrivant du code
+	 * (constantes en cache de <clinit>, accesseurs, enveloppes génériques, `$link`).
+	 */
+	public void writeSharedFunctions() {
+		sharedFunctionsWritten = true;
+		var superclass = leekscript.runner.values.FunctionLeekValue.class;
+		var superDesc = JTypes.desc(superclass);
+		var groups = sharedFunctions.take();
+		for (int k = 0; k < groups.size(); k++) {
+			var group = groups.get(k);
+			var desc = sharedFunctionClasses.get(k);
+			var shared = new ClassContext(desc, superclass, superclass, aiContext);
+			shared.captures = new java.util.LinkedHashMap<>();
+			var bytes = classFile.build(desc, clb -> inClass(shared, clb, () -> {
+				clb.withFlags(java.lang.classfile.ClassFile.ACC_SUPER | java.lang.classfile.ClassFile.ACC_FINAL);
+				clb.withSuperclass(superDesc);
+				clb.withField("this$0", aiContext.desc, java.lang.classfile.ClassFile.ACC_FINAL | java.lang.classfile.ClassFile.ACC_SYNTHETIC);
+				clb.withField("id", ConstantDescs.CD_int, java.lang.classfile.ClassFile.ACC_PRIVATE | java.lang.classfile.ClassFile.ACC_FINAL);
+				writeMethod("run", java.lang.classfile.ClassFile.ACC_PUBLIC | java.lang.classfile.ClassFile.ACC_VARARGS, RUN_PARAMETERS, Object.class, () -> {
+					var cases = new ArrayList<SwitchCase>();
+					for (int i = 0; i < group.size(); i++) cases.add(SwitchCase.of(i, newLabel()));
+					var otherwise = newLabel();
+					cb.aload(0);
+					cb.getfield(desc, "id", ConstantDescs.CD_int);
+					intSwitch(cases, otherwise);
+					for (int i = 0; i < group.size(); i++) {
+						bind(cases.get(i).target());
+						group.get(i).run();
+						if (method.alive) throw new Unsupported("fin d'une fonction partagée atteignable");
+					}
+					bind(otherwise);
+					emitReturn(JExpr.nul(), Object.class);
+				});
+				if (!shared.captures.isEmpty()) throw new Unsupported("capture dans une fonction partagée");
+				clb.withMethodBody(ConstantDescs.INIT_NAME, MethodTypeDesc.of(ConstantDescs.CD_void, aiContext.desc, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_int), 0, code -> {
+					code.aload(0);
+					code.aload(1);
+					code.putfield(desc, "this$0", aiContext.desc);
+					code.aload(0);
+					code.iload(4);
+					code.putfield(desc, "id", ConstantDescs.CD_int);
+					code.aload(0);
+					code.iload(2);
+					code.aload(3);
+					code.invokespecial(superDesc, ConstantDescs.INIT_NAME, MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_int, ConstantDescs.CD_String));
+					code.return_();
+				});
+				finishClass(clb, desc);
+			}));
+			classes.put(desc.displayName(), bytes);
+		}
+	}
+
 	/** Les attributs de nid et de classes internes de la classe `desc`, à la fin de son écriture. */
 	public void finishClass(java.lang.classfile.ClassBuilder builder, ClassDesc desc) {
 		var inner = innerClasses.get(desc);

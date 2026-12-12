@@ -1308,6 +1308,7 @@ public class MainLeekBlock extends AbstractLeekBlock {
 					cb.invokespecial(moduleDesc, java.lang.constant.ConstantDescs.INIT_NAME, java.lang.constant.MethodTypeDesc.of(java.lang.constant.ConstantDescs.CD_void, aiDesc, java.lang.constant.ConstantDescs.CD_String));
 					writer.emitFieldInitializers();
 				});
+				writer.writeSharedFunctions();
 				leekscript.compiler.bytecode.GenericFunctions.write(clb, writer);
 				leekscript.compiler.bytecode.DispatchFunctions.write(clb, writer);
 				leekscript.compiler.bytecode.DispatchFunctions.writeFields(clb, writer);
@@ -1459,6 +1460,7 @@ public class MainLeekBlock extends AbstractLeekBlock {
 		mJavaFunctionValues.put(writer.getModule(), new ArrayList<>(writer.stableOrder(writer.anonymousUserFunctions, FunctionBlock::getInternalName)));
 		mJavaSystemFunctionValues.put(writer.getModule(), new ArrayList<>(writer.stableOrder(writer.anonymousSystemFunctions, leekscript.compiler.bytecode.GenericFunctions::valueField)));
 		writer.writeMatchTempFields();
+		writer.writeSharedFunctions();
 		writer.writeModuleEnd(this);
 		writer.addLine("}");
 	}

@@ -430,11 +430,12 @@ public class PackageCache {
 		return leekscript.runner.SourceLines.rootClass(className);
 	}
 
-	// Classe anonyme ou locale (`Foo$1`) : personne d'autre ne la nomme, et leur numérotation
-	// bouge avec le corps des méthodes
+	// Classe anonyme ou locale (`Foo$1`), ou classe des valeurs fonction partagées (`Foo$Fn0`, cf
+	// SharedFunctions) : personne d'autre ne la nomme, et leur numérotation bouge avec le corps des méthodes
 	private static boolean isAnonymous(String className) {
 		int last = className.lastIndexOf('$');
-		return last >= 0 && last + 1 < className.length() && Character.isDigit(className.charAt(last + 1));
+		if (last < 0 || last + 1 >= className.length()) return false;
+		return Character.isDigit(className.charAt(last + 1)) || SharedFunctions.isClassName(className.substring(last + 1));
 	}
 
 	/**

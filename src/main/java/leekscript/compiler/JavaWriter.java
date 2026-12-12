@@ -256,6 +256,43 @@ public class JavaWriter {
 		mCode.append(datas);
 	}
 
+	// Les FunctionLeekValue sans capture de la classe : le Java du corps de chacune (cf SharedFunctions)
+	private final SharedFunctions<String> sharedFunctions = new SharedFunctions<>();
+
+	/**
+	 * `new Fn<k>(count, name, id)` : une FunctionLeekValue dont `run(ai, thiz, values)` est le Java que
+	 * `body` écrit (instructions qui se terminent toutes par un return, sur une ligne sans repère) ;
+	 * `cost` estime la taille de son cas en octets de bytecode.
+	 */
+	public void addSharedFunction(int count, String name, int cost, Runnable body) {
+		int start = mCode.length(), line = mLine;
+		body.run();
+		if (mLine != line) throw new IllegalStateException("fonction partagée sur plusieurs lignes");
+		var slot = sharedFunctions.add(cost, mCode.substring(start));
+		mCode.setLength(start);
+		addCode("new " + SharedFunctions.className(slot.group()) + "(" + count + ", \"" + name + "\", " + slot.id() + ")");
+	}
+
+	/** Les classes `Fn<k>` de addSharedFunction, en fin de classe. */
+	public void writeSharedFunctions() {
+		var groups = sharedFunctions.take();
+		for (int k = 0; k < groups.size(); k++) {
+			var name = SharedFunctions.className(k);
+			addLine("final class " + name + " extends FunctionLeekValue {");
+			addLine("private final int id;");
+			addLine(name + "(int count, String name, int id) { super(count, name); this.id = id; }");
+			addLine("public Object run(AI ai, Object thiz, Object... values) throws LeekRunException {");
+			addLine("switch (id) {");
+			var group = groups.get(k);
+			for (int i = 0; i < group.size(); i++) {
+				addLine("case " + i + ": { " + group.get(i) + " }");
+			}
+			addLine("}");
+			addLine("return null;");
+			addLine("}}");
+		}
+	}
+
 	public AICode getCode() {
 		var code = new AICode(mCode.toString(), mLinesFile.toString(), mLines, mFilesList);
 		for (var writer : getModuleWriters()) {
@@ -1214,25 +1251,27 @@ public class JavaWriter {
 	public void writeAnonymousSystemFunctions(MainLeekBlock block) {
 
 		for (var function : stableOrder(anonymousSystemFunctions, f -> f.getStandardClass() + "_" + f.getName())) {
-			addLine("private FunctionLeekValue " + function.getStandardClass() + "_" + function.getName() + " = new FunctionLeekValue(" + function.getVersions()[0].arguments.length + ", \"#Function " + function.getName() + "\") { public Object run(AI ai, Object thiz, Object... values) throws LeekRunException {");
-			if (operationsEnabled && function.getOperations() >= 0) {
-				addLine("ops(" + function.getOperations() + ");");
-			}
 			// Une enveloppe par groupe de versions (cf CallableVersion.valueGroups), choisie par le nombre d'arguments
 			var groups = CallableVersion.valueGroups(function.getVersions());
-			if (groups.size() > 1) {
-				for (var group : groups) {
-					addCode("if (values.length == " + group.get(0).arguments.length + ") return " + function.getStandardClass() + "_" + CallableVersion.genericKey(group) + "(");
-					writeValueArguments(block, group.get(0).arguments.length);
-					addLine(");");
+			addCode("private FunctionLeekValue " + function.getStandardClass() + "_" + function.getName() + " = ");
+			addSharedFunction(function.getVersions()[0].arguments.length, "#Function " + function.getName(), leekscript.compiler.bytecode.GenericFunctions.valueBytes(groups), () -> {
+				if (operationsEnabled && function.getOperations() >= 0) {
+					addCode("ops(" + function.getOperations() + "); ");
 				}
-			}
-			var first = groups.get(0);
-			addCode("if (values.length < " + first.get(0).arguments.length + ") return null;");
-			addCode("return " + function.getStandardClass() + "_" + CallableVersion.genericKey(first) + "(");
-			writeValueArguments(block, first.get(0).arguments.length);
-			addLine(");");
-			addLine("}};");
+				if (groups.size() > 1) {
+					for (var group : groups) {
+						addCode("if (values.length == " + group.get(0).arguments.length + ") return " + function.getStandardClass() + "_" + CallableVersion.genericKey(group) + "(");
+						writeValueArguments(block, group.get(0).arguments.length);
+						addCode("); ");
+					}
+				}
+				var first = groups.get(0);
+				addCode("if (values.length < " + first.get(0).arguments.length + ") return null; ");
+				addCode("return " + function.getStandardClass() + "_" + CallableVersion.genericKey(first) + "(");
+				writeValueArguments(block, first.get(0).arguments.length);
+				addCode(");");
+			});
+			addLine(";");
 			addLine();
 		}
 	}

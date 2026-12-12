@@ -235,6 +235,7 @@ public final class BytecodeBackend {
 				for (var statement : writer.getConstructorStatements()) writer.emitStatement(statement);
 			});
 
+			writer.writeSharedFunctions();
 			GenericFunctions.write(clb, writer);
 			DispatchFunctions.write(clb, writer);
 			DispatchFunctions.writeFields(clb, writer);

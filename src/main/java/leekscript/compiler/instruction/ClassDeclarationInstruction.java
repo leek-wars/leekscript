@@ -1,5 +1,7 @@
 package leekscript.compiler.instruction;
 
+import leekscript.compiler.SharedFunctions;
+
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -48,7 +50,6 @@ import leekscript.runner.Final;
 import leekscript.runner.Private;
 import leekscript.runner.Protected;
 import leekscript.runner.values.ObjectVariableValue;
-import leekscript.runner.values.FunctionLeekValue;
 
 public class ClassDeclarationInstruction extends LeekInstruction implements leekscript.compiler.TypeParameterScope {
 
@@ -1266,29 +1267,6 @@ public class ClassDeclarationInstruction extends LeekInstruction implements leek
 			writer.addLine(className + ".setParent(" + (parent.internal ? "" : writer.ref(parent.getModule())) + parent.getClassName(mainblock) + ");");
 		}
 
-		writer.addCode(className + ".initFields = new FunctionLeekValue(0) {");
-		writer.addLine("public Object run(AI ai, Object u_this, Object... values) throws LeekRunException {");
-		ClassDeclarationInstruction current = this;
-		ArrayList<ClassDeclarationInstruction> classes = new ArrayList<>();
-		while (current != null) {
-			classes.add(current);
-			current = current.parent;
-		}
-		for (int i = classes.size() - 1; i >= 0; --i) {
-			// var clazz = classes.get(i);
-			// for (var field : clazz.fields.entrySet()) {
-				// writer.addCode("u_this.addField(" + writer.getAIThis() + ", \"" + field.getKey() + "\", ");
-				// if (field.getValue().expression != null) {
-				// 	field.getValue().expression.writeJavaCode(mainblock, writer);
-				// } else {
-				// 	writer.addCode("null");
-				// }
-				// writer.addLine(", AccessLevel." + field.getValue().level + ", " + field.getValue().isFinal + ");");
-			// }
-		}
-		writer.addLine("return null;");
-		writer.addLine("}};");
-
 		writeFields(mainblock, writer, className);
 
 		// Static methods
@@ -1296,15 +1274,16 @@ public class ClassDeclarationInstruction extends LeekInstruction implements leek
 			for (var version : method.getValue().entrySet()) {
 				String methodName = className + "_" + method.getKey() + "_" + version.getKey();
 				writer.addCode(className);
-				writer.addCode(".addStaticMethod(\"" + method.getKey() + "\", " + version.getKey() + ", new FunctionLeekValue(1, \"#Function " + token.getWord() + "." + method.getKey() + "\") { public Object run(AI ai, Object thiz, Object... args) throws LeekRunException { return " + methodName + "(");
-				int i = 0;
-				for (var a = 0; a < version.getKey(); ++a) {
-					if (i > 0) writer.addCode(", ");
-					writer.addCode("(" + version.getValue().block.getParametersDeclarations().get(a).getType().getJavaName(mainblock.getVersion()) + ") ");
-					writer.addCode("args[" + i + "]");
-					i++;
-				}
-				writer.addLine("); }}, AccessLevel." + version.getValue().level.name() + ");");
+				writer.addCode(".addStaticMethod(\"" + method.getKey() + "\", " + version.getKey() + ", ");
+				writer.addSharedFunction(1, "#Function " + token.getWord() + "." + method.getKey(), SharedFunctions.wrapperBytes(version.getKey()), () -> {
+					writer.addCode("return " + methodName + "(");
+					for (var a = 0; a < version.getKey(); ++a) {
+						if (a > 0) writer.addCode(", ");
+						writer.addCode("(" + version.getValue().block.getParametersDeclarations().get(a).getType().getJavaName(mainblock.getVersion()) + ") values[" + a + "]");
+					}
+					writer.addCode(");");
+				});
+				writer.addLine(", AccessLevel." + version.getValue().level.name() + ");");
 			}
 			writer.addCode(className);
 			writer.addLine(".addGenericStaticMethod(\"" + method.getKey() + "\");");
@@ -1314,15 +1293,16 @@ public class ClassDeclarationInstruction extends LeekInstruction implements leek
 		for (var method : methods.entrySet()) {
 			for (var version : method.getValue().entrySet()) {
 				writer.addCode(className);
-				writer.addLine(".addMethod(\"" + method.getKey() + "\", " + version.getKey() + ", new FunctionLeekValue(0, \"#Function " + token.getWord() + "." + method.getKey() + "\") { public Object run(AI ai, Object thiz, Object... args) throws LeekRunException {");
-				writer.addCode("return ((" + className + ") thiz).u_" + method.getKey() + "(");
-				int i = 0;
-				for (var a = 0; a < version.getKey(); ++a) {
-					if (a > 0) writer.addCode(", ");
-					writer.addCode("(" + version.getValue().block.getParametersDeclarations().get(a).getType().getJavaName(mainblock.getVersion()) + ") ");
-					writer.addCode("args[" + i++ + "]");
-				}
-				writer.addLine("); }}, AccessLevel." + version.getValue().level.name() + ");");
+				writer.addCode(".addMethod(\"" + method.getKey() + "\", " + version.getKey() + ", ");
+				writer.addSharedFunction(0, "#Function " + token.getWord() + "." + method.getKey(), SharedFunctions.wrapperBytes(version.getKey()), () -> {
+					writer.addCode("return ((" + className + ") thiz).u_" + method.getKey() + "(");
+					for (var a = 0; a < version.getKey(); ++a) {
+						if (a > 0) writer.addCode(", ");
+						writer.addCode("(" + version.getValue().block.getParametersDeclarations().get(a).getType().getJavaName(mainblock.getVersion()) + ") values[" + a + "]");
+					}
+					writer.addCode(");");
+				});
+				writer.addLine(", AccessLevel." + version.getValue().level.name() + ");");
 			}
 			writer.addCode(className);
 			writer.addLine(".addGenericMethod(\"" + method.getKey() + "\");");
@@ -1875,7 +1855,7 @@ public class ClassDeclarationInstruction extends LeekInstruction implements leek
 		mainblock.getWordCompiler().setCurrentClass(null);
 	}
 
-	/** defineClass_X : le parent, initFields, l'enregistrement des méthodes par des FunctionLeekValue anonymes. */
+	/** defineClass_X : le parent et l'enregistrement des méthodes (des FunctionLeekValue partagées, cf SharedFunctions). */
 	public void writeBytecodeDefine(MainLeekBlock mainblock, BytecodeWriter writer) {
 		int version = mainblock.getVersion();
 		var name = bytecodeName();
@@ -1887,10 +1867,6 @@ public class ClassDeclarationInstruction extends LeekInstruction implements leek
 				var parentValue = parent.internal ? new JExpr.Read(writer.member(new JExpr.This(), parent.getClassName(mainblock))) : new JExpr.Read(writer.field(parent.getModule(), parent.getClassName(mainblock)));
 				writer.emitStatement(new JExpr.Call(classValue, "setParent", List.of(parentValue)));
 			}
-			var runParams = List.<Class<?>>of(AI.class, Object.class, Object[].class);
-			var initFields = writer.anonymous(FunctionLeekValue.class, List.of(JExpr.of(0)), List.of(new BytecodeWriter.AnonymousMethod("run", ClassFile.ACC_PUBLIC | ClassFile.ACC_VARARGS, runParams, Object.class,
-				() -> writer.emitReturn(JExpr.nul(), Object.class))));
-			writer.emitStatement(new JExpr.Assign(new BytecodeWriter.MemberVar(classValue, ClassLeekValue.class, "initFields", FunctionLeekValue.class), initFields));
 			var args = new JExpr.Read(new BytecodeWriter.LocalVar(3, Object[].class, "args"));
 			var thiz = new JExpr.Read(new BytecodeWriter.LocalVar(2, Object.class, "thiz"));
 			for (var method : staticMethods.entrySet()) {
@@ -1898,14 +1874,15 @@ public class ClassDeclarationInstruction extends LeekInstruction implements leek
 					var block = v.getValue().block;
 					var params = bytecodeParameters(mainblock, writer, block, v.getKey());
 					var returnClass = writer.primitiveClass(block.getType().returnType());
-					var function = writer.anonymous(FunctionLeekValue.class, List.of(JExpr.of(1), JExpr.of("#Function " + token.getWord() + "." + method.getKey())),
-						List.of(new BytecodeWriter.AnonymousMethod("run", ClassFile.ACC_PUBLIC | ClassFile.ACC_VARARGS, runParams, Object.class, () -> {
-							var callArgs = new ArrayList<JExpr>();
-							for (int a = 0; a < v.getKey(); a++) {
-								callArgs.add(new JExpr.Cast(writer.typeNamed(block.getParametersDeclarations().get(a).getType().getJavaName(version)), new JExpr.ArrayGet(args, JExpr.of(a))));
-							}
-							writer.emitReturn(new JExpr.Self(name + "_" + method.getKey() + "_" + v.getKey(), params, returnClass, callArgs), Object.class);
-						})));
+					Runnable body = () -> {
+						var callArgs = new ArrayList<JExpr>();
+						for (int a = 0; a < v.getKey(); a++) {
+							callArgs.add(new JExpr.Cast(writer.typeNamed(block.getParametersDeclarations().get(a).getType().getJavaName(version)), new JExpr.ArrayGet(args, JExpr.of(a))));
+						}
+						writer.emitReturn(new JExpr.Self(name + "_" + method.getKey() + "_" + v.getKey(), params, returnClass, callArgs), Object.class);
+					};
+					var functionName = "#Function " + token.getWord() + "." + method.getKey();
+					var function = writer.functionValue(1, functionName, SharedFunctions.wrapperBytes(v.getKey()), body);
 					writer.emitStatement(new JExpr.Call(classValue, "addStaticMethod", List.of(JExpr.of(method.getKey()), JExpr.of(v.getKey()), function, new JExpr.GetStatic(AccessLevel.class, v.getValue().level.name()))));
 				}
 				writer.emitStatement(new JExpr.Call(classValue, "addGenericStaticMethod", List.of(JExpr.of(method.getKey()))));
@@ -1913,14 +1890,15 @@ public class ClassDeclarationInstruction extends LeekInstruction implements leek
 			for (var method : methods.entrySet()) {
 				for (var v : method.getValue().entrySet()) {
 					var block = v.getValue().block;
-					var function = writer.anonymous(FunctionLeekValue.class, List.of(JExpr.of(0), JExpr.of("#Function " + token.getWord() + "." + method.getKey())),
-						List.of(new BytecodeWriter.AnonymousMethod("run", ClassFile.ACC_PUBLIC | ClassFile.ACC_VARARGS, runParams, Object.class, () -> {
-							var callArgs = new ArrayList<JExpr>();
-							for (int a = 0; a < v.getKey(); a++) {
-								callArgs.add(new JExpr.Cast(writer.typeNamed(block.getParametersDeclarations().get(a).getType().getJavaName(version)), new JExpr.ArrayGet(args, JExpr.of(a))));
-							}
-							writer.emitReturn(new JExpr.Call(new JExpr.Cast(stub, thiz), "u_" + method.getKey(), callArgs), Object.class);
-						})));
+					Runnable body = () -> {
+						var callArgs = new ArrayList<JExpr>();
+						for (int a = 0; a < v.getKey(); a++) {
+							callArgs.add(new JExpr.Cast(writer.typeNamed(block.getParametersDeclarations().get(a).getType().getJavaName(version)), new JExpr.ArrayGet(args, JExpr.of(a))));
+						}
+						writer.emitReturn(new JExpr.Call(new JExpr.Cast(stub, thiz), "u_" + method.getKey(), callArgs), Object.class);
+					};
+					var functionName = "#Function " + token.getWord() + "." + method.getKey();
+					var function = writer.functionValue(0, functionName, SharedFunctions.wrapperBytes(v.getKey()), body);
 					writer.emitStatement(new JExpr.Call(classValue, "addMethod", List.of(JExpr.of(method.getKey()), JExpr.of(v.getKey()), function, new JExpr.GetStatic(AccessLevel.class, v.getValue().level.name()))));
 				}
 				writer.emitStatement(new JExpr.Call(classValue, "addGenericMethod", List.of(JExpr.of(method.getKey()))));

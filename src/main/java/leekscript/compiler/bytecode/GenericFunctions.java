@@ -118,27 +118,32 @@ public final class GenericFunctions {
 		var keys = new String[groups.size()];
 		for (int i = 0; i < groups.size(); i++) keys[i] = writer.genericFunction(groups.get(i), false);
 		int count = groups.get(0).get(0).arguments.length;
-		var runParams = List.<Class<?>>of(leekscript.runner.AI.class, Object.class, Object[].class);
-		return writer.anonymous(leekscript.runner.values.FunctionLeekValue.class, List.of(JExpr.of(count), JExpr.of("#Function " + function.getName())),
-			List.of(new BytecodeWriter.AnonymousMethod("run", ClassFile.ACC_PUBLIC | ClassFile.ACC_VARARGS, runParams, Object.class, () -> {
-				var values = new JExpr.Read(new BytecodeWriter.LocalVar(3, Object[].class, "values"));
-				var length = new JExpr.ArrayLength(values);
-				if (function.getOperations() >= 0) writer.counter(function.getOperations());
-				if (groups.size() > 1) {
-					for (int i = 0; i < groups.size(); i++) {
-						int arity = groups.get(i).get(0).arguments.length;
-						var next = writer.newLabel();
-						writer.jump(new JExpr.Binary("==", length, JExpr.of(arity)), false, next);
-						writer.emitReturn(call(writer, groups.get(i), keys[i], valueArguments(writer, values, arity)), Object.class);
-						writer.bind(next);
-					}
+		var name = "#Function " + function.getName();
+		Runnable body = () -> {
+			var values = new JExpr.Read(new BytecodeWriter.LocalVar(3, Object[].class, "values"));
+			var length = new JExpr.ArrayLength(values);
+			if (function.getOperations() >= 0) writer.counter(function.getOperations());
+			if (groups.size() > 1) {
+				for (int i = 0; i < groups.size(); i++) {
+					int arity = groups.get(i).get(0).arguments.length;
+					var next = writer.newLabel();
+					writer.jump(new JExpr.Binary("==", length, JExpr.of(arity)), false, next);
+					writer.emitReturn(call(writer, groups.get(i), keys[i], valueArguments(writer, values, arity)), Object.class);
+					writer.bind(next);
 				}
-				var enough = writer.newLabel();
-				writer.jump(new JExpr.Binary("<", length, JExpr.of(count)), false, enough);
-				writer.emitReturn(JExpr.nul(), Object.class);
-				writer.bind(enough);
-				writer.emitReturn(call(writer, groups.get(0), keys[0], valueArguments(writer, values, count)), Object.class);
-			})));
+			}
+			var enough = writer.newLabel();
+			writer.jump(new JExpr.Binary("<", length, JExpr.of(count)), false, enough);
+			writer.emitReturn(JExpr.nul(), Object.class);
+			writer.bind(enough);
+			writer.emitReturn(call(writer, groups.get(0), keys[0], valueArguments(writer, values, count)), Object.class);
+		};
+		return writer.functionValue(count, name, valueBytes(groups), body);
+	}
+
+	/** Taille estimée du cas d'une fonction système en valeur (cf SharedFunctions.systemValueBytes). */
+	public static int valueBytes(List<List<leekscript.runner.CallableVersion>> groups) {
+		return leekscript.compiler.SharedFunctions.systemValueBytes(groups.stream().map(g -> g.get(0).arguments.length).toList());
 	}
 
 	/** Le champ de la fonction système en valeur, nommé comme JavaWriter.writeAnonymousSystemFunctions. */
