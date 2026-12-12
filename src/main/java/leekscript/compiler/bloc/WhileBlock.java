@@ -106,6 +106,7 @@ public class WhileBlock extends AbstractLeekBlock {
 		beginLoopEffects(compiler);
 		if (mCondition != null) {
 			mCondition.preAnalyze(compiler);
+			compiler.getMainBlock().varInference(compiler).condition(mCondition);
 		}
 		super.preAnalyze(compiler);
 		endLoopEffects(compiler);

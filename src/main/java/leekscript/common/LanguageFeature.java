@@ -33,6 +33,10 @@ public enum LanguageFeature {
 	 *  par profil d'arguments (variantes re-parsées, dispatch statique) (#43, tranche 3). */
 	PARAMETER_TYPE_INFERENCE(5),
 
+	/** Non strict : une `var` locale qui ne reçoit que des integer (real, boolean) exacts, lue là où son type
+	 *  ne change rien d'observable, est typée comme si le type était écrit (cf VarInference). */
+	VAR_INFERENCE(5),
+
 	/** Une override ne peut pas réduire la visibilité (LSP) : erreur dure en v5, warning en v1-4. */
 	STRICT_OVERRIDE_VISIBILITY(5),
 

@@ -29,6 +29,7 @@ import leekscript.compiler.JavaWriter;
 import leekscript.compiler.LexicalParserTokenStream;
 import leekscript.compiler.Location;
 import leekscript.compiler.Options;
+import leekscript.compiler.VarInference;
 import leekscript.compiler.WordCompiler;
 import leekscript.compiler.exceptions.LeekCompilerException;
 import leekscript.compiler.expression.Expression;
@@ -1620,8 +1621,24 @@ public class MainLeekBlock extends AbstractLeekBlock {
 		return mHasPureFunction;
 	}
 
+	// Relevé des `var` à typer (cf VarInference), créé au premier code non strict où il s'applique
+	private VarInference varInference;
+
+	/** Le relevé des `var` à typer pour le code lu par `compiler` (VarInference.DISABLED là où l'inférence ne s'applique pas). */
+	public VarInference varInference(WordCompiler compiler) {
+		if (!VarInference.enabledIn(compiler.getVersion(), isStrict())) return VarInference.DISABLED;
+		if (varInference == null) varInference = new VarInference(this);
+		return varInference;
+	}
+
+	/** Résout les `var` relevées depuis la dernière fois (cf VarInference.solve), avant l'analyse qui les lit. */
+	public void solveVarInference() {
+		if (varInference != null) varInference.solve();
+	}
+
 	public void analyze(WordCompiler compiler) throws LeekCompilerException {
 		resetPurity();
+		solveVarInference();
 		// v5 strict : les globales prennent leur type avant les fonctions, analysées avant le bloc
 		// principal qui les déclare (cf LeekGlobalDeclarationInstruction.analyzeEarly). Pas en v4 : en
 		// strict, une `var` initialisée par une globale y prendrait son type, et le résultat changerait.

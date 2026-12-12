@@ -1482,6 +1482,12 @@ public class LeekExpression extends Expression {
 		// `@x` partage la boîte de x : une closure qui la capture ne peut pas en garder une copie
 		if (mOperator == Operators.REFERENCE && mExpression2 instanceof LeekVariable v && v.getDeclaration() != null) v.getDeclaration().setSharedBox();
 
+		// Écritures et contextes de lecture des `var` à typer (cf VarInference)
+		var inference = compiler.getMainBlock().varInference(compiler);
+		if (mOperator == Operators.REFERENCE) inference.share(mExpression2);
+		else if (Operators.isAssign(mOperator) || Operators.isIncrement(mOperator)) inference.write(this);
+		else inference.operator(this);
+
 		var target = assignTarget();
 		// Une écriture dans une boucle périme ses affinages dès l'entrée (cf AbstractLeekBlock.invalidateLoopEffects)
 		if (target != null) compiler.getMainBlock().addPreAnalyzedWrite(target);
@@ -1680,7 +1686,8 @@ public class LeekExpression extends Expression {
 			// (used by ConditionalBloc to detect patterns like: if (x == null) { x = nonNull })
 			// v5 : pas par `x.f = …`, qui écrit le champ d'un autre objet (cf sharesFieldNarrowing)
 			if (variable1 != null && !(mExpression1 instanceof LeekObjectAccess access && !access.sharesFieldNarrowing())) {
-				variable1.setLastAssignedType(mExpression2.getType());
+				// Le type d'avant l'inférence des `var` : l'affinage `if (x == null) { x = v }` n'en dépend pas
+				variable1.setLastAssignedType(compiler.getMainBlock().varInference(compiler).baselineType(mExpression2));
 				variable1.markNarrowed();
 			}
 		}
@@ -1787,7 +1794,11 @@ public class LeekExpression extends Expression {
 		// Opérateurs inconnus (mathématiques avec un string par exemple)
 		if (mOperator == Operators.MINUS || mOperator == Operators.MULTIPLIE || mOperator == Operators.DIVIDE || mOperator == Operators.POWER || mOperator == Operators.MODULUS || mOperator == Operators.BITAND || mOperator == Operators.BITOR || mOperator == Operators.BITXOR || mOperator == Operators.SHIFT_LEFT || mOperator == Operators.SHIFT_RIGHT || mOperator == Operators.SHIFT_UNSIGNED_RIGHT || mOperator == Operators.MORE || mOperator == Operators.LESS || mOperator == Operators.MOREEQUALS || mOperator == Operators.LESSEQUALS) {
 			if (!isNumericOperand(mExpression1.getType()) || !isNumericOperand(mExpression2.getType())) {
-				compiler.addError(new AnalyzeError(getLocation(), AnalyzeErrorLevel.WARNING, Error.UNKNOWN_OPERATOR, new String[] { mOperatorToken.getWord(), mExpression1.getType().toString(), mExpression2.getType().toString() }));
+				// Le type d'avant l'inférence des `var` : le message ne change pas (cf VarInference.baselineType)
+				var inference = compiler.getMainBlock().varInference(compiler);
+				var type1 = inference.baselineType(mExpression1);
+				var type2 = inference.baselineType(mExpression2);
+				compiler.addError(new AnalyzeError(getLocation(), AnalyzeErrorLevel.WARNING, Error.UNKNOWN_OPERATOR, new String[] { mOperatorToken.getWord(), type1.toString(), type2.toString() }));
 			}
 		}
 

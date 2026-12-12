@@ -523,6 +523,10 @@ public class FunctionBlock extends AbstractLeekBlock implements Annotatable, Tes
 		return mParametersTypes.get(index) != null;
 	}
 
+	public boolean hasTypeParameters() {
+		return typeParameters != null;
+	}
+
 	public String getParameterName(int index) {
 		return mParameters.get(index);
 	}
@@ -597,6 +601,8 @@ public class FunctionBlock extends AbstractLeekBlock implements Annotatable, Tes
 		analysisStarted = true;
 		var initialFunction = compiler.getCurrentFunction();
 		var initialModule = compiler.getModule();
+		// Une variante re-parsée apporte ses propres `var`, relevées à son preAnalyze
+		compiler.getMainBlock().solveVarInference();
 		compiler.setCurrentFunction(this);
 		// Autre corps de fonction (parfois analysé à la demande, au milieu d'un autre) : les
 		// affinages de champs posés ailleurs ne valent pas dedans

@@ -205,18 +205,87 @@ public class TestInference extends TestCommon {
 		return new leekscript.compiler.IACompiler().compile(file, new leekscript.compiler.Options(5, false, false, true, null, true), true).getJavaCode();
 	}
 
+	// Le même, dont `i` et `j` restent dynamiques (`??` n'a pas de valeur exacte, cf VarInference)
+	private static final String QS_DYNAMIC = QS.replace("var i = lo var j = hi", "var i = lo ?? 0 var j = hi ?? 0");
+
 	@Test
 	public void testParameterMonomorphization_recursion() throws Exception {
 		// Les appels récursifs de qs vont à la générique : l'appelant la prend aussi
-		var java = javaOf(QS + "qs(0, 5) return A");
+		var java = javaOf(QS_DYNAMIC + "qs(0, 5) return A");
 		assertTrue(java.contains("f_qs(0l, 5l)"), java);
 		assertFalse(java.contains("f_qs$ia(") || java.contains("f_qs$ai("), java);
+		// Avec `i` et `j` typés par inférence, toute la récursion reste dans la variante
+		var typed = javaOf(QS + "qs(0, 5) return A");
+		assertTrue(typed.contains("f_qs$ii(0l, 5l)") && typed.contains("f_qs$ii(u_lo, u_j)") && typed.contains("f_qs$ii(u_i, u_hi)"), typed);
 		// Une récursion qui reste dans la variante la garde, même avec une branche vers la générique
 		var fact = javaOf("global m = [:] function fact(n) { if (n > 1000) { return fact(m[n]) } if (n <= 1) { return 1 } return n * fact(n - 1) } return fact(5)");
 		assertTrue(fact.contains("f_fact$i(5l)") && fact.contains("f_fact$i(u_n - 1l)"), fact);
 		// La générique qui s'appelle avec un profil concret garde sa variante
 		var walk = javaOf("function walk(x) { if (x == null) { return walk(3) } return x <= 0 ? 0 : walk(x - 1) } var v = null return walk(v)");
 		assertTrue(walk.contains("f_walk$i(3l)"), walk);
+	}
+
+	@Test
+	public void testVarInference_typed() throws Exception {
+		// Non strict v5 : une `var` qui ne reçoit que des valeurs exactes, lue là où son type ne change rien
+		var java = javaOf("var n = 27 var steps = 0 while (n != 1) { if (n % 2 == 0) { n = n \\ 2 } else { n = 3 * n + 1 } steps++ } return steps");
+		assertTrue(java.contains("long u_n = ") && java.contains("long u_steps = "), java);
+		var real = javaOf("var x = 0.5 var b = false for (var i = 0; i < 10; i++) { x *= 2 x /= 3 b = !b } var r = x var rb = b return [r, rb]");
+		assertTrue(real.contains("double u_x = ") && real.contains("boolean u_b = ") && real.contains("long u_i = "), real);
+		// Côté non exact d'une comparaison : une variable nue reste typée
+		var count = javaOf("var a = [1, 2, 3] var s = 0 for (var i = 0; i < a.count(); i++) { s += i } return s");
+		assertTrue(count.contains("long u_i = ") && count.contains("long u_s = "), count);
+		// Indice d'un tableau `var a = [...]` (qui reste dynamique)
+		var index = javaOf("var a = [5, 6, 7] var s = 0 for (var i = 0; i < 3; i++) { s += a[i] } return s");
+		assertTrue(index.contains("long u_i = ") && index.contains("Object u_s = "), index);
+	}
+
+	@Test
+	public void testVarInference_dynamic() throws Exception {
+		// Change de genre, reçoit null, un élément de tableau, un appel, une chaîne : reste dynamique
+		for (var code : new String[] {
+			"var x = 0 x += 0.5 return x",
+			"var x = 0 x = null return x",
+			"var a = [1] var x = 0 x = a[0] return x",
+			"var x = 0 x = Math.abs(-2) return x",
+			"var x = 0 return 'v' + x",
+			"var x = 0 x /= 2 return x",
+			"var x = 2 x **= 2 return x",
+			"var x = 1 var y = @x return y",
+			"var x = 1 return [x]",
+			"var x = 1 return x.toString()",
+			"var x = 1 string s = x return s",
+			"var x = 1 if (x == null) { return 0 } return x",
+			"var x = 1 var f = function() { x = 'a' } f() return x",
+			"var x = 0 for (x in [1.5, 'a']) {} return x",
+			"var z = 0 z = 2.5 var x = z++ return x",
+		}) {
+			var java = javaOf(code);
+			assertTrue(java.contains("Object u_x = ") || java.contains("Wrapper<Object> u_x") || java.contains("var u_x = "), code + "\n" + java);
+		}
+		// Le type de retour d'une fonction ne bouge pas : `return x * 2` compte `any`, comme sans inférence
+		var ret = javaOf("function f() { var x = 3 return x * 2 } return f()");
+		assertTrue(ret.contains("private Object f_f("), ret);
+	}
+
+	@Test
+	public void testVarInference_semantics() throws Exception {
+		section("Var inference — mêmes résultats et opérations (non strict v5)");
+		code_v5("var n = 27 var steps = 0 while (n != 1) { if (n % 2 == 0) { n = n \\ 2 } else { n = 3 * n + 1 } steps++ } return steps").equals("111");
+		code_v5("var x = 9223372036854775807 x++ return x").equals("-9223372036854775808");
+		code_v5("var x = 7 var y = 0 return x % y").error(Error.DIVISION_BY_ZERO);
+		code_v5("var x = 7 var y = 0 x \\= y return x").error(Error.DIVISION_BY_ZERO);
+		code_v5("var x = 1.0 x /= 0 return x").equals("∞");
+		code_v5("var b = true var n = 0 for (var i = 0; i < 5; i++) { b = !b if (b) n++ } return [b, n]").equals("[false, 2]");
+		code_v5("var x = 5 var f = () -> x + 1 return f()").equals("6");
+		code_v5("var x = 5 var f = function() { x++ } f() f() return x + 0").equals("7");
+		code_v5("var x = -7 return x \\ 2").equals("-3");
+		code_v5("var x = 3 return x < 'a'").equals("false");
+		code_v5("var x = 3 return x < 'a'").warning(Error.UNKNOWN_OPERATOR);
+		code_v5("var x = 0 for (x in [1.5, 'a']) {} return x").equals("\"a\"");
+		code_v5("var z = 0 z = 2.5 var x = z++ return x").equals("2.5");
+		code_v5("var a = [5, 6, 7] var s = 0 for (var i = 0; i < 3; i++) { s += a[i] } return s").equals("18");
+		code_v5("function f(a) { var s = 0 for (var k = 0; k < 4; k++) { s += a * k } return s } return [f(2), f(1.5)]").equals("[12, 9.0]");
 	}
 
 	@Test

@@ -73,6 +73,7 @@ public class ConditionalBloc extends AbstractLeekBlock {
 	public void preAnalyze(WordCompiler compiler) throws LeekCompilerException {
 		if (mCondition != null) {
 			mCondition.preAnalyze(compiler);
+			compiler.getMainBlock().varInference(compiler).condition(mCondition);
 		}
 		super.preAnalyze(compiler);
 	}

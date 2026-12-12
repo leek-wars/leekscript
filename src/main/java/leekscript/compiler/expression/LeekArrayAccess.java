@@ -179,6 +179,9 @@ public class LeekArrayAccess extends Expression {
 		if (stride != null) {
 			stride.preAnalyze(compiler);
 		}
+		if (colon == null && endIndex == null && stride == null) {
+			compiler.getMainBlock().varInference(compiler).index(mTabular, mCase);
+		}
 	}
 
 	@Override

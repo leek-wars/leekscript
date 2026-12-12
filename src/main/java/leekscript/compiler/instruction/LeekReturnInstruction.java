@@ -9,6 +9,7 @@ import leekscript.compiler.AnalyzeError;
 import leekscript.compiler.JavaWriter;
 import leekscript.compiler.Location;
 import leekscript.compiler.NarrowingInfo;
+import leekscript.compiler.VarInference;
 import leekscript.compiler.WordCompiler;
 import leekscript.compiler.AnalyzeError.AnalyzeErrorLevel;
 import leekscript.compiler.bloc.AnonymousFunctionBlock;
@@ -26,6 +27,9 @@ import leekscript.compiler.bytecode.JExpr;
 import leekscript.compiler.bytecode.Unsupported;
 
 public class LeekReturnInstruction extends LeekInstruction {
+
+	// Lue après l'analyse du corps, par getReturnedType (lu au même moment qu'avant l'inférence des `var`)
+	private VarInference inference = VarInference.DISABLED;
 
 	private final Token token;
 	private final Expression expression;
@@ -58,12 +62,14 @@ public class LeekReturnInstruction extends LeekInstruction {
 	public void preAnalyze(WordCompiler compiler) throws LeekCompilerException {
 		if (expression != null) {
 			expression.preAnalyze(compiler);
+			compiler.getMainBlock().varInference(compiler).returned(expression, compiler.getCurrentFunction(), compiler.getVersion());
 		}
 	}
 
 	@Override
 	public void analyze(WordCompiler compiler) throws LeekCompilerException {
 		this.returnType = Type.ANY;
+		this.inference = compiler.getMainBlock().varInference(compiler);
 		if (expression != null) {
 			expression.analyze(compiler);
 			// @tailrec : marque les appels récursifs atteignables en position terminale.
@@ -126,7 +132,9 @@ public class LeekReturnInstruction extends LeekInstruction {
 	// #43 : type de la valeur retournée (NULL pour un `return` nu), pour l'inférence du
 	// type de retour de la fonction englobante (FunctionBlock.analyze).
 	public Type getReturnedType() {
-		return expression == null ? Type.NULL : expression.getType();
+		if (expression == null) return Type.NULL;
+		// Le type d'avant l'inférence des `var` : celui de la fonction ne bouge pas (cf VarInference.returned)
+		return inference.baselineType(expression);
 	}
 
 	// #43 : aligne le returnType (utilisé au codegen pour convertir la valeur retournée)

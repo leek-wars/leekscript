@@ -434,6 +434,10 @@ public class LeekVariableDeclarationInstruction extends LeekInstruction implemen
 			registerVariable(compiler, this.type);
 		}
 		if (variable != null) variable.initializedBy(mValue);
+		// Non strict : une `var` qui ne reçoit que des valeurs exactes prend leur type (cf VarInference)
+		if (variable != null && mValue != null && writtenType() == null && !iterator && !sharedBox) {
+			compiler.getMainBlock().varInference(compiler).declare(this, mValue);
+		}
 	}
 
 	@Override
@@ -471,6 +475,14 @@ public class LeekVariableDeclarationInstruction extends LeekInstruction implemen
 			if (compiler.getMainBlock().isStrict() && this.variable != null && this.leekType == null) {
 				this.type = mValue.getType();
 				this.variable.setType(mValue.getType());
+			}
+			// Non strict : le type déduit de toutes ses écritures (cf VarInference), comme s'il était écrit
+			if (this.variable != null && this.leekType == null) {
+				var inferred = compiler.getMainBlock().varInference(compiler).typeOf(this);
+				if (inferred != null) {
+					this.type = inferred;
+					this.variable.setType(inferred);
+				}
 			}
 		}
 	}

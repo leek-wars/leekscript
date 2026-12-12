@@ -139,6 +139,7 @@ public class LeekExpressionInstruction extends LeekInstruction {
 	@Override
 	public void preAnalyze(WordCompiler compiler) throws LeekCompilerException {
 		mExpression.preAnalyze(compiler);
+		compiler.getMainBlock().varInference(compiler).statement(mExpression);
 	}
 
 	@Override

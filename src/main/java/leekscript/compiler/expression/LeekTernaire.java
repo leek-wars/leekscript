@@ -381,6 +381,7 @@ public class LeekTernaire extends LeekExpression {
 		}
 		mExpression1.preAnalyze(compiler);
 		mExpression2.preAnalyze(compiler);
+		compiler.getMainBlock().varInference(compiler).condition(mCondition);
 	}
 
 	@Override

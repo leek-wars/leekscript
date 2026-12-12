@@ -68,6 +68,9 @@ public class ForBlock extends AbstractLeekBlock {
 		if (mInitialisation != null) mInitialisation.preAnalyze(compiler);
 		if (mCondition != null) mCondition.preAnalyze(compiler);
 		if (mIncrementation != null) mIncrementation.preAnalyze(compiler);
+		var inference = compiler.getMainBlock().varInference(compiler);
+		inference.condition(mCondition);
+		inference.statement(mIncrementation);
 		compiler.setCurrentBlock(initialBlock);
 		super.preAnalyze(compiler);
 		endLoopEffects(compiler);

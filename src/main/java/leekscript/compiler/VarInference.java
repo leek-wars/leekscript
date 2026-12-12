@@ -1,0 +1,517 @@
+package leekscript.compiler;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Set;
+
+import leekscript.common.FunctionType;
+import leekscript.common.LanguageFeature;
+import leekscript.common.Type;
+import leekscript.compiler.bloc.AbstractLeekBlock;
+import leekscript.compiler.bloc.FunctionBlock;
+import leekscript.compiler.bloc.MainLeekBlock;
+import leekscript.compiler.expression.Expression;
+import leekscript.compiler.expression.LeekBoolean;
+import leekscript.compiler.expression.LeekExpression;
+import leekscript.compiler.expression.LeekFunctionCall;
+import leekscript.compiler.expression.LeekNumber;
+import leekscript.compiler.expression.LeekTernaire;
+import leekscript.compiler.expression.LeekVariable;
+import leekscript.compiler.expression.LeekVariable.VariableType;
+import leekscript.compiler.expression.Operators;
+import leekscript.compiler.instruction.LeekVariableDeclarationInstruction;
+
+/**
+ * Type d'une `var` locale déduit de ses écritures, en non strict (cf LanguageFeature.VAR_INFERENCE).
+ *
+ * Une `var` devient `integer`, `real` ou `boolean`, comme si ce type était écrit, quand :
+ * - chacune de ses écritures donne à coup sûr une valeur de ce type, jamais `null` ni un autre genre
+ *   (une valeur « exacte », cf exactType) : aucune conversion n'est insérée, la valeur rangée est celle
+ *   que la variable non typée aurait contenue ;
+ * - chacune de ses lectures sert là où le type exact ne change ni un diagnostic ni le code d'une
+ *   opération (cf Need) : calcul sur des valeurs exactes, comparaison, condition, indice d'un tableau non
+ *   typé, valeur d'une variable non typée, valeur jetée, retour, argument d'un paramètre non typé.
+ *   Une lecture qu'aucun de ces contextes ne relève laisse la variable dynamique.
+ *
+ * Tout se décide avant l'analyse, qui ne se rejoue pas : écritures et lectures sont relevées pendant
+ * preAnalyze, où les noms sont résolus, puis un plus grand point fixe (cf solve) rend dynamiques les
+ * variables qui ne tiennent pas. Le reste du compilateur voit une variable typée ; ce qui doit rester
+ * comme sans inférence (type de retour inféré d'une fonction, affinage `if (x == null) { x = v }`,
+ * messages des diagnostics) lit baselineType.
+ */
+public final class VarInference {
+
+	/** Coupe-circuit : `-Dleekscript.inferVars=false`. */
+	public static final boolean ENABLED = !"false".equals(System.getProperty("leekscript.inferVars"));
+
+	/** Là où l'inférence ne s'applique pas : ne relève rien, ne type rien. */
+	public static final VarInference DISABLED = new VarInference(null);
+
+	public static boolean enabledIn(int version, boolean strict) {
+		return ENABLED && !strict && LanguageFeature.VAR_INFERENCE.enabledIn(version);
+	}
+
+	/** Ce que le contexte d'une expression demande de sa valeur pour que le type exact n'y change rien. */
+	private enum Need {
+		/** Valeur jetée, rangée dans une variable non typée, retournée, ou argument d'un paramètre non typé. */
+		VALUE,
+		/** Condition, opérande de `!`, `&&`, `||`, `xor`. */
+		BOOL,
+		/** Côté de `<`, `>`, `<=`, `>=` (avec l'autre côté s'il n'est pas une variable nue). */
+		NUMBER,
+		/** Indice d'un tableau non typé. */
+		INT,
+		/** `==`, `!=` : les deux côtés exacts, du même genre. */
+		EQUAL,
+	}
+
+	private static final class Candidate {
+		final LeekVariableDeclarationInstruction declaration;
+		/** Type supposé, null une fois la variable rendue dynamique */
+		Type type;
+		/** La valeur initiale, puis les affectations et incréments (null : écriture illisible) */
+		final List<Expression> writes = new ArrayList<>();
+		final List<LeekVariable> references = new ArrayList<>();
+
+		Candidate(LeekVariableDeclarationInstruction declaration) {
+			this.declaration = declaration;
+		}
+	}
+
+	/** Un arbre d'expression exact et ce que son contexte en demande. */
+	private static final class Claim {
+		final Need need;
+		final Expression root;
+		/** L'autre côté d'une comparaison, vérifié avec root */
+		Expression other;
+		/** Appel de fonction utilisateur dont root est l'argument `argument` */
+		LeekFunctionCall call;
+		int argument;
+		/** Tableau indexé par root, une candidate qui doit rester dynamique */
+		Candidate tabular;
+
+		Claim(Need need, Expression root) {
+			this.need = need;
+			this.root = root;
+		}
+	}
+
+	private final MainLeekBlock main;
+	private final IdentityHashMap<LeekVariableDeclarationInstruction, Candidate> candidates = new IdentityHashMap<>();
+	private final List<Candidate> pending = new ArrayList<>();
+	// Lecture ou cible d'incrément → l'arbre qui la couvre. preAnalyze relève les enfants avant les parents,
+	// et un arbre s'arrête aux opérateurs qui relèvent eux-mêmes leurs opérandes : chaque lecture n'est
+	// couverte que par un arbre.
+	private final IdentityHashMap<LeekVariable, Claim> claims = new IdentityHashMap<>();
+	// Cibles d'une affectation dont la valeur est jetée (instruction seule, `for`)
+	private final Set<LeekVariable> statementTargets = Collections.newSetFromMap(new IdentityHashMap<>());
+	// Verdict de chaque arbre pendant une passe du point fixe : un arbre peut couvrir plusieurs lectures
+	private final IdentityHashMap<Claim, Boolean> verdicts = new IdentityHashMap<>();
+
+	public VarInference(MainLeekBlock main) {
+		this.main = main;
+	}
+
+	private boolean active() {
+		return main != null;
+	}
+
+	/* ---------- Relevé, pendant preAnalyze ---------- */
+
+	/** `var x = valeur` : locale, sans type écrit, avec une valeur. */
+	public void declare(LeekVariableDeclarationInstruction declaration, Expression value) {
+		if (!active()) return;
+		var c = new Candidate(declaration);
+		c.writes.add(value);
+		candidates.put(declaration, c);
+		pending.add(c);
+		claim(Need.VALUE, value);
+	}
+
+	/** Lecture ou cible d'écriture résolue vers une variable locale. */
+	public void reference(LeekVariable variable) {
+		var c = candidate(variable);
+		if (c != null) c.references.add(variable);
+	}
+
+	/** `@x` : partagée par référence, la variable reste dynamique. */
+	public void share(Expression e) {
+		if (e != null && e.trim() instanceof LeekVariable v) {
+			var c = candidate(v);
+			if (c != null) c.writes.add(null);
+		}
+	}
+
+	/** Écrite sans affectation lisible (`for (x in t)` sans `var`) : la variable reste dynamique. */
+	public void overwritten(LeekVariableDeclarationInstruction declaration) {
+		var c = declaration == null ? null : candidates.get(declaration);
+		if (c != null) c.writes.add(null);
+	}
+
+	/** Affectation, affectation composée ou incrément. */
+	public void write(LeekExpression e) {
+		if (!active()) return;
+		if (Operators.isIncrement(e.getOperator())) {
+			if (e.getExpression2() != null && e.getExpression2().trim() instanceof LeekVariable target) {
+				var c = candidate(target);
+				if (c != null) c.writes.add(e);
+			}
+			return;
+		}
+		if (e.getExpression1() instanceof LeekVariable target) {
+			var c = candidate(target);
+			if (c != null) c.writes.add(e);
+			// Rangée dans une variable non typée : rien n'y dépend du type de la valeur, sauf l'affinage
+			// `if (x == null) { x = v }`, qui lit son type d'avant l'inférence (cf baselineType)
+			if (c != null || isUntypedStorage(target) && target.getVariableType() != VariableType.ARGUMENT) claim(Need.VALUE, e.getExpression2());
+		}
+	}
+
+	/** Expression dont la valeur est jetée : instruction seule, initialisation ou incrément d'un `for`. */
+	public void statement(Expression e) {
+		if (!active() || e == null) return;
+		if (e.trim() instanceof LeekExpression x && !(x instanceof LeekTernaire) && Operators.isAssign(x.getOperator())) {
+			// La cible n'est qu'écrite (relevé par write)
+			if (x.getExpression1() instanceof LeekVariable target && candidate(target) != null) statementTargets.add(target);
+			return;
+		}
+		claimValue(e);
+	}
+
+	public void condition(Expression e) {
+		if (active()) claim(Need.BOOL, e);
+	}
+
+	/** `t[i]` : indice d'un tableau non typé (local, paramètre ou globale), dont le type ne vérifie rien. */
+	public void index(Expression tabular, Expression index) {
+		if (!active() || index == null || !(tabular.trim() instanceof LeekVariable v)) return;
+		// Une candidate (`var a = [1, 2]`) n'est un tableau non typé que si elle reste dynamique (cf evaluate)
+		var c = candidate(v);
+		if (c == null && !isUntypedStorage(v)) return;
+		var claim = claim(Need.INT, index);
+		if (claim != null) claim.tabular = c;
+	}
+
+	/**
+	 * `return e`. Sans inférence du type de retour (bloc principal, fonction anonyme, méthode sans type
+	 * écrit), un arbre exact ou un appel de fonction utilisateur. Avec (fonction nommée v5 sans type
+	 * écrit), un arbre exact, qui compte dans l'union pour son type d'avant l'inférence (cf
+	 * LeekReturnInstruction.analyze) : le type de retour de la fonction, et tout ce qu'en font ses
+	 * appelants, ne bouge pas. Pas d'appel : le type d'une variante n'a pas de « type d'avant ».
+	 */
+	public void returned(Expression e, AbstractLeekBlock function, int version) {
+		if (!active() || e == null) return;
+		if (function instanceof FunctionBlock f && !f.isReturnTypeWritten() && LanguageFeature.RETURN_TYPE_INFERENCE.enabledIn(version)) {
+			claim(Need.VALUE, e);
+		} else if (returnsAny(function)) {
+			claimValue(e);
+		}
+	}
+
+	/** Opérateurs dont le résultat est un booléen quel que soit le type des opérandes. */
+	public void operator(LeekExpression e) {
+		if (!active()) return;
+		var e1 = e.getExpression1();
+		var e2 = e.getExpression2();
+		switch (e.getOperator()) {
+			case Operators.LESS, Operators.LESSEQUALS, Operators.MORE, Operators.MOREEQUALS -> {
+				comparisonSide(e1, e2);
+				comparisonSide(e2, e1);
+			}
+			case Operators.EQUALS, Operators.NOTEQUALS -> {
+				var claim = collect(e2, collect(e1, null, Need.EQUAL, e1), Need.EQUAL, e1);
+				if (claim != null) claim.other = e2;
+			}
+			case Operators.NOT -> claim(Need.BOOL, e2);
+			case Operators.AND, Operators.OR, Operators.XOR -> {
+				claim(Need.BOOL, e1);
+				claim(Need.BOOL, e2);
+			}
+			default -> {}
+		}
+	}
+
+	/**
+	 * Un côté d'une comparaison. Variable nue : l'autre côté peut être n'importe quoi (`i < count(a)`), le
+	 * type de la variable n'apparaît que dans le message d'un diagnostic, où il reste `any` (cf
+	 * baselineType). Sinon les deux côtés doivent être exacts.
+	 */
+	private void comparisonSide(Expression side, Expression other) {
+		if (side == null || other == null) return;
+		var claim = claim(Need.NUMBER, side);
+		if (claim != null && !(side.trim() instanceof LeekVariable)) claim.other = other;
+	}
+
+	/** Valeur jetée ou rendue : un appel de fonction utilisateur relève ses arguments, sinon l'arbre. */
+	private void claimValue(Expression e) {
+		if (e.trim() instanceof LeekFunctionCall call && userFunction(call) != null) {
+			for (int i = 0; i < call.getParameterCount(); i++) {
+				var claim = claim(Need.VALUE, call.getParameter(i));
+				if (claim != null) {
+					claim.call = call;
+					claim.argument = i;
+				}
+			}
+			return;
+		}
+		claim(Need.VALUE, e);
+	}
+
+	/** L'arbre de `e`, null s'il ne lit aucune candidate (rien n'est alloué alors). */
+	private Claim claim(Need need, Expression e) {
+		return e == null ? null : collect(e, null, need, e);
+	}
+
+	/** Relève les candidates de l'arbre exact de `e`, à travers les opérateurs transparents ; crée l'arbre à la première. */
+	private Claim collect(Expression e, Claim claim, Need need, Expression root) {
+		if (e == null) return claim;
+		var t = e.trim();
+		if (t instanceof LeekVariable v) {
+			if (candidate(v) != null) {
+				if (claim == null) claim = new Claim(need, root);
+				claims.put(v, claim);
+			}
+		} else if (t instanceof LeekTernaire x) {
+			// Sa condition est relevée par le ternaire
+			claim = collect(x.getExpression2(), collect(x.getExpression1(), claim, need, root), need, root);
+		} else if (t instanceof LeekExpression x && transparent(x.getOperator())) {
+			claim = collect(x.getExpression2(), collect(x.getExpression1(), claim, need, root), need, root);
+		}
+		return claim;
+	}
+
+	private static boolean transparent(int op) {
+		return switch (op) {
+			case Operators.ADD, Operators.MINUS, Operators.MULTIPLIE, Operators.DIVIDE, Operators.MODULUS,
+				Operators.INTEGER_DIVISION, Operators.UNARY_MINUS,
+				Operators.BITAND, Operators.BITOR, Operators.BITXOR, Operators.BITNOT,
+				Operators.SHIFT_LEFT, Operators.SHIFT_RIGHT, Operators.SHIFT_UNSIGNED_RIGHT,
+				Operators.INCREMENT, Operators.DECREMENT, Operators.PRE_INCREMENT, Operators.PRE_DECREMENT -> true;
+			default -> false;
+		};
+	}
+
+	/* ---------- Résolution, au début de l'analyse ---------- */
+
+	/**
+	 * Plus grand point fixe sur les variables relevées depuis le dernier appel : chacune part du type
+	 * de sa valeur initiale (calculé dans l'ordre des déclarations, une valeur ne lisant que des variables
+	 * déclarées avant elle), puis toute variable dont une écriture ou une lecture ne tient pas sous les
+	 * hypothèses courantes devient dynamique, jusqu'à stabilité. Des retraits seulement : ça termine, et
+	 * c'est sûr par récurrence sur l'exécution (chaque écriture range un T si toutes les variables lues
+	 * en contiennent un).
+	 */
+	public void solve() {
+		if (pending.isEmpty()) return;
+		var batch = new ArrayList<>(pending);
+		pending.clear();
+		for (var c : batch) {
+			c.type = exactType(c.writes.get(0));
+		}
+		boolean changed = true;
+		while (changed) {
+			changed = false;
+			// Un verdict rendu dans une passe peut supposer typée une variable retirée plus loin : la
+			// passe suivante, forcée par ce retrait, le refait
+			verdicts.clear();
+			for (var c : batch) {
+				if (c.type != null && !holds(c)) {
+					c.type = null;
+					changed = true;
+				}
+			}
+		}
+		// Reste ce que lit l'analyse : le type de chaque candidate (cf typeOf, baselineType)
+		verdicts.clear();
+		for (var c : batch) {
+			for (var r : c.references) {
+				claims.remove(r);
+				statementTargets.remove(r);
+			}
+			c.references.clear();
+			c.writes.clear();
+		}
+	}
+
+	private boolean holds(Candidate c) {
+		// Réécrite (cf LeekVariable.setReassigned) sans qu'aucune écriture n'ait été relevée : une forme
+		// d'écriture que le relevé ne connaît pas
+		if (c.writes.size() == 1 && c.declaration.getVariable() != null && c.declaration.getVariable().isReassigned()) return false;
+		// La valeur initiale, quelle que soit sa forme (`var y = x++` : la valeur de x++), puis les écritures
+		if (exactType(c.writes.get(0)) != c.type) return false;
+		for (int i = 1; i < c.writes.size(); i++) {
+			if (!writeHolds(c.type, c.writes.get(i))) return false;
+		}
+		for (var r : c.references) {
+			var claim = claims.get(r);
+			if (claim == null ? !statementTargets.contains(r) : !verdicts.computeIfAbsent(claim, this::evaluate)) return false;
+		}
+		return true;
+	}
+
+	private boolean writeHolds(Type type, Expression w) {
+		if (!(w instanceof LeekExpression e)) return false;
+		int op = e.getOperator();
+		if (Operators.isIncrement(op)) return isNumber(type);
+		var value = exactType(e.getExpression2());
+		if (value == null) return false;
+		return switch (op) {
+			case Operators.ASSIGN -> value == type;
+			case Operators.ADDASSIGN, Operators.MINUSASSIGN, Operators.MULTIPLIEASSIGN ->
+				type == Type.INT ? value == Type.INT : type == Type.REAL && isNumber(value);
+			case Operators.DIVIDEASSIGN -> type == Type.REAL && isNumber(value);
+			case Operators.MODULUSASSIGN, Operators.INTEGER_DIVISION_EQ, Operators.BITAND_ASSIGN, Operators.BITOR_ASSIGN,
+				Operators.BITXOR_ASSIGN, Operators.SHIFT_LEFT_ASSIGN, Operators.SHIFT_RIGHT_ASSIGN, Operators.SHIFT_UNSIGNED_RIGHT_ASSIGN ->
+				type == Type.INT && value == Type.INT;
+			default -> false;
+		};
+	}
+
+	private boolean evaluate(Claim claim) {
+		if (claim.tabular != null && claim.tabular.type != null) return false;
+		if (claim.call != null) {
+			var callee = (LeekVariable) claim.call.getCallExpression().trim();
+			var f = callee.getFunctionDeclaration();
+			if (main.isOverloaded(f) || main.hasRedefinedFunctions() && main.isRedefinedFunction(callee.getName())
+				|| f.hasTypeParameters() || claim.argument >= f.countParameters()
+				|| f.isParameterTyped(claim.argument) || f.isReference(claim.argument)) return false;
+		}
+		var a = exactType(claim.root);
+		if (a == null) return false;
+		return switch (claim.need) {
+			case VALUE -> true;
+			case BOOL -> a == Type.BOOL;
+			case INT -> a == Type.INT;
+			case NUMBER -> isNumber(a) && (claim.other == null || isNumber(exactType(claim.other)));
+			case EQUAL -> {
+				var b = exactType(claim.other);
+				yield b != null && (a == b || isNumber(a) && isNumber(b));
+			}
+		};
+	}
+
+	private static boolean isNumber(Type t) {
+		return t != null && t.isPrimitiveNumber();
+	}
+
+	/**
+	 * Type de la valeur de `e` si elle est sûre d'être un integer, un real ou un boolean (jamais null),
+	 * sous les hypothèses courantes ; null sinon. Liste blanche : littéraux, variables, calculs.
+	 */
+	private Type exactType(Expression e) {
+		if (e == null) return null;
+		var t = e.trim();
+		if (t instanceof LeekNumber n) return isNumber(n.getType()) ? n.getType() : null;
+		if (t instanceof LeekBoolean) return Type.BOOL;
+		if (t instanceof LeekVariable v) {
+			var c = candidate(v);
+			return c != null ? c.type : typedVariable(v);
+		}
+		if (t instanceof LeekTernaire x) {
+			var a = exactType(x.getExpression1());
+			return a != null && a == exactType(x.getExpression2()) ? a : null;
+		}
+		if (!(t instanceof LeekExpression x)) return null;
+		switch (x.getOperator()) {
+			case Operators.NOT, Operators.LESS, Operators.LESSEQUALS, Operators.MORE, Operators.MOREEQUALS,
+				Operators.EQUALS, Operators.NOTEQUALS, Operators.EQUALS_EQUALS, Operators.NOT_EQUALS_EQUALS,
+				Operators.AND, Operators.OR, Operators.XOR, Operators.INSTANCEOF, Operators.IN, Operators.NOT_IN:
+				return Type.BOOL;
+			case Operators.UNARY_MINUS: {
+				var a = exactType(x.getExpression2());
+				return isNumber(a) ? a : null;
+			}
+			case Operators.INCREMENT, Operators.DECREMENT, Operators.PRE_INCREMENT, Operators.PRE_DECREMENT: {
+				var a = x.getExpression2() != null && x.getExpression2().trim() instanceof LeekVariable ? exactType(x.getExpression2()) : null;
+				return isNumber(a) ? a : null;
+			}
+			case Operators.BITNOT:
+				return exactType(x.getExpression2()) == Type.INT ? Type.INT : null;
+			default:
+		}
+		var a = exactType(x.getExpression1());
+		var b = exactType(x.getExpression2());
+		if (a == null || b == null) return null;
+		return switch (x.getOperator()) {
+			case Operators.ADD, Operators.MINUS, Operators.MULTIPLIE ->
+				a == Type.INT && b == Type.INT ? Type.INT : isNumber(a) && isNumber(b) ? Type.REAL : null;
+			case Operators.DIVIDE -> isNumber(a) && isNumber(b) ? Type.REAL : null;
+			case Operators.MODULUS, Operators.INTEGER_DIVISION, Operators.BITAND, Operators.BITOR, Operators.BITXOR,
+				Operators.SHIFT_LEFT, Operators.SHIFT_RIGHT, Operators.SHIFT_UNSIGNED_RIGHT ->
+				a == Type.INT && b == Type.INT ? Type.INT : null;
+			default -> null;
+		};
+	}
+
+	/** Locale ou paramètre au type primitif écrit (ou posé par une variante) : son emplacement Java est primitif. */
+	private static Type typedVariable(LeekVariable v) {
+		if (v.getVariableType() != VariableType.LOCAL && v.getVariableType() != VariableType.ARGUMENT) return null;
+		var declaration = v.getDeclaration();
+		if (declaration == null || declaration.isIterator() || v.isBox()) return null;
+		var type = declaration.getType();
+		return type == Type.INT || type == Type.REAL || type == Type.BOOL ? type : null;
+	}
+
+	/* ---------- Lectures par le reste du compilateur ---------- */
+
+	/** Le type inféré d'une déclaration, null si elle reste dynamique. */
+	public Type typeOf(LeekVariableDeclarationInstruction declaration) {
+		var c = candidates.get(declaration);
+		return c == null ? null : c.type;
+	}
+
+	/**
+	 * Le type qu'aurait `e` sans l'inférence : celui que l'analyse lui donne, sauf dans un arbre exact qui
+	 * lit une variable inférée, où la variable vaut `any` et le calcul suit les règles de l'analyse
+	 * (`any + integer` = `any`, mais `/` rend un real et `\\` ou les bits un integer quoi qu'il arrive).
+	 */
+	public Type baselineType(Expression e) {
+		if (candidates.isEmpty()) return e.getType();
+		var t = e.trim();
+		if (t instanceof LeekVariable v) {
+			var c = candidate(v);
+			return c != null && c.type != null ? Type.ANY : e.getType();
+		}
+		if (t instanceof LeekTernaire x) {
+			return baselineType(x.getExpression1()) == Type.ANY || baselineType(x.getExpression2()) == Type.ANY ? Type.ANY : e.getType();
+		}
+		if (t instanceof LeekExpression x) {
+			switch (x.getOperator()) {
+				case Operators.ADD, Operators.MINUS, Operators.MULTIPLIE, Operators.MODULUS, Operators.UNARY_MINUS,
+					Operators.INCREMENT, Operators.DECREMENT, Operators.PRE_INCREMENT, Operators.PRE_DECREMENT -> {
+					if (x.getExpression1() != null && baselineType(x.getExpression1()) == Type.ANY) return Type.ANY;
+					if (x.getExpression2() != null && baselineType(x.getExpression2()) == Type.ANY) return Type.ANY;
+				}
+				default -> {}
+			}
+		}
+		return e.getType();
+	}
+
+	/* ---------- Utilitaires ---------- */
+
+	private Candidate candidate(LeekVariable v) {
+		var declaration = v.getDeclaration();
+		return declaration == null ? null : candidates.get(declaration);
+	}
+
+	private static FunctionBlock userFunction(LeekFunctionCall call) {
+		var callee = call.getCallExpression();
+		if (callee == null || !(callee.trim() instanceof LeekVariable v) || v.getVariableType() != VariableType.FUNCTION) return null;
+		return v.getFunctionDeclaration();
+	}
+
+	/** Emplacement non typé : local, paramètre ou globale au type `any` (pas une candidate, cf appelants). */
+	private static boolean isUntypedStorage(LeekVariable v) {
+		var kind = v.getVariableType();
+		return (kind == VariableType.LOCAL || kind == VariableType.ARGUMENT || kind == VariableType.GLOBAL) && v.getType() == Type.ANY;
+	}
+
+	private static boolean returnsAny(AbstractLeekBlock function) {
+		if (function instanceof MainLeekBlock) return true;
+		if (function == null || function.hasDeclaredReturn()) return false;
+		return function.getType() instanceof FunctionType ft && ft.returnType() == Type.ANY;
+	}
+}

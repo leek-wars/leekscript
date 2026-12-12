@@ -143,6 +143,7 @@ public class DoWhileBlock extends AbstractLeekBlock {
 		beginLoopEffects(compiler);
 		if (mCondition != null) {
 			mCondition.preAnalyze(compiler);
+			compiler.getMainBlock().varInference(compiler).condition(mCondition);
 		} else {
 			// Le corps a absorbé le while de fermeture (ex. corps vide « do while(c); »
 			// ou corps réduit à une boucle « do while(a) while(b); »), laissant la

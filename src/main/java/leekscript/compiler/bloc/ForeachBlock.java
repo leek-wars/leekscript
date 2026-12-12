@@ -125,6 +125,7 @@ public class ForeachBlock extends AbstractLeekBlock {
 		var variable = compiler.getCurrentBlock().getVariable(iterator.getWord(), false);
 		if (variable != null) {
 			variable.setReassigned(); // `for (x in t)` sans `var` réécrit x à chaque tour
+			compiler.getMainBlock().varInference(compiler).overwritten(variable.getDeclaration());
 			return;
 		}
 		if (compiler.getCurrentBlock().getVariable(iterator.getWord(), true) != null) {
