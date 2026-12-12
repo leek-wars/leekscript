@@ -8,6 +8,7 @@ import leekscript.compiler.RandomGenerator;
 import leekscript.runner.values.LegacyArrayLeekValue;
 import leekscript.runner.values.MapLeekValue;
 import leekscript.runner.classes.StandardClass;
+import leekscript.runner.classes.StringClass;
 import leekscript.runner.values.ArrayLeekValue;
 import leekscript.runner.values.BooleanArrayLeekValue;
 import leekscript.runner.values.LongArrayLeekValue;
@@ -4120,7 +4121,7 @@ public abstract class AI {
 		long i = longint(index);
 		if (i < 0) i += string.length();
 		if (i < 0 || i >= string.length()) return null;
-		return String.valueOf(string.charAt((int) i));
+		return StringClass.charString(string.charAt((int) i));
 	}
 
 	public String stringSlice(String string, Object startValue, Object endValue, long stride) throws LeekRunException {

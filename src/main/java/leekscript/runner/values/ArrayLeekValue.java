@@ -1,6 +1,7 @@
 package leekscript.runner.values;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -445,17 +446,22 @@ public class ArrayLeekValue extends ArrayList<Object> implements GenericArrayLee
 
 	public String join(AI ai, String sep) throws LeekRunException {
 		ai.ops(1 + size() * 2);
-		StringBuilder sb = new StringBuilder();
-		boolean first = true;
+		// Les morceaux d'abord, puis la chaîne d'un coup à sa taille (String.join), plutôt qu'un
+		// StringBuilder agrandi puis recopié ; opérations et contrôle de longueur dans le même ordre
+		var parts = new String[size()];
+		int n = 0;
+		int length = 0;
 		for (Object val : this) {
-			if (!first)
-				sb.append(sep);
-			else
-				first = false;
-			sb.append(ai.string(val));
-			ai.checkStringLength(sb.length());
+			if (n > 0) length += sep.length();
+			var part = ai.string(val);
+			// Un string() d'utilisateur peut changer le tableau pendant le parcours
+			if (n == parts.length) parts = Arrays.copyOf(parts, n * 2 + 1);
+			parts[n++] = part;
+			length += part.length();
+			ai.checkStringLength(length);
 		}
-		return ai.builtString(sb);
+		ai.stringOps(length);
+		return String.join(sep, n == parts.length ? parts : Arrays.copyOf(parts, n));
 	}
 
 	public String string(AI ai, Set<Object> visited) throws LeekRunException {

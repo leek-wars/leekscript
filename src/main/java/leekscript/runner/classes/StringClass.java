@@ -1,5 +1,7 @@
 package leekscript.runner.classes;
 
+import java.util.Arrays;
+import java.util.List;
 import java.util.regex.Pattern;
 
 import leekscript.runner.AI;
@@ -9,10 +11,22 @@ import leekscript.runner.values.LegacyArrayLeekValue;
 
 public class StringClass {
 
+	// Chaînes d'un caractère Latin-1, partagées : un parcours caractère par caractère n'en alloue pas une
+	// par caractère. Sans effet visible : les chaînes se comparent par contenu (AI#stringEquals)
+	private static final String[] LATIN1_CHARS = new String[256];
+	static {
+		for (int c = 0; c < 256; c++) LATIN1_CHARS[c] = String.valueOf((char) c);
+	}
+
+	/** Le caractère `c` en chaîne (`charAt`, `s[i]`). */
+	public static String charString(char c) {
+		return c < 256 ? LATIN1_CHARS[c] : String.valueOf(c);
+	}
+
 	public static String charAt(AI ai, String string, long index) {
 		if (index < 0 || index >= string.length())
 			return null;
-		return String.valueOf(string.charAt((int) index));
+		return charString(string.charAt((int) index));
 	}
 
 	public static long codePointAt(AI ai, String string) {
@@ -97,7 +111,7 @@ public class StringClass {
 	public static LegacyArrayLeekValue split_v1_3(AI ai, String string, String delimiter, long limit) throws LeekRunException {
 		ai.ops(Math.max(1 + string.length(), searchOps(string.length(), delimiter.length())));
 		var result = new LegacyArrayLeekValue(ai);
-		for (var element : string.split(Pattern.quote(delimiter), (int) limit)) {
+		for (var element : splitLiteral(string, delimiter, (int) limit)) {
 			result.pushNoClone(ai, element);
 		}
 		return result;
@@ -111,12 +125,34 @@ public class StringClass {
 
 	public static ArrayLeekValue split(AI ai, String string, String delimiter, long limit) throws LeekRunException {
 		ai.ops(Math.max(1 + string.length(), searchOps(string.length(), delimiter.length())));
-		var parts = string.split(Pattern.quote(delimiter), (int) limit);
-		var result = new ArrayLeekValue(ai, parts.length);
+		var parts = splitLiteral(string, delimiter, (int) limit);
+		var result = new ArrayLeekValue(ai, parts.size());
 		for (var element : parts) {
 			result.pushNoClone(ai, element);
 		}
 		return result;
+	}
+
+	/**
+	 * `string.split(Pattern.quote(delimiter), limit)` sans expression régulière (ni Pattern compilé ni
+	 * Matcher à chaque appel) : mêmes morceaux, même traitement de la limite (cf Pattern#split).
+	 * Un séparateur vide garde le chemin de Java, dont les correspondances vides ont leurs règles.
+	 */
+	public static List<String> splitLiteral(String string, String delimiter, int limit) {
+		if (delimiter.isEmpty()) return Arrays.asList(string.split(Pattern.quote(delimiter), limit));
+		int start = string.indexOf(delimiter);
+		if (start < 0) return List.of(string);
+		var parts = new java.util.ArrayList<String>();
+		int index = 0;
+		for (; start >= 0 && (limit <= 0 || parts.size() < limit - 1); start = string.indexOf(delimiter, index)) {
+			parts.add(string.substring(index, start));
+			index = start + delimiter.length();
+		}
+		parts.add(string.substring(index));
+		if (limit == 0) {
+			while (!parts.isEmpty() && parts.getLast().isEmpty()) parts.removeLast();
+		}
+		return parts;
 	}
 
 	public static String toLower(AI ai, String string) throws LeekRunException {
