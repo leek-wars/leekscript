@@ -212,7 +212,7 @@ public class AIFile {
 		LeekScript.getFileSystem().loadDependencies(this);
 
 		AI ai = JavaCompiler.compile(this, options);
-
+		if (!options.enableRAM()) ai.disableRamTracking();
 		return ai;
 	}
 

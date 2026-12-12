@@ -11,9 +11,12 @@ import java.util.Random;
 import org.junit.jupiter.api.Test;
 
 import leekscript.common.Error;
+import leekscript.compiler.LeekScript;
+import leekscript.compiler.Options;
 import leekscript.runner.AI;
 import leekscript.runner.LeekRunException;
 import leekscript.runner.Session;
+import leekscript.runner.values.ArrayLeekValue;
 import leekscript.runner.values.LegacyArrayLeekValue;
 import leekscript.runner.values.SetLeekValue;
 
@@ -23,6 +26,8 @@ import leekscript.runner.values.SetLeekValue;
  * double comptage. Le tableau est privé : son invariant (case i ↔ slot i, rien au-delà du
  * compte) est relu par réflexion, un emplacement mal recalé ne se voyant pas dans le compte.
  * Un tableau v1-v3 refusé faute de RAM reste intact. Le code compilé se partage entre les entités qui l'exécutent.
+ * Suivi coupé (Options#enableRAM, exécution locale) : rien n'est suivi, compté ni limité ; il reste
+ * actif par défaut, comme pour une IA de combat.
  */
 public class TestRamTracking {
 
@@ -118,6 +123,47 @@ public class TestRamTracking {
 		ai.shareCodeRAM(4);
 		assertEquals(250, ai.getCodeRAM());
 		assertEquals(base + 250, ai.getUsedRAM());
+	}
+
+	@Test
+	public void untrackedRAM() throws Exception {
+		var ai = newAI(4);
+		ai.disableRamTracking();
+		long ram = ai.getUsedRAM();
+		ai.maxRAM = ram + 10;
+		var arrays = new ArrayList<ArrayLeekValue>();
+		for (int i = 0; i < 1000; i++) {
+			var array = new ArrayLeekValue(ai);
+			array.push(ai, (long) i);
+			arrays.add(array);
+		}
+		for (var array : arrays) array.arrayClear(ai);
+		assertEquals(ram, ai.getUsedRAM());
+		var countField = AI.class.getDeclaredField("ramUsagesCount");
+		countField.setAccessible(true);
+		assertEquals(0, countField.getInt(ai));
+	}
+
+	@Test
+	public void ramCountedUnlessDisabledInOptions() throws Exception {
+		// Constructeur des combats (EntityAI) : la RAM y est toujours suivie, et limitée
+		var counted = compile(new Options(LeekScript.LATEST_VERSION, false, false, true, null, true));
+		counted.maxRAM = counted.getUsedRAM() + 1000;
+		var e = assertThrows(LeekRunException.class, () -> counted.runIA(null));
+		assertEquals(Error.OUT_OF_MEMORY, e.getError());
+
+		var untracked = compile(new Options(LeekScript.LATEST_VERSION, false, false, true, null, true, false, false));
+		long ram = untracked.getUsedRAM();
+		untracked.maxRAM = ram + 1000;
+		assertEquals(10000l, untracked.runIA(null));
+		assertEquals(ram, untracked.getUsedRAM());
+	}
+
+	private static AI compile(Options options) throws Exception {
+		var ai = LeekScript.compileSnippet("var a = []; for (var i = 0; i < 10000; i++) { push(a, [i]) } return count(a)", "AI", options);
+		ai.init();
+		ai.staticInit();
+		return ai;
 	}
 
 	private static AI newAI(int version) throws Exception {

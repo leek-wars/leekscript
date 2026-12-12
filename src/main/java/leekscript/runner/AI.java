@@ -129,6 +129,9 @@ public abstract class AI {
 	// hachage). Un HashSet coûtait ~10 % du temps d'une IA qui crée beaucoup d'objets.
 	private RamUsage[] ramUsages = new RamUsage[256];
 	private int ramUsagesCount = 0;
+	// Suivi de la RAM coupé (Options#enableRAM) : allocateRAM rend UNTRACKED, qui ne suit ni ne compte rien
+	private static final RamUsage UNTRACKED = new RamUsage(0, null);
+	private boolean ramTracking = true;
 
 	// ClassValue ties cached metadata to the Class lifetime so a recompiled AI's
 	// orphan Class can be GC'd. A plain Map<Class<?>, ...> would leak via the
@@ -822,7 +825,18 @@ public abstract class AI {
 		}
 	}
 
+	/**
+	 * Coupe le suivi de la RAM (Options#enableRAM) : plus de référence faible par conteneur, plus de
+	 * compte ni de limite (pas même pour ce que le constructeur de l'IA a déjà suivi). Pour une
+	 * exécution locale ou une mesure, jamais en combat.
+	 */
+	public void disableRamTracking() {
+		ramTracking = false;
+		maxRAM = Long.MAX_VALUE;
+	}
+
 	public RamUsage allocateRAM(Object obj, int ram) throws LeekRunException {
+		if (!ramTracking) return UNTRACKED;
 		var usage = new RamUsage(ram, obj);
 		trackRAM(usage);
 		mRAM += ram;
@@ -831,12 +845,14 @@ public abstract class AI {
 	}
 
 	public void increaseRAM(RamUsage ram, int value) throws LeekRunException {
+		if (!ramTracking) return;
 		ram.add(value);
 		mRAM += value;
 		checkRamOverflow();
 	}
 
 	public void decreaseRAM(RamUsage tracker, int value) {
+		if (!ramTracking) return;
 		tracker.remove(value);
 		mRAM -= value;
 	}

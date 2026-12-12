@@ -34,7 +34,18 @@ java -jar leekscript.jar "return 1 + 2"  # run a snippet
 java -jar leekscript.jar                 # interactive console, one line at a time
 ```
 
-Operations are counted as in a fight. The exit code is 1 when compilation or execution fails.
+Operations and RAM are counted as in a fight, with the same limits. The exit code is 1 when
+compilation or execution fails.
+
+To run a program faster, outside of fights, turn the counters off (options go before the file):
+
+```
+java -jar leekscript.jar --no-counters my_ai.leek             # no operation or RAM counting
+java -jar leekscript.jar --no-operation-counter my_ai.leek    # no operation counting, no operation limit
+java -jar leekscript.jar --no-ram-counter my_ai.leek          # no RAM tracking, no RAM limit
+```
+
+`getOperations()` and `getUsedRAM()` then no longer reflect what the program does. Fights always count both.
 
 ## Tests
 

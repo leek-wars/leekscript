@@ -303,6 +303,10 @@ public abstract class AIModule {
 		ai.decreaseRAM(a0, a1);
 	}
 
+	public final void disableRamTracking() {
+		ai.disableRamTracking();
+	}
+
 	public final double div(java.lang.Object a0, java.lang.Object a1) throws leekscript.runner.LeekRunException {
 		return ai.div(a0, a1);
 	}
