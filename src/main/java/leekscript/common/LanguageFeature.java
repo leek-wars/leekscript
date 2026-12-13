@@ -34,8 +34,9 @@ public enum LanguageFeature {
 	PARAMETER_TYPE_INFERENCE(5),
 
 	/** Non strict : une `var` locale qui ne reçoit que des integer (real, boolean) exacts, lue là où son type
-	 *  ne change rien d'observable, est typée comme si le type était écrit (cf VarInference). */
-	VAR_INFERENCE(5),
+	 *  ne change rien d'observable, est typée comme si le type était écrit (cf VarInference). Dès la v4 : le
+	 *  comportement est le même (résultats, opérations, diagnostics), seul le code généré change. */
+	VAR_INFERENCE(4),
 
 	/** Une override ne peut pas réduire la visibilité (LSP) : erreur dure en v5, warning en v1-4. */
 	STRICT_OVERRIDE_VISIBILITY(5),

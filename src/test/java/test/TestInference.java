@@ -271,6 +271,32 @@ public class TestInference extends TestCommon {
 		assertTrue(div.contains("private Object f_f("), div);
 	}
 
+	private static String javaOf(String code, int version) throws Exception {
+		var file = new leekscript.compiler.AIFile("<inference>", code, 0, version, -1, false);
+		file.setRootClass("AI");
+		file.setJavaClass("AI_inference");
+		return new leekscript.compiler.IACompiler().compile(file, new leekscript.compiler.Options(version, false, false, true, null, true), true).getJavaCode();
+	}
+
+	@Test
+	public void testVarInference_versions() throws Exception {
+		// v4 non strict aussi ; pas avant (v1 : tout est Box ; v2-v3 non étudiées), jamais en strict
+		var code = "var n = 27 var steps = 0 while (n != 1) { if (n % 2 == 0) { n = n \\ 2 } else { n = 3 * n + 1 } steps++ } return steps";
+		var v4 = javaOf(code, 4);
+		assertTrue(v4.contains("long u_n = ") && v4.contains("long u_steps = "), v4);
+		for (int version = 1; version <= 3; version++) {
+			var java = javaOf(code, version);
+			assertFalse(java.contains("long u_n = ") || java.contains("long u_steps = "), java);
+		}
+		section("Var inference — v4 : mêmes résultats et opérations");
+		code_v4(code).equals("111");
+		code_v4("var x = 9223372036854775807 x++ return x").equals("-9223372036854775808");
+		code_v4("var x = 7 var y = 0 return x % y").error(Error.UNKNOWN_ERROR);
+		code_v4("var a = [5, 6, 7] var s = 0 for (var i = 0; i < count(a); i++) { s += a[i] } return s").equals("18");
+		code_v4("var x = 5 var f = function() { x++ } f() f() return x + 0").equals("7");
+		code_v4("var b = true var n = 0 for (var i = 0; i < 5; i++) { b = !b if (b) n++ } return [b, n]").equals("[false, 2]");
+	}
+
 	private static String diagnosticsOf(String code) throws Exception {
 		var file = new leekscript.compiler.AIFile("<inference>", code, 0, 5, -1, false);
 		file.setRootClass("AI");
