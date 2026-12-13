@@ -458,7 +458,7 @@ public abstract class AbstractLeekBlock extends LeekInstruction {
 		var instructions = getWrittenInstructions();
 		for (LeekInstruction instruction : instructions) {
 			var group = plan.before.get(i);
-			if (group != null) writer.writeOpsGroup(group);
+			if (group != null) writer.writeOpsGroup(group, instruction.firstLineLocation());
 			writer.opsState.defer = plan.deferred[i];
 			i++;
 			var last = i == instructions.size();
@@ -480,7 +480,7 @@ public abstract class AbstractLeekBlock extends LeekInstruction {
 			}
 			if (writer.opsState.defer) throw new IllegalStateException("comptage différé non pris : " + instruction.getClass().getSimpleName());
 		}
-		if (plan.end != null) writer.writeOpsGroup(plan.end);
+		if (plan.end != null) writer.writeOpsGroup(plan.end, null);
 		if (this instanceof MainLeekBlock && mInstructions.size() == 0) {
 			writer.addLine("return null;");
 		}
@@ -560,7 +560,7 @@ public abstract class AbstractLeekBlock extends LeekInstruction {
 		for (int i = 0; i < instructions.size() && writer.isAlive(); i++) {
 			var instruction = instructions.get(i);
 			var group = plan.before.get(i);
-			if (group != null) writer.opsGroup(group);
+			if (group != null) writer.opsGroup(group, instruction.firstLineLocation());
 			writer.opsState.defer = plan.deferred[i];
 			if (instruction instanceof ConditionalBloc condition && condition.getParentCondition() == null) {
 				// La chaîne if / else if / else : les blocs suivants dont le parent est le précédent
@@ -584,7 +584,7 @@ public abstract class AbstractLeekBlock extends LeekInstruction {
 				writer.emitReturn(JExpr.nul(), writer.returnType());
 			}
 		}
-		if (plan.end != null && writer.isAlive()) writer.opsGroup(plan.end);
+		if (plan.end != null && writer.isAlive()) writer.opsGroup(plan.end, null);
 		if (main && mInstructions.size() == 0) {
 			writer.emitReturn(JExpr.nul(), writer.returnType());
 		}

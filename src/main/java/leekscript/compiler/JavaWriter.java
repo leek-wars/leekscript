@@ -364,10 +364,16 @@ public class JavaWriter {
 	/** Comptage par groupe (cf OpsGroups) : l'état de l'écriture en cours. */
 	public final OpsGroups.State opsState = new OpsGroups.State();
 
-	/** Les comptages groupés comme les décrit OpsGroups, une ligne par comptage rejoué. */
-	public void writeOpsGroup(java.util.List<OpsGroups.Count> counts) {
-		// Sur une ligne à lui : ce qui précède sur la ligne en cours n'y prend pas la ligne d'un rejeu
-		if (mCode.length() > 0 && mCode.charAt(mCode.length() - 1) != '\n') addLine();
+	/**
+	 * Les comptages groupés comme les décrit OpsGroups, une ligne par comptage rejoué. `next` : l'instruction
+	 * qui suit le groupe (null en fin de bloc) ; ce qui précède sur la ligne en cours (le `ops(1)` d'entrée
+	 * écrit par un conteneur) en prend la ligne, comme quand cette instruction le suivait sur sa ligne.
+	 */
+	public void writeOpsGroup(java.util.List<OpsGroups.Count> counts, Location next) {
+		if (mCode.length() > 0 && mCode.charAt(mCode.length() - 1) != '\n') {
+			if (next != null && next.getFile() != null) addLine("", next);
+			else addLine();
+		}
 		if (counts.size() > 1) addLine("if (!opsGroup(" + OpsGroups.total(counts) + ")) {");
 		for (var count : counts) {
 			if (count.location() != null && count.location().getFile() != null) addLine("ops(" + count.cost() + ");", count.location());

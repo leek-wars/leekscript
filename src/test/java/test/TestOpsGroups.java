@@ -54,6 +54,9 @@ public class TestOpsGroups {
 		"var s = 0 for (var i = 0; i < 20; i++) { var m = i % 5 if (m == 0) { s += 1 } else if (m == 1) { s += 2 } else { s -= 1 } } return s",
 		// return au milieu d'une boucle
 		"function g() { var s = 0 for (var i = 0; i < 50; i++) { s += i if (s > 100) return s } return -1 } return g()",
+		// Un `case` qui commence par une boucle tournée : le `ops(1)` d'entrée écrit par le switch
+		"var x = 1 var s = 0 switch (x) { case 1: for (var i = 0; i < 3; i++) { s += i } break } return s",
+		"function f(x) { switch (x) { case 1: for (var i = 0; i < 3; i++) { if (x == 1) break } return 'r1' default: return 'r2' } } return f(1)",
 		// Corps vides
 		"var i = 0 while (i < 10) { i++ } for (var j = 0; j < 5; j++) {} return i",
 	};
