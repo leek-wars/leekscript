@@ -56,8 +56,8 @@ public class JavaWriter {
 	private final TreeMap<String, StandardDispatch.Dispatch> dispatchFunctions = new TreeMap<>();
 	// Lectures `o.x` d'un champ des classes de l'utilisateur sur un receveur non typé, par nom de champ (cf UserDispatch)
 	private final TreeMap<String, java.util.List<UserDispatch.FieldBranch>> fieldFunctions = new TreeMap<>();
-	public HashSet<LeekFunctions> anonymousSystemFunctions = new HashSet<>();
-	public HashSet<FunctionBlock> anonymousUserFunctions = new HashSet<>();
+	public LinkedHashSet<LeekFunctions> anonymousSystemFunctions = new LinkedHashSet<>();
+	public LinkedHashSet<FunctionBlock> anonymousUserFunctions = new LinkedHashSet<>();
 	// champs temporaires des expressions `match` (un par match, déclarés au niveau classe
 	// pour permettre l'évaluation unique du sujet via une assignation-expression en position d'expression).
 	private final HashSet<Integer> matchTemps = new HashSet<>();
