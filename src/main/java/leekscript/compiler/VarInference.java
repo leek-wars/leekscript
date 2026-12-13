@@ -146,7 +146,7 @@ public final class VarInference {
 
 	/** Écrite sans affectation lisible (`for (x in t)` sans `var`) : la variable reste dynamique. */
 	public void overwritten(LeekVariableDeclarationInstruction declaration) {
-		var c = declaration == null ? null : candidates.get(declaration);
+		var c = declaration == null || candidates.isEmpty() ? null : candidates.get(declaration);
 		if (c != null) c.writes.add(null);
 	}
 
@@ -458,7 +458,7 @@ public final class VarInference {
 
 	/** Le type inféré d'une déclaration, null si elle reste dynamique. */
 	public Type typeOf(LeekVariableDeclarationInstruction declaration) {
-		var c = candidates.get(declaration);
+		var c = candidates.isEmpty() ? null : candidates.get(declaration);
 		return c == null ? null : c.type;
 	}
 
@@ -507,6 +507,9 @@ public final class VarInference {
 	/* ---------- Utilitaires ---------- */
 
 	private Candidate candidate(LeekVariable v) {
+		// Sans candidate, pas de recherche : elle donnerait un hash d'identité à la déclaration, ce qui décale
+		// ceux des objets suivants (et l'ordre des tables qui en dépendent) même là où l'inférence ne sert pas
+		if (candidates.isEmpty()) return null;
 		var declaration = v.getDeclaration();
 		return declaration == null ? null : candidates.get(declaration);
 	}
