@@ -809,6 +809,15 @@ public class LeekExpression extends Expression {
 			// 	writer.addCode(" / ");
 			// 	mExpression2.writeJavaCode(mainblock, writer);
 			// } else {
+				if (mainblock.getVersion() >= 2 && dividesPrimitives()) {
+					// Deux nombres primitifs : la division Java, sans div(Object, Object) qui les emballerait
+					writer.addCode("(");
+					writer.compileConvert(mainblock, 0, mExpression1, Type.REAL, true);
+					writer.addCode(" / ");
+					writer.compileConvert(mainblock, 0, mExpression2, Type.REAL, true);
+					writer.addCode(")");
+					return;
+				}
 				if (parenthesis) writer.addCode("(");
 				if (mainblock.getVersion() == 1) {
 					writer.addCode("(" + type.getJavaName(mainblock.getVersion()) + ") div_v1(");
@@ -1394,6 +1403,7 @@ public class LeekExpression extends Expression {
 			}
 			return bytecodeCastedCall(mainblock, writer, "mod");
 		case Operators.DIVIDE: {
+			if (v >= 2 && dividesPrimitives()) return new JExpr.Binary("/", writer.compileConvert(mainblock, 0, mExpression1, Type.REAL), writer.compileConvert(mainblock, 0, mExpression2, Type.REAL));
 			var call = JExpr.call(v == 1 ? "div_v1" : "div", writer.expr(mainblock, mExpression1), writer.compileLoad(mainblock, mExpression2));
 			if (v == 1) return new JExpr.Cast(writer.javaClass(type), call);
 			JExpr e = new JExpr.Cast(writer.primitiveClass(type), call);
@@ -1578,6 +1588,12 @@ public class LeekExpression extends Expression {
 	@Override
 	public boolean isLeftValue() {
 		return mOperator == Operators.NON_NULL_ASSERTION && mExpression2.isLeftValue();
+	}
+
+	/** `a / b` entre deux integer ou real écrits en primitifs : `real(a) / real(b)` de div vaut alors `(double) a / (double) b`. */
+	private boolean dividesPrimitives() {
+		return mExpression1.getType().isPrimitiveNumber() && mExpression2.getType().isPrimitiveNumber()
+			&& JavaWriter.writesPrimitive(mExpression1) && JavaWriter.writesPrimitive(mExpression2);
 	}
 
 	/** Opérande d'un opérateur numérique : un nombre, ou un booléen (0 ou 1). */
