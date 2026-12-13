@@ -61,8 +61,12 @@ public abstract class PrimitiveArrayLeekValue extends ArrayLeekValue {
 		}
 	}
 
-	/** Nombre de cases (la liste héritée est vide tant que le tableau est primitif). */
-	protected int size;
+	/**
+	 * Nombre de cases (la liste héritée est vide tant que le tableau est primitif). Lu directement par le
+	 * chemin rapide d'AI.array_* : une lecture de champ plutôt qu'une chaîne d'appels, qui coûte cher tant
+	 * que la boucle est interprétée et que le JIT n'inline pas toujours.
+	 */
+	public int size;
 
 	protected PrimitiveArrayLeekValue(AI ai, int elements) throws LeekRunException {
 		super(ai, elements, true);
@@ -148,6 +152,25 @@ public abstract class PrimitiveArrayLeekValue extends ArrayLeekValue {
 			if (!fits(value)) return false;
 		}
 		return true;
+	}
+
+	/** Range `value` (qui convient, cf fits) dans les cases [from, to[. */
+	protected abstract void fillRange(int from, int to, Object value);
+
+	/** ArrayLeekValue.fill sans emballer case par case : mêmes opérations, même RAM, même contenu. */
+	@Override
+	public Object fill(AI ai, Object value, long size) throws LeekRunException {
+		if (!isPrimitive() || !fits(value) || size > Integer.MAX_VALUE) return super.fill(ai, value, size);
+		int n = (int) size;
+		ai.ops(1, Math.max(0, n));
+		if (n >= this.size) {
+			increaseRAM(ai, n - this.size);
+			ensureCapacity(n);
+			modCount++;
+			this.size = n;
+		}
+		if (n > 0) fillRange(0, n, value);
+		return null;
 	}
 
 	// ---- java.util.List ----

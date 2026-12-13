@@ -10,8 +10,8 @@ public final class RealArrayLeekValue extends PrimitiveArrayLeekValue {
 
 	private static final double[] EMPTY = {};
 
-	/** null après le repli (cf isPrimitive). */
-	private double[] data;
+	/** null après le repli (cf isPrimitive) ; lu directement par le chemin rapide d'AI.array_*. */
+	public double[] data;
 
 	public RealArrayLeekValue(AI ai) throws LeekRunException {
 		super(ai, 0);
@@ -38,6 +38,11 @@ public final class RealArrayLeekValue extends PrimitiveArrayLeekValue {
 	@Override
 	protected void store(int i, Object value) {
 		data[i] = (Double) value;
+	}
+
+	@Override
+	protected void fillRange(int from, int to, Object value) {
+		Arrays.fill(data, from, to, (Double) value);
 	}
 
 	@Override

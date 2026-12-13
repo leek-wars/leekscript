@@ -151,14 +151,15 @@ public class TestPrimitiveArray {
 					keep.add(result);
 					result = result instanceof ArrayLeekValue r ? "array " + ai.export(r) + " ram=" + ram(r) : ai.export(result);
 				} catch (Throwable t) {
-					result = "throw " + t.getClass().getName() + ": " + t.getMessage();
+					// Le message d'une NPE nomme la classe où elle a eu lieu : seule la classe compte
+					result = "throw " + t.getClass().getName() + (t instanceof NullPointerException ? "" : ": " + t.getMessage());
 				}
 				log.append(op).append(" -> ").append(result).append(" | ").append(ai.export(array))
 					.append(" ops=").append(ai.operations()).append(" ram=").append(ram(array)).append('\n');
 			}
 		}
 
-		static final int OPS = 49;
+		static final int OPS = 51;
 
 		Object apply(int op, boolean pollute) throws Exception {
 			var a = array;
@@ -177,7 +178,7 @@ public class TestPrimitiveArray {
 				case 9: return a.insert(ai, value(pollute), index());
 				case 10: return a.remove(ai, index());
 				case 11: return a.removeElement(ai, value(pollute));
-				case 12: return a.fill(ai, value(pollute), random.nextInt(20));
+				case 12: return a.fill(ai, value(pollute), random.nextInt(24) - 4);
 				case 13: return a.sort(ai);
 				case 14: return a.sort(ai, random.nextInt(3));
 				case 15: return a.reverse(ai);
@@ -219,6 +220,18 @@ public class TestPrimitiveArray {
 				case 46: return leekscript.runner.LeekOperations.clone(ai, a, 2);
 				case 47: return a.arraySort(ai);
 				case 48: return ai.add(a, value(pollute));
+				// Accès typés du code généré (chemin rapide d'AI.array_*), avec une valeur du genre du tableau
+				case 49: return switch (fitting[0]) {
+					case Long l -> ai.array_int_get(a, index());
+					case Double d -> ai.array_real_get(a, index());
+					default -> ai.array_bool_get(a, index());
+				};
+				case 50: return switch (value(false)) {
+					case Long l -> ai.array_int_set(a, index(), l);
+					case Double d -> ai.array_real_set(a, index(), d);
+					case Boolean b -> ai.array_bool_set(a, index(), b);
+					default -> throw new IllegalStateException();
+				};
 			}
 			throw new IllegalStateException();
 		}

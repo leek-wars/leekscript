@@ -771,6 +771,11 @@ public class ArrayLeekValue extends ArrayList<Object> implements GenericArrayLee
 		return null;
 	}
 
+	/** La RAM du tableau augmentée de `n` cases. */
+	protected final void increaseRAM(AI ai, int n) throws LeekRunException {
+		ai.increaseRAM(ram, n);
+	}
+
 	public Object fill(AI ai, Object value) throws LeekRunException {
 		return fill(ai, value, size());
 	}

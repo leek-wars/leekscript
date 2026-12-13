@@ -10,8 +10,8 @@ public final class BooleanArrayLeekValue extends PrimitiveArrayLeekValue {
 
 	private static final boolean[] EMPTY = {};
 
-	/** null après le repli (cf isPrimitive). */
-	private boolean[] data;
+	/** null après le repli (cf isPrimitive) ; lu directement par le chemin rapide d'AI.array_*. */
+	public boolean[] data;
 
 	public BooleanArrayLeekValue(AI ai) throws LeekRunException {
 		super(ai, 0);
@@ -38,6 +38,11 @@ public final class BooleanArrayLeekValue extends PrimitiveArrayLeekValue {
 	@Override
 	protected void store(int i, Object value) {
 		data[i] = (Boolean) value;
+	}
+
+	@Override
+	protected void fillRange(int from, int to, Object value) {
+		Arrays.fill(data, from, to, (Boolean) value);
 	}
 
 	@Override

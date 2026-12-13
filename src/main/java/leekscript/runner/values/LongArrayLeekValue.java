@@ -10,8 +10,8 @@ public final class LongArrayLeekValue extends PrimitiveArrayLeekValue {
 
 	private static final long[] EMPTY = {};
 
-	/** null après le repli (cf isPrimitive). */
-	private long[] data;
+	/** null après le repli (cf isPrimitive) ; lu directement par le chemin rapide d'AI.array_*. */
+	public long[] data;
 
 	public LongArrayLeekValue(AI ai) throws LeekRunException {
 		super(ai, 0);
@@ -38,6 +38,11 @@ public final class LongArrayLeekValue extends PrimitiveArrayLeekValue {
 	@Override
 	protected void store(int i, Object value) {
 		data[i] = (Long) value;
+	}
+
+	@Override
+	protected void fillRange(int from, int to, Object value) {
+		Arrays.fill(data, from, to, (Long) value);
 	}
 
 	@Override

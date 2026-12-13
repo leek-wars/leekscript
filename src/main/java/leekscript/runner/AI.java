@@ -3638,36 +3638,92 @@ public abstract class AI {
 	 * Case d'un Array<integer>, Array<real> ou Array<boolean> (v5 strict) d'index entier : lue et écrite
 	 * sans emballage quand le tableau est primitif (cf PrimitiveArrayLeekValue). Sinon, et pour un tableau
 	 * null, exactement le code générique : mêmes opérations, mêmes erreurs.
+	 * Le cas courant (tableau primitif, index positif dans les bornes) est traité ici même, en un seul
+	 * appel ; le reste (index négatif, hors bornes, repli) passe par getLong, setLong… des sous-classes.
 	 */
 
 	/** `(long) (Long) a.get(i)`. */
 	public long array_int_get(ArrayLeekValue a, long i) throws LeekRunException {
-		return a instanceof LongArrayLeekValue l ? l.getLong(this, i) : (long) (Long) a.get(i);
+		if (a instanceof LongArrayLeekValue l) {
+			var data = l.data;
+			if (data != null && i >= 0 && i < l.size) {
+				mOperations++;
+				return data[(int) i];
+			}
+			return l.getLong(this, i);
+		}
+		return (long) (Long) a.get(i);
 	}
 
 	/** `(double) realBox(a.get(i))`. */
 	public double array_real_get(ArrayLeekValue a, long i) throws LeekRunException {
-		return a instanceof RealArrayLeekValue r ? r.getDouble(this, i) : (double) realBox(a.get(i));
+		if (a instanceof RealArrayLeekValue r) {
+			var data = r.data;
+			if (data != null && i >= 0 && i < r.size) {
+				mOperations++;
+				return data[(int) i];
+			}
+			return r.getDouble(this, i);
+		}
+		return (double) realBox(a.get(i));
 	}
 
 	/** `(boolean) (Boolean) a.get(i)`. */
 	public boolean array_bool_get(ArrayLeekValue a, long i) throws LeekRunException {
-		return a instanceof BooleanArrayLeekValue b ? b.getBoolean(this, i) : (boolean) (Boolean) a.get(i);
+		if (a instanceof BooleanArrayLeekValue b) {
+			var data = b.data;
+			if (data != null && i >= 0 && i < b.size) {
+				mOperations++;
+				return data[(int) i];
+			}
+			return b.getBoolean(this, i);
+		}
+		return (boolean) (Boolean) a.get(i);
 	}
 
 	/** `(long) (Long) a.put(i, x)`. */
 	public long array_int_set(ArrayLeekValue a, long i, long x) throws LeekRunException {
-		return a instanceof LongArrayLeekValue l ? l.setLong(this, i, x) : (long) (Long) a.put(i, x);
+		if (a instanceof LongArrayLeekValue l) {
+			var data = l.data;
+			int j = (int) i;
+			if (data != null && j >= 0 && j < l.size) {
+				mOperations += 2;
+				data[j] = x;
+				return x;
+			}
+			return l.setLong(this, i, x);
+		}
+		return (long) (Long) a.put(i, x);
 	}
 
 	/** `(double) (Double) a.put(i, x)`. */
 	public double array_real_set(ArrayLeekValue a, long i, double x) throws LeekRunException {
-		return a instanceof RealArrayLeekValue r ? r.setDouble(this, i, x) : (double) (Double) a.put(i, x);
+		if (a instanceof RealArrayLeekValue r) {
+			var data = r.data;
+			int j = (int) i;
+			if (data != null && j >= 0 && j < r.size) {
+				mOperations += 2;
+				data[j] = x;
+				return x;
+			}
+			return r.setDouble(this, i, x);
+		}
+		return (double) (Double) a.put(i, x);
 	}
 
 	/** `(boolean) (Boolean) a.put(i, x)`. */
 	public boolean array_bool_set(ArrayLeekValue a, long i, boolean x) throws LeekRunException {
-		return a instanceof BooleanArrayLeekValue b ? b.setBoolean(this, i, x) : (boolean) (Boolean) a.put(i, x);
+		if (a instanceof BooleanArrayLeekValue b) {
+			var data = b.data;
+			int j = (int) i;
+			if (data != null && j >= 0 && j < b.size) {
+				mOperations += 2;
+				data[j] = x;
+				return x;
+			}
+			return b.setBoolean(this, i, x);
+		}
+		return (boolean) (Boolean) a.put(i, x);
 	}
 
 	/** `put_add_eq(a, i, x, null)` & co (x vaut 1 pour ++ et --). */
