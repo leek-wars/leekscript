@@ -50,6 +50,18 @@ public class LeekExpressionInstruction extends LeekInstruction {
 		return trimmed instanceof LeekTernaire || trimmed instanceof LeekFunctionCall || (trimmed instanceof LeekExpression && ((LeekExpression) trimmed).needsWrapper());
 	}
 
+	/**
+	 * Écriture dans une case (`a[i] = v`, `a[i] += v`, `a[i]++`…) : JavaWriter l'écrit parfois sous une
+	 * forme qui n'est pas une instruction Java (`(T) a.put(i, v)` casté au type de l'élément, expression
+	 * `switch` d'une clé de Map…).
+	 */
+	private static boolean castsResult(MainLeekBlock mainblock, Expression trimmed) {
+		if (!(trimmed instanceof LeekExpression e)) return false;
+		int op = e.getOperator();
+		var target = Operators.isAssign(op) ? e.getExpression1() : Operators.isIncrement(op) ? e.getExpression2() : null;
+		return target != null && target.trim() instanceof LeekArrayAccess;
+	}
+
 	/** L'expression écrite : sans le `@` d'une référence. */
 	private Expression written() {
 		var trimmed = mExpression.trim();
@@ -116,9 +128,15 @@ public class LeekExpressionInstruction extends LeekInstruction {
 			if (counted && trimmed.getOperations() > 0) writer.addCode(", " + trimmed.getOperations() + ")");
 			else if (!last) writer.addCode(")");
 		} else {
-			if (counted && trimmed.getOperations() > 0) writer.addCode("ops(");
+			boolean ops = counted && trimmed.getOperations() > 0;
+			// Sans comptage, rien n'enveloppe l'affectation : le cast qui la précède (cf castsResult) ferait
+			// une instruction invalide, `nothing(...)` prend la place de `ops(...)`
+			boolean wrap = !ops && !writer.lastInstruction && castsResult(mainblock, trimmed);
+			if (ops) writer.addCode("ops(");
+			else if (wrap) writer.addCode("nothing(");
 			trimmed.writeJavaCode(mainblock, writer, false);
-			if (counted && trimmed.getOperations() > 0) writer.addCode(", " + trimmed.getOperations() + ")");
+			if (ops) writer.addCode(", " + trimmed.getOperations() + ")");
+			else if (wrap) writer.addCode(")");
 		}
 		// if (trimmed.getOperations() > 0) {
 		// 	writer.addCode("; ops(" + trimmed.getOperations() + ")");
