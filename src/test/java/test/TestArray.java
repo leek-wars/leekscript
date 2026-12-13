@@ -1112,6 +1112,36 @@ public class TestArray extends TestCommon {
 	}
 
 	@Test
+	public void testArray_newSize() throws Exception {
+		section("new Array(n, value)");
+		code_v5_("return new Array(3)").equals("[null, null, null]");
+		code_v5_("return new Array(3, true)").equals("[true, true, true]");
+		code_v5_("return new Array(2, 1.5)").equals("[1.5, 1.5]");
+		code_v5_("return new Array(2, 'a')").equals("[\"a\", \"a\"]");
+		code_v5_("return new Array(0, 1)").equals("[]");
+		code_v5_("return new Array(-2, 1)").equals("[]");
+		code_v5_("var a = new Array(3, 0) a[1] = 5 a.push(2) return a").equals("[0, 5, 0, 2]");
+		code_v5_("var a = new Array(2, 0) a[0] = 1.5 return a").equals("[1.5, 0]");
+		// La même valeur dans chaque case, comme fill
+		code_v5_("var a = new Array(2, [1]) a[0].push(2) return a").equals("[[1, 2], <...>]");
+		code_strict_v5_("Array<integer> a = new Array(3, 0) a[2] = 4 return a").equals("[0, 0, 4]");
+		code_strict_v5_("Array<boolean> a = new Array(4, true) a[1] = false return a.count()").equals("4");
+		code_strict_v5_("Array<real> a = new Array(2, 0.5) return a[0] + a[1]").equals("1.0");
+		code_strict_v5_("Array<string> a = new Array(2, 0)").error(Error.ASSIGNMENT_INCOMPATIBLE_TYPE);
+		code_strict_v5_("return new Array('x', 0)").error(Error.WRONG_ARGUMENT_TYPE);
+		code_strict_v5_("real n = 2.7 return new Array(n, 0)").warning(Error.DANGEROUS_CONVERSION);
+		code_v5_("var n = 2.7 return new Array(n, 0)").equals("[0, 0]");
+		// n opérations, comme fill
+		code_v5_("return new Array(10, 0)").ops(10);
+		code_v5_("return new Array(20, 0)").ops(20);
+		code_v5_("var a = [] a.fill(0, 20)").ops(21);
+		code_v5_("return new Array(3000000000, 0)").error(Error.OUT_OF_MEMORY);
+		code_v5_("var a = new Array(15000000, 0) var b = new Array(15000000, 0)").error(Error.OUT_OF_MEMORY);
+		code_v3_4("return new Array(3)").error(Error.UNKNOWN_CONSTRUCTOR);
+		code_v5_("return new Array(1, 2, 3)").error(Error.UNKNOWN_CONSTRUCTOR);
+	}
+
+	@Test
 	public void testArray_isEmpty() throws Exception {
 		section("Array.isEmpty()");
 		code_v1_4("return isEmpty([2,4,6])").equals("false");

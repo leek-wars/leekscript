@@ -33,6 +33,10 @@ public enum LanguageFeature {
 	 *  par profil d'arguments (variantes re-parsées, dispatch statique) (#43, tranche 3). */
 	PARAMETER_TYPE_INFERENCE(5),
 
+	/** `new Array(n)` / `new Array(n, valeur)` : un tableau de n cases, null ou `valeur` (rangé en natif pour
+	 *  un integer, real ou boolean), alloué d'un coup comme `fill`. */
+	ARRAY_SIZE_CONSTRUCTOR(5),
+
 	/** Non strict : une `var` locale qui ne reçoit que des integer (real, boolean) exacts, lue là où son type
 	 *  ne change rien d'observable, est typée comme si le type était écrit (cf VarInference). Dès la v4 : le
 	 *  comportement est le même (résultats, opérations, diagnostics), seul le code généré change. */

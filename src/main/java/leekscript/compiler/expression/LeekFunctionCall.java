@@ -23,6 +23,7 @@ import leekscript.compiler.bloc.FunctionBlock;
 import leekscript.compiler.bloc.MainLeekBlock;
 import leekscript.compiler.exceptions.LeekCompilerException;
 import leekscript.compiler.expression.LeekVariable.VariableType;
+import leekscript.compiler.instruction.ClassDeclarationInstruction;
 import leekscript.compiler.instruction.ClassDeclarationInstruction.ClassDeclarationMethod;
 import leekscript.runner.CallableVersion;
 import leekscript.runner.LeekFunctions;
@@ -1283,6 +1284,25 @@ public class LeekFunctionCall extends Expression {
 		}
 	}
 
+	/** `new Array(n)` / `new Array(n, valeur)` (v5) : la classe Array interne avec 1 ou 2 arguments. */
+	private boolean isArraySizeConstructor(WordCompiler compiler, ClassDeclarationInstruction clazz) {
+		return clazz.internal && clazz.getName().equals("Array") && (mParameters.size() == 1 || mParameters.size() == 2)
+			&& LanguageFeature.ARRAY_SIZE_CONSTRUCTOR.enabledIn(compiler.getVersion());
+	}
+
+	/** La taille doit être un entier ; le tableau a le type de la valeur (null sans valeur). */
+	private void analyzeArraySizeConstructor(WordCompiler compiler) throws LeekCompilerException {
+		var size = mParameters.get(0);
+		var cast = Type.INT.accepts(size.getType());
+		boolean strict = compiler.getMainBlock().isStrict();
+		if (cast == CastType.INCOMPATIBLE) {
+			compiler.addError(new AnalyzeError(size.getLocation(), strict ? AnalyzeErrorLevel.ERROR : AnalyzeErrorLevel.WARNING, Error.WRONG_ARGUMENT_TYPE, new String[] { "1", size.toString(), size.getType().toString(), Type.INT.toString() }));
+		} else if (strict && cast.ordinal() > CastType.UPCAST.ordinal()) {
+			compiler.addError(new AnalyzeError(size.getLocation(), AnalyzeErrorLevel.WARNING, Error.DANGEROUS_CONVERSION, new String[] { "(" + size.getType() + ")", "(" + Type.INT + ")" }));
+		}
+		this.type = Type.array(mParameters.size() == 2 ? mParameters.get(1).getType() : Type.NULL);
+	}
+
 	@Override
 	public void analyze(WordCompiler compiler) throws LeekCompilerException {
 		analyzeCall(compiler);
@@ -1546,6 +1566,10 @@ public class LeekFunctionCall extends Expression {
 
 				var clazz = v.getClassDeclaration();
 				var constructor = clazz.isInstantiable() ? clazz.getConstructor(mParameters.size()) : null;
+				if (isArraySizeConstructor(compiler, clazz)) {
+					analyzeArraySizeConstructor(compiler);
+					return;
+				}
 				if (clazz.isEnum()) {
 					compiler.addError(new AnalyzeError(v.getToken(), AnalyzeErrorLevel.ERROR, Error.ENUM_RESTRICTED, new String[] { clazz.getName() }));
 				} else if (constructor == null) {

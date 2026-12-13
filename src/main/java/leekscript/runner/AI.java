@@ -5010,6 +5010,28 @@ public abstract class AI {
 		return new ArrayLeekValue(this);
 	}
 
+	/** `new Array(n)` (v5) : n cases null. */
+	public ArrayLeekValue new_arrayClass(Object size) throws LeekRunException {
+		return new_arrayClass(size, null);
+	}
+
+	/**
+	 * `new Array(n, valeur)` (v5) : n cases `valeur`, rangées en natif pour un integer, un real ou un
+	 * boolean. Mêmes opérations, RAM et erreurs que `[].fill(valeur, n)` (n négatif : tableau vide) ; une
+	 * taille non entière (hors strict) est convertie comme vers un integer.
+	 */
+	public ArrayLeekValue new_arrayClass(Object size, Object value) throws LeekRunException {
+		long n = size instanceof Long l ? l : longintNotNull(size);
+		ArrayLeekValue array = switch (value) {
+			case Long x -> new LongArrayLeekValue(this);
+			case Double d -> new RealArrayLeekValue(this);
+			case Boolean b -> new BooleanArrayLeekValue(this);
+			case null, default -> new ArrayLeekValue(this);
+		};
+		array.fill(this, value, n);
+		return array;
+	}
+
 	public LegacyArrayLeekValue new_legacyArrayClass() throws LeekRunException {
 		return new LegacyArrayLeekValue(this);
 	}
