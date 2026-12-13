@@ -871,6 +871,9 @@ public class LeekArrayAccess extends Expression {
 		var tabular = strict ? mTabular.getType() : mTabular.getType().assertNotNull();
 		if (!(tabular instanceof ArrayType at) || LeekArray.primitiveClass(at.element()) == null) return null;
 		if (mCase.getType() != Type.INT || !JavaWriter.writesPrimitive(mCase)) return null;
+		// Le cast `(ArrayLeekValue)` des helpers n'est neutre que sur un Java déjà typé tableau : get / putv4
+		// prennent n'importe quel Object
+		if (nullableTabular() && (mTabular.hasObjectJavaResult() || LeekFunctionCall.callsArrayElement(mTabular))) return null;
 		return at.element();
 	}
 
