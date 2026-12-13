@@ -1321,22 +1321,19 @@ public class LeekFunctionCall extends Expression {
 		if (arraySize && arrayType.assertNotNull() instanceof ArrayType at) arrayElementTarget = at.element();
 	}
 
-	/** `new_arrayClass(n[, valeur])`, la valeur rangée comme dans une case de l'élément visé. */
+	/** `new_arrayClass(n, valeur ou null)`, la valeur rangée comme dans une case de l'élément visé. */
 	private void writeArraySizeConstructor(MainLeekBlock mainblock, JavaWriter writer) {
 		writer.addCode("new_arrayClass(");
 		mParameters.get(0).writeJavaCode(mainblock, writer, false);
-		if (mParameters.size() == 2) {
-			writer.addCode(", ");
-			writer.writeCoercedElement(mainblock, arrayElement(), mParameters.get(1));
-		}
+		writer.addCode(", ");
+		if (mParameters.size() == 2) writer.writeCoercedElement(mainblock, arrayElement(), mParameters.get(1));
+		else writer.addCode("null");
 		writer.addCode(")");
 	}
 
 	private JExpr bytecodeArraySizeConstructor(MainLeekBlock mainblock, BytecodeWriter writer) {
-		var args = new ArrayList<JExpr>();
-		args.add(writer.expr(mainblock, mParameters.get(0)));
-		if (mParameters.size() == 2) args.add(writer.coercedElement(mainblock, arrayElement(), mParameters.get(1)));
-		return new JExpr.Call(null, "new_arrayClass", args);
+		var value = mParameters.size() == 2 ? writer.coercedElement(mainblock, arrayElement(), mParameters.get(1)) : JExpr.nul();
+		return new JExpr.Call(null, "new_arrayClass", List.of(writer.expr(mainblock, mParameters.get(0)), value));
 	}
 
 	private Type arrayElement() {

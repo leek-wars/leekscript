@@ -56,10 +56,9 @@ public class LeekExpressionInstruction extends LeekInstruction {
 	 * `switch` d'une clé de Map…).
 	 */
 	private static boolean castsResult(Expression trimmed) {
-		if (!(trimmed instanceof LeekExpression e)) return false;
-		int op = e.getOperator();
-		var target = Operators.isAssign(op) ? e.getExpression1() : Operators.isIncrement(op) ? e.getExpression2() : null;
-		return target != null && target.trim() instanceof LeekArrayAccess;
+		if (!(trimmed instanceof LeekExpression e) || !e.isAssignment()) return false;
+		var target = Operators.isIncrement(e.getOperator()) ? e.getExpression2() : e.getExpression1();
+		return target.trim() instanceof LeekArrayAccess;
 	}
 
 	/** L'expression écrite : sans le `@` d'une référence. */

@@ -945,10 +945,11 @@ public class JavaWriter {
 	 */
 	public static void setLiteralTarget(Expression value, Type type) {
 		var literal = value.trim();
+		// `new Array(n, valeur)` : l'appel sous le `new`
+		if (literal instanceof LeekExpression e && e.getOperator() == Operators.NEW) literal = e.getExpression2().trim();
 		if (literal instanceof LeekArray array) array.setTarget(type);
 		else if (literal instanceof LeekMap map && type.assertNotNull() instanceof MapType mt) map.setValueTarget(mt.element());
 		else if (literal instanceof LeekFunctionCall call) call.setArrayTarget(type);
-		else if (literal instanceof LeekExpression e && e.getOperator() == Operators.NEW && e.getExpression2().trim() instanceof LeekFunctionCall call) call.setArrayTarget(type);
 	}
 
 	/** Le Java de `value` est-il un primitif (ni boîte ni Object, qui peuvent valoir null) ? */
@@ -960,14 +961,20 @@ public class JavaWriter {
 	public void writeCoercedElement(MainLeekBlock mainblock, Type elementType, Expression value) {
 		if (elementType.isPrimitiveNumber()) {
 			compileConvert(mainblock, 0, value, elementType, false);
-		} else if (elementType.assertNotNull() == Type.BIG_INT && (value.getType().isPrimitiveNumber() || value.getType().isIntOrReal())) {
-			// Un integer/real rangé tel quel dans une case big_integer(?) y resterait un Long/Double :
-			// cast impossible à la lecture, et en strict javac refuse (BigIntegerValue) m.set(k, long).
-			// Les autres valeurs (null, any, integer?) restent écrites telles quelles.
+		} else if (convertsToBigInt(elementType, value)) {
 			compileConvert(mainblock, 0, value, Type.BIG_INT, false);
 		} else {
 			writeElement(mainblock, elementType, value);
 		}
+	}
+
+	/**
+	 * Un integer/real rangé tel quel dans une case big_integer(?) y resterait un Long/Double : cast impossible
+	 * à la lecture, et en strict javac refuse (BigIntegerValue) m.set(k, long). Les autres valeurs (null, any,
+	 * integer?) restent écrites telles quelles.
+	 */
+	public static boolean convertsToBigInt(Type elementType, Expression value) {
+		return elementType.assertNotNull() == Type.BIG_INT && (value.getType().isPrimitiveNumber() || value.getType().isIntOrReal());
 	}
 
 	/** Écrit `value` à insérer dans un conteneur d'élément `elementType`, contrôlée non null si besoin (cf checksNullElement). */

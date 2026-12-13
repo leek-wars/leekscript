@@ -755,10 +755,6 @@ public abstract class AIModule {
 		return ai.new_arrayClass();
 	}
 
-	public final leekscript.runner.values.ArrayLeekValue new_arrayClass(java.lang.Object a0) throws leekscript.runner.LeekRunException {
-		return ai.new_arrayClass(a0);
-	}
-
 	public final leekscript.runner.values.ArrayLeekValue new_arrayClass(java.lang.Object a0, java.lang.Object a1) throws leekscript.runner.LeekRunException {
 		return ai.new_arrayClass(a0, a1);
 	}

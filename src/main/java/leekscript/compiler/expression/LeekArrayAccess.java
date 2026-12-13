@@ -561,7 +561,6 @@ public class LeekArrayAccess extends Expression {
 		return e;
 	}
 
-
 	private JExpr bytecodeBit(MainLeekBlock mainblock, BytecodeWriter writer, Expression expr, String helper, AI.BitOperation operation) {
 		var element = getType().assertNotNull();
 		boolean converted = element == Type.BOOL || element == Type.REAL
@@ -677,7 +676,6 @@ public class LeekArrayAccess extends Expression {
 		}
 		// writer.compileClone(mainblock, expr);
 	}
-
 
 	@Override
 	public void compileIncrement(MainLeekBlock mainblock, JavaWriter writer, boolean parenthesis) {

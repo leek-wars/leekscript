@@ -5010,11 +5010,6 @@ public abstract class AI {
 		return new ArrayLeekValue(this);
 	}
 
-	/** `new Array(n)` (v5) : n cases null. */
-	public ArrayLeekValue new_arrayClass(Object size) throws LeekRunException {
-		return new_arrayClass(size, null);
-	}
-
 	/**
 	 * `new Array(n, valeur)` (v5) : n cases `valeur`, rangées en natif pour un integer, un real ou un
 	 * boolean. Mêmes opérations, RAM et erreurs que `[].fill(valeur, n)` (n négatif : tableau vide) ; une

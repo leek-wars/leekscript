@@ -163,13 +163,11 @@ public abstract class PrimitiveArrayLeekValue extends ArrayLeekValue {
 		if (!isPrimitive() || !fits(value) || size > Integer.MAX_VALUE) return super.fill(ai, value, size);
 		int n = (int) size;
 		ai.ops(1, Math.max(0, n));
-		if (n >= this.size) {
-			increaseRAM(ai, n - this.size);
-			if (n > this.size) {
-				ensureCapacity(n);
-				modCount++;
-				this.size = n;
-			}
+		if (n >= this.size) increaseRAM(ai, n - this.size);
+		if (n > this.size) {
+			ensureCapacity(n);
+			modCount++;
+			this.size = n;
 		}
 		if (n > 0) fillRange(0, n, value);
 		return null;
