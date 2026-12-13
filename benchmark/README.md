@@ -71,6 +71,11 @@ et sépare :
 - les **passages suivants**, JIT de la JVM chaud (médiane de `--ls-runs` passages) ;
 - le nombre d'**opérations** comptées, l'unité de la limite d'un tour de combat.
 
+**Java en détail.** `runners/JavaBench.java` fait de même pour le Java : il charge la classe, puis
+appelle son `main` plusieurs fois dans la même JVM (premier appel, puis appels suivants). Soustraire
+le démarrage d'une JVM vide mesuré à part serait trompeur pour les programmes de quelques dizaines de
+millisecondes, où l'écart entre deux séries de lancements dépasse le temps du programme.
+
 La compilation est aussi mesurée à part (`runners/LSCompileBench.java`), en bytecode écrit
 directement (`-Dleekscript.bytecode=true`, sans javac) : dans une JVM neuve, puis en régime établi
 (les programmes compilés à tour de rôle, premiers tours écartés).

@@ -18,9 +18,10 @@ Trois mesures :
 - compilation : la construction du programme pour C++, Rust, Java et LeekScript (g++, rustc, javac, et
   LSBench --compile-only vers un cache disque) ; les langages interprétés compilent au lancement, leur
   temps est dans celui du processus. Le compilateur LeekScript est aussi mesuré à part (LSCompileBench).
-- LeekScript : le lanceur LSBench charge l'IA compilée et sépare le premier passage (ce que voit une IA
-  au premier tour d'un combat) et les passages suivants, JIT de la JVM chaud ; il relève aussi les
-  opérations comptées et les octets alloués.
+- LeekScript et Java : le lanceur LSBench charge l'IA compilée et sépare le premier passage (ce que voit
+  une IA au premier tour d'un combat) et les passages suivants, JIT de la JVM chaud ; il relève aussi les
+  opérations comptées et les octets alloués. JavaBench fait de même pour le Java (premier appel de
+  `main`, puis appels suivants) : soustraire une JVM vide mesurée à part fausserait ses programmes courts.
 
 Les résultats bruts sont écrits dans benchmark/results/<machine>-<date>.json.
 """
@@ -95,7 +96,7 @@ def languages(name, d):
 	if TOOLS['rust']:
 		langs['Rust'] = Lang(f'{name}.rs', [TOOLS['rust'], '-C', 'opt-level=2', '-o', f'{b}/{name}_rs', f'{d}/{name}.rs'], [f'{b}/{name}_rs'])
 	if TOOLS['java'] and TOOLS['javac']:
-		langs['Java'] = Lang('Main.java', [TOOLS['javac'], '-d', f'{b}/java', f'{d}/Main.java'], [TOOLS['java'], '-cp', f'{b}/java', 'Main'])
+		langs['Java'] = Lang('Main.java', [TOOLS['javac'], '-d', f'{b}/java', f'{d}/Main.java'], [TOOLS['java'], '-cp', f'{RUNNER}:{b}/java', 'JavaBench', 'Main', '--json'])
 	if TOOLS['node']:
 		langs['JavaScript (Node)'] = Lang(f'{name}.js', None, [TOOLS['node'], f'{d}/{name}.js'])
 	if TOOLS['python']:
@@ -134,7 +135,7 @@ def languages(name, d):
 
 def build_runner():
 	os.makedirs(RUNNER, exist_ok=True)
-	runners = [os.path.join(HERE, 'runners', f) for f in ('LSBench.java', 'LSCompileBench.java')]
+	runners = [os.path.join(HERE, 'runners', f) for f in ('LSBench.java', 'LSCompileBench.java', 'JavaBench.java')]
 	subprocess.run([TOOLS['javac'], '-cp', JAR, '-d', RUNNER, *runners], check=True)
 	# Sans compilateur C, les mesures se font sans pic de mémoire
 	cc = os.environ.get('CC') or shutil.which('cc') or TOOLS['cpp']
@@ -235,7 +236,7 @@ def bench_program(name, d, runs, check_only, timeout, ls_runs, only=None):
 				break
 			times.append(dt)
 			rss.append(peak)
-			m = ls_metrics(out.stderr) if lang.startswith('LeekScript') else None
+			m = ls_metrics(out.stderr) if lang == 'Java' or lang.startswith('LeekScript') else None
 			if m:
 				ls.append(m)
 		if not ok:
@@ -245,12 +246,14 @@ def bench_program(name, d, runs, check_only, timeout, ls_runs, only=None):
 			r['build_s'] = build_s  # compilation (g++, rustc, javac)
 			r['build_rss_mb'] = build_rss
 		if ls:
-			# IA déjà compilée (étape de construction) : chargement depuis le cache
+			# Mesures dans le processus (LSBench, JavaBench) ; IA déjà compilée (étape de construction) :
+			# chargement depuis le cache
 			r['load_s'] = statistics.median(m['load_ns'] for m in ls) / 1e9
 			r['first_run_s'] = statistics.median(m['first_ns'] for m in ls) / 1e9
 			# Octets alloués par le premier passage (déterministe à peu de chose près : la médiane suffit)
 			r['allocated_mb'] = statistics.median(m['allocated_bytes'] for m in ls) / 2**20
-			r['operations'] = ls[0]['operations']
+			if 'operations' in ls[0]:
+				r['operations'] = ls[0]['operations']
 			if ls_runs > 1 and not check_only:
 				try:
 					_, out, _ = run(cmd + ['--runs', str(ls_runs)], timeout * ls_runs)
@@ -268,7 +271,7 @@ def bench_program(name, d, runs, check_only, timeout, ls_runs, only=None):
 			extra = f"  (chargement {r['load_s']*1000:.0f} ms, exécution {r['first_run_s']*1000:.0f} ms, {r['allocated_mb']:,.0f} Mo alloués"
 			if 'warm_median_s' in r:
 				extra += f", à chaud {r['warm_median_s']*1000:.0f} ms"
-			extra += f", {r['operations']:,} ops)"
+			extra += f", {r['operations']:,} ops)" if 'operations' in r else ')'
 		print(f"  {lang:32} {r['process_median_s']*1000:9.1f} ms{extra}")
 	return res
 

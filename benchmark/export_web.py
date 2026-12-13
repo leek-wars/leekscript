@@ -6,7 +6,7 @@ Exporte un résultat de bench.py pour la page LeekScript du site :
 
 Pour chaque langage publié : son identifiant, son nom, son facteur par rapport au C++ (moyenne
 géométrique des rapports, programme par programme), et pour chaque programme son temps
-d'exécution en ms (sans le démarrage ; LeekScript : premier passage). Langages rangés du plus
+d'exécution en ms (sans le démarrage ; LeekScript et Java : premier passage, mesuré dans le processus). Langages rangés du plus
 rapide au plus lent. Puis les médianes de compilation et de mémoire.
 """
 
