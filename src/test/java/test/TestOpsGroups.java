@@ -57,6 +57,11 @@ public class TestOpsGroups {
 		// Un `case` qui commence par une boucle tournée : le `ops(1)` d'entrée écrit par le switch
 		"var x = 1 var s = 0 switch (x) { case 1: for (var i = 0; i < 3; i++) { s += i } break } return s",
 		"function f(x) { switch (x) { case 1: for (var i = 0; i < 3; i++) { if (x == 1) break } return 'r1' default: return 'r2' } } return f(1)",
+		// Sur plusieurs lignes : chaque dépassement doit tomber sur la bonne ligne, pas seulement sur une ligne
+		"var x = 1\nvar s = 0\nswitch (x) {\ncase 1:\nfor (var i = 0; i < 3; i++) {\ns += i\n}\nbreak\n}\nreturn s",
+		"var x = 2\nvar s = 0\nswitch (x) {\ncase 2: {\nfor (var i = 0; i < 3; i++) {\ns += i\n}\n}\nbreak\n}\nreturn s",
+		"function f(a,\nb = [1, 2]) {\nvar x = a + 1\nvar y = x * 2\nreturn y\n}\nvar s = 0\nfor (var i = 0; i < 4; i++) {\ns += f(i)\n}\nreturn s",
+		"var s = 0\nvar i = 0\nwhile (i < 6) {\ni++\nvar t = i * 2\nif (t > 8) {\ncontinue\n}\ns += t\n}\nreturn s",
 		// Corps vides
 		"var i = 0 while (i < 10) { i++ } for (var j = 0; j < 5; j++) {} return i",
 	};

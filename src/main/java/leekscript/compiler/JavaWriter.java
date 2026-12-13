@@ -370,16 +370,16 @@ public class JavaWriter {
 	 * écrit par un conteneur) en prend la ligne, comme quand cette instruction le suivait sur sa ligne.
 	 */
 	public void writeOpsGroup(java.util.List<OpsGroups.Count> counts, Location next) {
-		if (mCode.length() > 0 && mCode.charAt(mCode.length() - 1) != '\n') {
-			if (next != null && next.getFile() != null) addLine("", next);
-			else addLine();
-		}
+		if (mCode.length() > 0 && mCode.charAt(mCode.length() - 1) != '\n') addLineAt("", next);
 		if (counts.size() > 1) addLine("if (!opsGroup(" + OpsGroups.total(counts) + ")) {");
-		for (var count : counts) {
-			if (count.location() != null && count.location().getFile() != null) addLine("ops(" + count.cost() + ");", count.location());
-			else addLine("ops(" + count.cost() + ");");
-		}
+		for (var count : counts) addLineAt("ops(" + count.cost() + ");", count.location());
 		if (counts.size() > 1) addLine("}");
+	}
+
+	/** addLine reliée à `location`, ou sans ligne LeekScript s'il n'y en a pas. */
+	private void addLineAt(String datas, Location location) {
+		if (location != null && location.getFile() != null) addLine(datas, location);
+		else addLine(datas);
 	}
 
 	/** Comptage par groupe pour ce writer (ops activées et coupe-circuit levé). */

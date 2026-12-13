@@ -846,10 +846,10 @@ public class BytecodeWriter {
 
 	/** JavaWriter.writeOpsGroup : `if (!opsGroup(total)) { ops(c1); … }`, chaque rejeu à la ligne de son instruction. */
 	public void opsGroup(List<OpsGroups.Count> counts, Location next) {
-		// Sans effet sur les lignes du code qui l'entoure : une ligne en attente (`ops(1)` d'entrée d'un corps)
-		// prend celle de l'instruction `next` qui la prenait sans le groupe (aucune en fin de bloc), pas celle
-		// d'un rejeu ; et celle d'avant revient après lui
-		if (method.pendingLine != 0 && next != null) line(next);
+		// Les lignes du code autour restent celles d'avant les groupes : une ligne en attente (`ops(1)` d'entrée
+		// d'un corps) prend celle de l'instruction `next`, qui la prenait sans le groupe (aucune en fin de bloc),
+		// jamais celle d'un rejeu ; et la ligne courante revient après lui
+		if (method.pendingLine != 0) line(next);
 		int saved = method.currentLine, unmapped = method.unmappedLine;
 		endLine();
 		Label skip = null;
