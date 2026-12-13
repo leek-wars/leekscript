@@ -1,3 +1,5 @@
+<img src="docs/leekscript-logo.svg" width="96" height="96" alt="LeekScript logo" align="right">
+
 # LeekScript
 
 [![CI](https://github.com/leek-wars/leekscript/actions/workflows/build.yml/badge.svg)](https://github.com/leek-wars/leekscript/actions/workflows/build.yml)
