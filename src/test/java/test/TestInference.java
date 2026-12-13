@@ -300,6 +300,22 @@ public class TestInference extends TestCommon {
 		code_v4("var b = true var n = 0 for (var i = 0; i < 5; i++) { b = !b if (b) n++ } return [b, n]").equals("[false, 2]");
 	}
 
+	@Test
+	public void testVarInference_session() throws Exception {
+		// Console : une variable de session reçoit ses écritures dans les extraits suivants, pas d'inférence
+		for (int version = 4; version <= 5; version++) {
+			var session = new leekscript.runner.Session(version, false);
+			String result = null;
+			for (var step : new String[] { "var v = 1", "v = 'str'", "v" }) {
+				var ai = leekscript.compiler.LeekScript.compileSnippet(step, "AI", new leekscript.compiler.Options(session));
+				ai.init();
+				ai.staticInit();
+				result = ai.export(ai.runIA(session));
+			}
+			org.junit.jupiter.api.Assertions.assertEquals("\"str\"", result);
+		}
+	}
+
 	private static String diagnosticsOf(String code, int version) throws Exception {
 		var out = new StringBuilder();
 		for (var e : compileNonStrict(code, version).getKey().getErrors()) out.append(e.toJSON()).append('\n');

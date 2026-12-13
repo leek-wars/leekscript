@@ -1626,7 +1626,8 @@ public class MainLeekBlock extends AbstractLeekBlock {
 
 	/** Le relevé des `var` à typer pour le code lu par `compiler` (VarInference.DISABLED là où l'inférence ne s'applique pas). */
 	public VarInference varInference(WordCompiler compiler) {
-		if (!VarInference.enabledIn(compiler.getVersion(), isStrict())) return VarInference.DISABLED;
+		// Console : les variables d'une session survivent à l'extrait et y reçoivent d'autres écritures
+		if (!VarInference.enabledIn(compiler.getVersion(), isStrict()) || compiler.getOptions().session() != null) return VarInference.DISABLED;
 		if (varInference == null) varInference = new VarInference(this);
 		return varInference;
 	}
