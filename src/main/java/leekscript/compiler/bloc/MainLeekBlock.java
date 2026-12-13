@@ -1632,13 +1632,13 @@ public class MainLeekBlock extends AbstractLeekBlock {
 	}
 
 	/** Résout les `var` relevées depuis la dernière fois (cf VarInference.solve), avant l'analyse qui les lit. */
-	public void solveVarInference() {
-		if (varInference != null) varInference.solve();
+	public void solveVarInference(WordCompiler compiler) throws LeekCompilerException {
+		if (varInference != null) varInference.solve(compiler);
 	}
 
 	public void analyze(WordCompiler compiler) throws LeekCompilerException {
 		resetPurity();
-		solveVarInference();
+		solveVarInference(compiler);
 		// v5 strict : les globales prennent leur type avant les fonctions, analysées avant le bloc
 		// principal qui les déclare (cf LeekGlobalDeclarationInstruction.analyzeEarly). Pas en v4 : en
 		// strict, une `var` initialisée par une globale y prendrait son type, et le résultat changerait.

@@ -19,6 +19,7 @@ import leekscript.compiler.expression.LeekFunctionCall;
 import leekscript.compiler.expression.LeekNumber;
 import leekscript.compiler.expression.LeekTernaire;
 import leekscript.compiler.expression.LeekVariable;
+import leekscript.compiler.exceptions.LeekCompilerException;
 import leekscript.compiler.expression.LeekVariable.VariableType;
 import leekscript.compiler.expression.Operators;
 import leekscript.compiler.instruction.LeekVariableDeclarationInstruction;
@@ -43,14 +44,15 @@ import leekscript.compiler.instruction.LeekVariableDeclarationInstruction;
  */
 public final class VarInference {
 
-	/** Coupe-circuit : `-Dleekscript.inferVars=false`. */
+	/** Coupe-circuit : `-Dleekscript.inferVars=false` ; `-Dleekscript.inferVars.minVersion=5` coupe la v4 seule. */
 	public static final boolean ENABLED = !"false".equals(System.getProperty("leekscript.inferVars"));
+	private static final int MIN_VERSION = Integer.getInteger("leekscript.inferVars.minVersion", 0);
 
 	/** Là où l'inférence ne s'applique pas : ne relève rien, ne type rien. */
 	public static final VarInference DISABLED = new VarInference(null);
 
 	public static boolean enabledIn(int version, boolean strict) {
-		return ENABLED && !strict && LanguageFeature.VAR_INFERENCE.enabledIn(version);
+		return ENABLED && !strict && version >= MIN_VERSION && LanguageFeature.VAR_INFERENCE.enabledIn(version);
 	}
 
 	/** Ce que le contexte d'une expression demande de sa valeur pour que le type exact n'y change rien. */
@@ -107,8 +109,6 @@ public final class VarInference {
 	private final IdentityHashMap<LeekVariable, Claim> claims = new IdentityHashMap<>();
 	// Cibles d'une affectation dont la valeur est jetée (instruction seule, `for`)
 	private final Set<LeekVariable> statementTargets = Collections.newSetFromMap(new IdentityHashMap<>());
-	// Verdict de chaque arbre pendant une passe du point fixe : un arbre peut couvrir plusieurs lectures
-	private final IdentityHashMap<Claim, Boolean> verdicts = new IdentityHashMap<>();
 
 	public VarInference(MainLeekBlock main) {
 		this.main = main;
@@ -196,8 +196,8 @@ public final class VarInference {
 
 	/**
 	 * `return e`. Sans inférence du type de retour (bloc principal, fonction anonyme, méthode sans type
-	 * écrit), un arbre exact ou un appel de fonction utilisateur. Avec (fonction nommée v5 sans type
-	 * écrit), un arbre exact, qui compte dans l'union pour son type d'avant l'inférence (cf
+	 * écrit, toute fonction en v4), un arbre exact ou un appel de fonction utilisateur. Avec (fonction
+	 * nommée v5 sans type écrit), un arbre exact, qui compte dans l'union pour son type d'avant l'inférence (cf
 	 * LeekReturnInstruction.analyze) : le type de retour de la fonction, et tout ce qu'en font ses
 	 * appelants, ne bouge pas. Pas d'appel : le type d'une variante n'a pas de « type d'avant ».
 	 */
@@ -301,30 +301,41 @@ public final class VarInference {
 	 * déclarées avant elle), puis toute variable dont une écriture ou une lecture ne tient pas sous les
 	 * hypothèses courantes devient dynamique, jusqu'à stabilité. Des retraits seulement : ça termine, et
 	 * c'est sûr par récurrence sur l'exécution (chaque écriture range un T si toutes les variables lues
-	 * en contiennent un).
+	 * en contiennent un). Liste de travail : un retrait ne fait revérifier que les variables dont une
+	 * écriture ou un arbre de lecture lit la variable retirée, d'où un coût linéaire en la taille relevée.
 	 */
-	public void solve() {
+	public void solve(WordCompiler compiler) throws LeekCompilerException {
 		if (pending.isEmpty()) return;
 		var batch = new ArrayList<>(pending);
 		pending.clear();
 		for (var c : batch) {
 			c.type = exactType(c.writes.get(0));
 		}
-		boolean changed = true;
-		while (changed) {
-			changed = false;
-			// Un verdict rendu dans une passe peut supposer typée une variable retirée plus loin : la
-			// passe suivante, forcée par ce retrait, le refait
-			verdicts.clear();
-			for (var c : batch) {
-				if (c.type != null && !holds(c)) {
-					c.type = null;
-					changed = true;
-				}
+		// Qui revérifier quand une variable devient dynamique
+		var dependents = new IdentityHashMap<Candidate, List<Candidate>>();
+		for (var c : batch) {
+			for (var w : c.writes) readCandidates(w, d -> dependents.computeIfAbsent(d, k -> new ArrayList<>()).add(c));
+			for (var r : c.references) {
+				var claim = claims.get(r);
+				if (claim == null) continue;
+				java.util.function.Consumer<Candidate> add = d -> dependents.computeIfAbsent(d, k -> new ArrayList<>()).add(c);
+				readCandidates(claim.root, add);
+				readCandidates(claim.other, add);
+				if (claim.tabular != null) add.accept(claim.tabular);
+			}
+		}
+		var work = new java.util.ArrayDeque<>(batch);
+		int steps = 0;
+		while (!work.isEmpty()) {
+			if ((++steps & 1023) == 0) compiler.checkInterrupted();
+			var c = work.poll();
+			if (c.type != null && !holds(c)) {
+				c.type = null;
+				var deps = dependents.get(c);
+				if (deps != null) work.addAll(deps);
 			}
 		}
 		// Reste ce que lit l'analyse : le type de chaque candidate (cf typeOf, baselineType)
-		verdicts.clear();
 		for (var c : batch) {
 			for (var r : c.references) {
 				claims.remove(r);
@@ -332,6 +343,22 @@ public final class VarInference {
 			}
 			c.references.clear();
 			c.writes.clear();
+		}
+	}
+
+	/** Les candidates lues dans `e` (toutes les variables de l'arbre, un sur-ensemble de ce que lit exactType). */
+	private void readCandidates(Expression e, java.util.function.Consumer<Candidate> out) {
+		if (e == null) return;
+		var t = e.trim();
+		if (t instanceof LeekVariable v) {
+			var c = candidate(v);
+			if (c != null) out.accept(c);
+		} else if (t instanceof LeekTernaire x) {
+			readCandidates(x.getExpression1(), out);
+			readCandidates(x.getExpression2(), out);
+		} else if (t instanceof LeekExpression x) {
+			readCandidates(x.getExpression1(), out);
+			readCandidates(x.getExpression2(), out);
 		}
 	}
 
@@ -344,9 +371,16 @@ public final class VarInference {
 		for (int i = 1; i < c.writes.size(); i++) {
 			if (!writeHolds(c.type, c.writes.get(i))) return false;
 		}
+		Set<Claim> seen = null;
 		for (var r : c.references) {
 			var claim = claims.get(r);
-			if (claim == null ? !statementTargets.contains(r) : !verdicts.computeIfAbsent(claim, this::evaluate)) return false;
+			if (claim == null) {
+				if (!statementTargets.contains(r)) return false;
+				continue;
+			}
+			// Un arbre qui lit plusieurs fois la variable n'est évalué qu'une fois
+			if (seen == null) seen = Collections.newSetFromMap(new IdentityHashMap<>());
+			if (seen.add(claim) && !evaluate(claim)) return false;
 		}
 		return true;
 	}

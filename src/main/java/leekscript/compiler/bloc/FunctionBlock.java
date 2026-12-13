@@ -602,7 +602,7 @@ public class FunctionBlock extends AbstractLeekBlock implements Annotatable, Tes
 		var initialFunction = compiler.getCurrentFunction();
 		var initialModule = compiler.getModule();
 		// Une variante re-parsée apporte ses propres `var`, relevées à son preAnalyze
-		compiler.getMainBlock().solveVarInference();
+		compiler.getMainBlock().solveVarInference(compiler);
 		compiler.setCurrentFunction(this);
 		// Autre corps de fonction (parfois analysé à la demande, au milieu d'un autre) : les
 		// affinages de champs posés ailleurs ne valent pas dedans
