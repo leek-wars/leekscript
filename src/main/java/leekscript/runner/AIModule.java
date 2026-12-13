@@ -119,6 +119,22 @@ public abstract class AIModule {
 		return ai.array_bool_get(a0, a1);
 	}
 
+	public final boolean array_bool_getv4(java.lang.Object a0, long a1, leekscript.runner.values.ClassLeekValue a2) throws leekscript.runner.LeekRunException {
+		return ai.array_bool_getv4(a0, a1, a2);
+	}
+
+	public final boolean array_bool_getv4(leekscript.runner.values.ArrayLeekValue a0, long a1) throws leekscript.runner.LeekRunException {
+		return ai.array_bool_getv4(a0, a1);
+	}
+
+	public final boolean array_bool_putv4(java.lang.Object a0, long a1, boolean a2, leekscript.runner.values.ClassLeekValue a3) throws leekscript.runner.LeekRunException {
+		return ai.array_bool_putv4(a0, a1, a2, a3);
+	}
+
+	public final boolean array_bool_putv4(leekscript.runner.values.ArrayLeekValue a0, long a1, boolean a2) throws leekscript.runner.LeekRunException {
+		return ai.array_bool_putv4(a0, a1, a2);
+	}
+
 	public final boolean array_bool_set(leekscript.runner.values.ArrayLeekValue a0, long a1, boolean a2) throws leekscript.runner.LeekRunException {
 		return ai.array_bool_set(a0, a1, a2);
 	}
@@ -127,8 +143,40 @@ public abstract class AIModule {
 		return ai.array_int_apply(a0, a1, a2, a3);
 	}
 
+	public final boolean array_int_equals(java.lang.Object a0, long a1, long a2, leekscript.runner.values.ClassLeekValue a3) throws leekscript.runner.LeekRunException {
+		return ai.array_int_equals(a0, a1, a2, a3);
+	}
+
+	public final boolean array_int_equals(leekscript.runner.values.ArrayLeekValue a0, long a1, long a2) throws leekscript.runner.LeekRunException {
+		return ai.array_int_equals(a0, a1, a2);
+	}
+
 	public final long array_int_get(leekscript.runner.values.ArrayLeekValue a0, long a1) throws leekscript.runner.LeekRunException {
 		return ai.array_int_get(a0, a1);
+	}
+
+	public final long array_int_get0(java.lang.Object a0, long a1, leekscript.runner.values.ClassLeekValue a2) throws leekscript.runner.LeekRunException {
+		return ai.array_int_get0(a0, a1, a2);
+	}
+
+	public final long array_int_get0(leekscript.runner.values.ArrayLeekValue a0, long a1) throws leekscript.runner.LeekRunException {
+		return ai.array_int_get0(a0, a1);
+	}
+
+	public final long array_int_getv4(java.lang.Object a0, long a1, leekscript.runner.values.ClassLeekValue a2) throws leekscript.runner.LeekRunException {
+		return ai.array_int_getv4(a0, a1, a2);
+	}
+
+	public final long array_int_getv4(leekscript.runner.values.ArrayLeekValue a0, long a1) throws leekscript.runner.LeekRunException {
+		return ai.array_int_getv4(a0, a1);
+	}
+
+	public final long array_int_putv4(java.lang.Object a0, long a1, long a2, leekscript.runner.values.ClassLeekValue a3) throws leekscript.runner.LeekRunException {
+		return ai.array_int_putv4(a0, a1, a2, a3);
+	}
+
+	public final long array_int_putv4(leekscript.runner.values.ArrayLeekValue a0, long a1, long a2) throws leekscript.runner.LeekRunException {
+		return ai.array_int_putv4(a0, a1, a2);
 	}
 
 	public final long array_int_set(leekscript.runner.values.ArrayLeekValue a0, long a1, long a2) throws leekscript.runner.LeekRunException {
@@ -143,8 +191,40 @@ public abstract class AIModule {
 		return ai.array_real_apply(a0, a1, a2, a3);
 	}
 
+	public final boolean array_real_equals(java.lang.Object a0, long a1, double a2, leekscript.runner.values.ClassLeekValue a3) throws leekscript.runner.LeekRunException {
+		return ai.array_real_equals(a0, a1, a2, a3);
+	}
+
+	public final boolean array_real_equals(leekscript.runner.values.ArrayLeekValue a0, long a1, double a2) throws leekscript.runner.LeekRunException {
+		return ai.array_real_equals(a0, a1, a2);
+	}
+
 	public final double array_real_get(leekscript.runner.values.ArrayLeekValue a0, long a1) throws leekscript.runner.LeekRunException {
 		return ai.array_real_get(a0, a1);
+	}
+
+	public final double array_real_get0(java.lang.Object a0, long a1, leekscript.runner.values.ClassLeekValue a2) throws leekscript.runner.LeekRunException {
+		return ai.array_real_get0(a0, a1, a2);
+	}
+
+	public final double array_real_get0(leekscript.runner.values.ArrayLeekValue a0, long a1) throws leekscript.runner.LeekRunException {
+		return ai.array_real_get0(a0, a1);
+	}
+
+	public final double array_real_getv4(java.lang.Object a0, long a1, leekscript.runner.values.ClassLeekValue a2) throws leekscript.runner.LeekRunException {
+		return ai.array_real_getv4(a0, a1, a2);
+	}
+
+	public final double array_real_getv4(leekscript.runner.values.ArrayLeekValue a0, long a1) throws leekscript.runner.LeekRunException {
+		return ai.array_real_getv4(a0, a1);
+	}
+
+	public final double array_real_putv4(java.lang.Object a0, long a1, double a2, leekscript.runner.values.ClassLeekValue a3) throws leekscript.runner.LeekRunException {
+		return ai.array_real_putv4(a0, a1, a2, a3);
+	}
+
+	public final double array_real_putv4(leekscript.runner.values.ArrayLeekValue a0, long a1, double a2) throws leekscript.runner.LeekRunException {
+		return ai.array_real_putv4(a0, a1, a2);
 	}
 
 	public final double array_real_set(leekscript.runner.values.ArrayLeekValue a0, long a1, double a2) throws leekscript.runner.LeekRunException {

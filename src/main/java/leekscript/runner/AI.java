@@ -3750,6 +3750,272 @@ public abstract class AI {
 		return 0;
 	}
 
+	/*
+	 * v5 non strict : la case d'un Array<integer>, Array<real> ou Array<boolean> y est `T | null` (lue
+	 * hors bornes, elle vaut null après un log) et une écriture hors bornes est ignorée (putv4). Le même
+	 * chemin rapide qu'en strict ; ailleurs, exactement le code générique non strict, conversion comprise.
+	 * Les variantes (Object, long, ClassLeekValue) servent une case d'un tableau qui peut être null
+	 * (`m[i][j]`), lue et écrite par les helpers statiques get / putv4.
+	 */
+
+	/** `longintNotNull((Long) a.get(i))` : la case vers integer. */
+	public long array_int_getv4(ArrayLeekValue a, long i) throws LeekRunException {
+		if (a instanceof LongArrayLeekValue l) {
+			var data = l.data;
+			if (data != null && i >= 0 && i < l.size) {
+				mOperations++;
+				return data[(int) i];
+			}
+		}
+		return longintNotNull((Long) a.get(i));
+	}
+
+	/** `longintNotNull((Long) get(a, i, c))`. */
+	public long array_int_getv4(Object a, long i, ClassLeekValue c) throws LeekRunException {
+		if (a instanceof LongArrayLeekValue l) {
+			var data = l.data;
+			if (data != null && i >= 0 && i < l.size) {
+				mOperations++;
+				return data[(int) i];
+			}
+		}
+		return longintNotNull((Long) get(a, i, c));
+	}
+
+	/** `longint((Long) a.get(i))` : la case opérande d'un calcul, où null vaut 0. */
+	public long array_int_get0(ArrayLeekValue a, long i) throws LeekRunException {
+		if (a instanceof LongArrayLeekValue l) {
+			var data = l.data;
+			if (data != null && i >= 0 && i < l.size) {
+				mOperations++;
+				return data[(int) i];
+			}
+		}
+		return longint((Long) a.get(i));
+	}
+
+	/** `longint((Long) get(a, i, c))`. */
+	public long array_int_get0(Object a, long i, ClassLeekValue c) throws LeekRunException {
+		if (a instanceof LongArrayLeekValue l) {
+			var data = l.data;
+			if (data != null && i >= 0 && i < l.size) {
+				mOperations++;
+				return data[(int) i];
+			}
+		}
+		return longint((Long) get(a, i, c));
+	}
+
+	/** `realNotNull(realBox(a.get(i)))` : la case vers real. */
+	public double array_real_getv4(ArrayLeekValue a, long i) throws LeekRunException {
+		if (a instanceof RealArrayLeekValue r) {
+			var data = r.data;
+			if (data != null && i >= 0 && i < r.size) {
+				mOperations++;
+				return data[(int) i];
+			}
+		}
+		return realNotNull(realBox(a.get(i)));
+	}
+
+	/** `realNotNull((Double) get(a, i, c))`. */
+	public double array_real_getv4(Object a, long i, ClassLeekValue c) throws LeekRunException {
+		if (a instanceof RealArrayLeekValue r) {
+			var data = r.data;
+			if (data != null && i >= 0 && i < r.size) {
+				mOperations++;
+				return data[(int) i];
+			}
+		}
+		return realNotNull((Double) get(a, i, c));
+	}
+
+	/** `real(realBox(a.get(i)))` : la case opérande d'un calcul, où null vaut 0. */
+	public double array_real_get0(ArrayLeekValue a, long i) throws LeekRunException {
+		if (a instanceof RealArrayLeekValue r) {
+			var data = r.data;
+			if (data != null && i >= 0 && i < r.size) {
+				mOperations++;
+				return data[(int) i];
+			}
+		}
+		return real(realBox(a.get(i)));
+	}
+
+	/** `real((Double) get(a, i, c))`. */
+	public double array_real_get0(Object a, long i, ClassLeekValue c) throws LeekRunException {
+		if (a instanceof RealArrayLeekValue r) {
+			var data = r.data;
+			if (data != null && i >= 0 && i < r.size) {
+				mOperations++;
+				return data[(int) i];
+			}
+		}
+		return real((Double) get(a, i, c));
+	}
+
+	/** `bool((Boolean) a.get(i))` : la case en condition. */
+	public boolean array_bool_getv4(ArrayLeekValue a, long i) throws LeekRunException {
+		if (a instanceof BooleanArrayLeekValue b) {
+			var data = b.data;
+			if (data != null && i >= 0 && i < b.size) {
+				mOperations++;
+				return data[(int) i];
+			}
+		}
+		return bool((Boolean) a.get(i));
+	}
+
+	/** `bool((Boolean) get(a, i, c))`. */
+	public boolean array_bool_getv4(Object a, long i, ClassLeekValue c) throws LeekRunException {
+		if (a instanceof BooleanArrayLeekValue b) {
+			var data = b.data;
+			if (data != null && i >= 0 && i < b.size) {
+				mOperations++;
+				return data[(int) i];
+			}
+		}
+		return bool((Boolean) get(a, i, c));
+	}
+
+	/** `equals_equals((Long) a.get(i), y)`. */
+	public boolean array_int_equals(ArrayLeekValue a, long i, long y) throws LeekRunException {
+		if (a instanceof LongArrayLeekValue l) {
+			var data = l.data;
+			if (data != null && i >= 0 && i < l.size) {
+				mOperations++;
+				return data[(int) i] == y;
+			}
+		}
+		return equals_equals((Long) a.get(i), y);
+	}
+
+	/** `equals_equals((Long) get(a, i, c), y)`. */
+	public boolean array_int_equals(Object a, long i, long y, ClassLeekValue c) throws LeekRunException {
+		if (a instanceof LongArrayLeekValue l) {
+			var data = l.data;
+			if (data != null && i >= 0 && i < l.size) {
+				mOperations++;
+				return data[(int) i] == y;
+			}
+		}
+		return equals_equals((Long) get(a, i, c), y);
+	}
+
+	/** `equals_equals(realBox(a.get(i)), y)`. */
+	public boolean array_real_equals(ArrayLeekValue a, long i, double y) throws LeekRunException {
+		if (a instanceof RealArrayLeekValue r) {
+			var data = r.data;
+			if (data != null && i >= 0 && i < r.size) {
+				mOperations++;
+				return data[(int) i] == y;
+			}
+		}
+		return equals_equals(realBox(a.get(i)), y);
+	}
+
+	/** `equals_equals((Double) get(a, i, c), y)`. */
+	public boolean array_real_equals(Object a, long i, double y, ClassLeekValue c) throws LeekRunException {
+		if (a instanceof RealArrayLeekValue r) {
+			var data = r.data;
+			if (data != null && i >= 0 && i < r.size) {
+				mOperations++;
+				return data[(int) i] == y;
+			}
+		}
+		return equals_equals((Double) get(a, i, c), y);
+	}
+
+	/** `a.putv4(i, x)` dont la valeur est jetée. */
+	public long array_int_putv4(ArrayLeekValue a, long i, long x) throws LeekRunException {
+		if (a instanceof LongArrayLeekValue l) {
+			var data = l.data;
+			int j = (int) i;
+			if (data != null && j >= 0 && j < l.size) {
+				mOperations += 2;
+				data[j] = x;
+				return x;
+			}
+		}
+		a.putv4(i, x);
+		return x;
+	}
+
+	/** `putv4(a, i, x, c)` dont la valeur est jetée. */
+	public long array_int_putv4(Object a, long i, long x, ClassLeekValue c) throws LeekRunException {
+		if (a instanceof LongArrayLeekValue l) {
+			var data = l.data;
+			int j = (int) i;
+			if (data != null && j >= 0 && j < l.size) {
+				mOperations += 2;
+				data[j] = x;
+				return x;
+			}
+		}
+		putv4(a, i, x, c);
+		return x;
+	}
+
+	/** `a.putv4(i, x)` dont la valeur est jetée. */
+	public double array_real_putv4(ArrayLeekValue a, long i, double x) throws LeekRunException {
+		if (a instanceof RealArrayLeekValue r) {
+			var data = r.data;
+			int j = (int) i;
+			if (data != null && j >= 0 && j < r.size) {
+				mOperations += 2;
+				data[j] = x;
+				return x;
+			}
+		}
+		a.putv4(i, x);
+		return x;
+	}
+
+	/** `putv4(a, i, x, c)` dont la valeur est jetée. */
+	public double array_real_putv4(Object a, long i, double x, ClassLeekValue c) throws LeekRunException {
+		if (a instanceof RealArrayLeekValue r) {
+			var data = r.data;
+			int j = (int) i;
+			if (data != null && j >= 0 && j < r.size) {
+				mOperations += 2;
+				data[j] = x;
+				return x;
+			}
+		}
+		putv4(a, i, x, c);
+		return x;
+	}
+
+	/** `a.putv4(i, x)` dont la valeur est jetée. */
+	public boolean array_bool_putv4(ArrayLeekValue a, long i, boolean x) throws LeekRunException {
+		if (a instanceof BooleanArrayLeekValue b) {
+			var data = b.data;
+			int j = (int) i;
+			if (data != null && j >= 0 && j < b.size) {
+				mOperations += 2;
+				data[j] = x;
+				return x;
+			}
+		}
+		a.putv4(i, x);
+		return x;
+	}
+
+	/** `putv4(a, i, x, c)` dont la valeur est jetée. */
+	public boolean array_bool_putv4(Object a, long i, boolean x, ClassLeekValue c) throws LeekRunException {
+		if (a instanceof BooleanArrayLeekValue b) {
+			var data = b.data;
+			int j = (int) i;
+			if (data != null && j >= 0 && j < b.size) {
+				mOperations += 2;
+				data[j] = x;
+				return x;
+			}
+		}
+		putv4(a, i, x, c);
+		return x;
+	}
+
 	public Object put_bor_eq(Object array, Object key, Object value, ClassLeekValue fromClass) throws LeekRunException {
 		if (array instanceof LegacyArrayLeekValue) {
 			return ((LegacyArrayLeekValue) array).put_bor_eq(this, key, value);

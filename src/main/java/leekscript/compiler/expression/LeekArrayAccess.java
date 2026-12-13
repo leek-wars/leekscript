@@ -860,23 +860,76 @@ public class LeekArrayAccess extends Expression {
 	 * primitif (cf PrimitiveArrayLeekValue) et comme get / put / put_*_eq sinon ; null pour une autre case.
 	 */
 	private Type primitiveElement(MainLeekBlock mainblock) {
-		if (!strict || mainblock.getVersion() < 5 || colon != null || mCase == null || optional) return null;
-		// Un `Array<…>?` passe par les helpers statiques get / put, qui traitent un tableau null autrement
-		if (!(mTabular.getType() instanceof ArrayType at) || LeekArray.primitiveClass(at.element()) == null) return null;
+		if (mainblock.getVersion() < 5 || colon != null || mCase == null || optional) return null;
+		// Un `Array<…>?` passe par les helpers statiques get / put, qui traitent un tableau null autrement :
+		// en strict, forme générique ; en non strict, les variantes de array_*_getv4/get0/putv4 qui les appellent
+		var tabular = strict ? mTabular.getType() : mTabular.getType().assertNotNull();
+		if (!(tabular instanceof ArrayType at) || LeekArray.primitiveClass(at.element()) == null) return null;
 		if (mCase.getType() != Type.INT || !JavaWriter.writesPrimitive(mCase)) return null;
 		return at.element();
+	}
+
+	/** Non strict : le tableau peut être null (`m[i][j]`), lu et écrit par les helpers statiques get / putv4. */
+	private boolean nullableTabular() {
+		return !(mTabular.getType() instanceof ArrayType);
+	}
+
+	/**
+	 * v5 non strict : `a[i]`, de type `T | null` (null lu hors bornes, après un log), convertie vers `target`
+	 * (integer, real ou boolean) par longintNotNull / realNotNull / bool (`zero` faux), ou opérande d'un
+	 * calcul où null vaut 0 (`zero` vrai) : lue sans emballage par array_*_getv4 / array_*_get0, qui font
+	 * exactement cette conversion de la case générique quand le tableau n'est pas primitif.
+	 */
+	public boolean readsPrimitiveV4(MainLeekBlock mainblock, Type target) {
+		if (strict) return false;
+		var element = primitiveElement(mainblock);
+		return element != null && element == target && type != element && type.assertNotNull() == element;
+	}
+
+	/**
+	 * v5 non strict : `a[i] == y`, y un primitif non nul du genre de la case (integer ou real) : par
+	 * array_*_equals, qui compare la case générique par equals_equals quand le tableau n'est pas primitif.
+	 */
+	public boolean equalsPrimitiveV4(MainLeekBlock mainblock, Expression other) {
+		var element = primitiveElement(mainblock);
+		return (element == Type.INT || element == Type.REAL) && readsPrimitiveV4(mainblock, element)
+			&& other.getType() == element && JavaWriter.writesPrimitive(other);
+	}
+
+	public void writePrimitiveEquals(MainLeekBlock mainblock, JavaWriter writer, Expression other) {
+		writePrimitiveCall(mainblock, writer, "equals", other, null);
+	}
+
+	public JExpr primitiveEquals(MainLeekBlock mainblock, BytecodeWriter writer, Expression other) {
+		return primitiveCall(mainblock, writer, "equals", other, null);
+	}
+
+	public void writePrimitiveReadV4(MainLeekBlock mainblock, JavaWriter writer, boolean zero) {
+		writePrimitiveCall(mainblock, writer, zero ? "get0" : "getv4", null, null);
+	}
+
+	public JExpr primitiveReadV4(MainLeekBlock mainblock, BytecodeWriter writer, boolean zero) {
+		return primitiveCall(mainblock, writer, zero ? "get0" : "getv4", null, null);
 	}
 
 	/** `a[i]` lue en strict : `(long) (Long) a.get(i)` & co. Lue par `??` ou `?[`, elle peut valoir null : forme générique. */
 	private boolean primitiveRead(MainLeekBlock mainblock) {
 		var element = primitiveElement(mainblock);
-		return element != null && type == element;
+		return element != null && type == element && !nullableTabular();
 	}
 
-	/** `a[i] = x` en strict, x du genre de la case au Java primitif (cf JavaWriter.storesPrimitive). */
+	/**
+	 * `a[i] = x`, x du genre de la case au Java primitif (cf JavaWriter.storesPrimitive). En non strict,
+	 * seulement en instruction : putv4 rend null hors bornes, que array_*_putv4 n'emballe pas.
+	 */
 	private boolean primitiveValue(MainLeekBlock mainblock, Expression value) {
 		var element = primitiveElement(mainblock);
-		return element != null && JavaWriter.storesPrimitive(mainblock.getVersion(), element, value);
+		if (element == null) return false;
+		if (!strict && !resultDiscarded) return false;
+		// Une case lue (`a[i] = b[j]`) y est convertie par longintNotNull / realNotNull, comme array_*_getv4 ;
+		// une case booléenne null y est refusée par nonNullElement, que array_bool_getv4 ne fait pas
+		return JavaWriter.storesPrimitive(mainblock.getVersion(), element, value)
+			|| !strict && element != Type.BOOL && value instanceof LeekArrayAccess read && read.readsPrimitiveV4(mainblock, element);
 	}
 
 	/** `a[i]++` & co sur une case de nombre. */
@@ -892,6 +945,9 @@ public class LeekArrayAccess extends Expression {
 	private Update primitiveUpdate(MainLeekBlock mainblock, Expression value, AI.ArithmeticOperation operation) {
 		var element = primitiveElement(mainblock);
 		if (element != Type.INT && element != Type.REAL || !primitiveValue(mainblock, value)) return null;
+		// Non strict : put_*_eq reçoit la valeur telle quelle (un entier ajouté à une case réelle repliée
+		// qui contient une chaîne y reste un entier) et une case lue null y vaut 0
+		if (!strict && (value.getType() != element || !JavaWriter.writesPrimitive(value))) return null;
 		return switch (operation) {
 			case ADD -> Update.ADD;
 			case SUB -> Update.SUB;
@@ -912,6 +968,7 @@ public class LeekArrayAccess extends Expression {
 	/** Le helper array_* d'AI : `array_int_get`, `array_real_update`… (`apply` pour une écriture composée jetée). */
 	private String primitiveHelper(MainLeekBlock mainblock, String action) {
 		if (action.equals("update") && resultDiscarded) action = "apply";
+		if (action.equals("set") && !strict) action = "putv4";
 		var element = primitiveElement(mainblock);
 		return "array_" + (element == Type.INT ? "int" : element == Type.REAL ? "real" : "bool") + "_" + action;
 	}
@@ -934,7 +991,13 @@ public class LeekArrayAccess extends Expression {
 			writer.addCode(element == Type.INT ? ", 1l" : ", 1.0");
 		}
 		if (update != null) writer.addCode(", PrimitiveArrayLeekValue.Update." + update.name());
+		if (passesClass(action)) writer.addCode(", " + mainblock.getWordCompiler().getCurrentClassVariable());
 		writer.addCode(")");
+	}
+
+	/** Non strict, tableau qui peut être null : la variante de array_*_getv4/get0/putv4 qui reçoit la classe de get / putv4. */
+	private boolean passesClass(String action) {
+		return !strict && nullableTabular() && (action.equals("getv4") || action.equals("get0") || action.equals("equals") || action.equals("set"));
 	}
 
 	/** writePrimitiveCall. */
@@ -946,6 +1009,7 @@ public class LeekArrayAccess extends Expression {
 		if (value != null) arguments.add(writer.compileConvertTyped(mainblock, 0, value, element));
 		else if (update != null) arguments.add(element == Type.INT ? JExpr.of(1L) : JExpr.of(1.0));
 		if (update != null) arguments.add(new JExpr.GetStatic(Update.class, update.name()));
+		if (passesClass(action)) arguments.add(writer.classVariable(mainblock));
 		return new JExpr.Call(null, primitiveHelper(mainblock, action), arguments);
 	}
 

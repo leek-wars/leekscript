@@ -28,6 +28,7 @@ import leekscript.compiler.bloc.MainLeekBlock;
 import leekscript.compiler.bloc.Module;
 import leekscript.compiler.expression.Expression;
 import leekscript.compiler.expression.LeekArray;
+import leekscript.compiler.expression.LeekArrayAccess;
 import leekscript.compiler.expression.LeekMap;
 import leekscript.compiler.expression.LeekAnonymousFunction;
 import leekscript.compiler.expression.LeekFileContent;
@@ -455,6 +456,8 @@ public class JavaWriter {
 			if (parenthesis) {
 				addCode(")");
 			}
+		} else if (expression instanceof LeekArrayAccess access && access.readsPrimitiveV4(mainblock, Type.BOOL)) {
+			access.writePrimitiveReadV4(mainblock, this, false);
 		} else {
 			addCode("bool(");
 			expression.writeJavaCode(mainblock, this, false);
@@ -800,7 +803,12 @@ public class JavaWriter {
 				}
 				return;
 			} else {
-				addCode(numberConversion(mainblock, value, "longint"));
+				var conversion = numberConversion(mainblock, value, "longint");
+				if (conversion.equals("longintNotNull(") && value instanceof LeekArrayAccess access && access.readsPrimitiveV4(mainblock, Type.INT)) {
+					access.writePrimitiveReadV4(mainblock, this, false);
+					return;
+				}
+				addCode(conversion);
 				value.writeJavaCode(mainblock, this, false);
 				addCode(")");
 				return;
@@ -817,7 +825,12 @@ public class JavaWriter {
 				}
 				return;
 			} else {
-				addCode(numberConversion(mainblock, value, "real"));
+				var conversion = numberConversion(mainblock, value, "real");
+				if (conversion.equals("realNotNull(") && value instanceof LeekArrayAccess access && access.readsPrimitiveV4(mainblock, Type.REAL)) {
+					access.writePrimitiveReadV4(mainblock, this, false);
+					return;
+				}
+				addCode(conversion);
 				value.writeJavaCode(mainblock, this, false);
 				addCode(")");
 				return;

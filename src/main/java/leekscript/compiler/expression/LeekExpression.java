@@ -643,8 +643,64 @@ public class LeekExpression extends Expression {
 		if (parenthesis) writer.addCode(")");
 	}
 
+	/** v5 non strict : le calcul sur des cases de tableaux primitifs que ZeroReads écrit en natif, ou 0. */
+	private int zeroReads(MainLeekBlock mainblock) {
+		if (mainblock.getVersion() < 5 || mainblock.isStrict()) return 0;
+		switch (mOperator) {
+			case Operators.ADD, Operators.MINUS, Operators.MULTIPLIE:
+				return ZeroReads.standalone(mainblock, this, type) ? mOperator : 0;
+			case Operators.LESS, Operators.LESSEQUALS, Operators.MORE, Operators.MOREEQUALS:
+				return ZeroReads.comparison(mainblock, mExpression1, mExpression2) ? mOperator : 0;
+			case Operators.ADDASSIGN, Operators.MINUSASSIGN:
+				return ZeroReads.accumulates(mainblock, mExpression1, mExpression2) ? mOperator : 0;
+			case Operators.EQUALS, Operators.NOTEQUALS:
+				return primitiveEqualsRead(mainblock) != null ? mOperator : 0;
+			default:
+				return 0;
+		}
+	}
+
+	/**
+	 * `a[i] == y` / `a[i] != y` lue par array_*_equals (cf LeekArrayAccess.equalsPrimitiveV4) : la case.
+	 * À droite, seulement face à un littéral ou une variable, que lire après la case ne change pas.
+	 */
+	private LeekArrayAccess primitiveEqualsRead(MainLeekBlock mainblock) {
+		if (mExpression1.trim() instanceof LeekArrayAccess access && access.equalsPrimitiveV4(mainblock, mExpression2)) return access;
+		var left = mExpression1.trim();
+		if ((left instanceof LeekNumber || left instanceof LeekVariable) && mExpression2.trim() instanceof LeekArrayAccess access && access.equalsPrimitiveV4(mainblock, mExpression1)) return access;
+		return null;
+	}
+
+	/** L'autre opérande de primitiveEqualsRead. */
+	private Expression primitiveEqualsOther(LeekArrayAccess access) {
+		return access == mExpression1.trim() ? mExpression2 : mExpression1;
+	}
+
 	@Override
 	public void writeJavaCode(MainLeekBlock mainblock, JavaWriter writer, boolean parenthesis) {
+
+		switch (zeroReads(mainblock)) {
+			case 0: break;
+			case Operators.ADD, Operators.MINUS, Operators.MULTIPLIE:
+				ZeroReads.write(mainblock, writer, this);
+				return;
+			case Operators.ADDASSIGN, Operators.MINUSASSIGN:
+				((LeekVariable) mExpression1.trim()).writeNativeCompound(writer, ZeroReads.javaOperator(mOperator), () -> ZeroReads.write(mainblock, writer, mExpression2), parenthesis);
+				return;
+			case Operators.EQUALS, Operators.NOTEQUALS: {
+				var access = primitiveEqualsRead(mainblock);
+				if (mOperator == Operators.NOTEQUALS) writer.addCode("!");
+				access.writePrimitiveEquals(mainblock, writer, primitiveEqualsOther(access));
+				return;
+			}
+			default:
+				if (parenthesis) writer.addCode("(");
+				ZeroReads.write(mainblock, writer, mExpression1);
+				writer.addCode(" " + ZeroReads.javaOperator(mOperator) + " ");
+				ZeroReads.write(mainblock, writer, mExpression2);
+				if (parenthesis) writer.addCode(")");
+				return;
+		}
 
 		// Retourner le code java de l'expression... plein de cas :)
 		switch (mOperator) {
@@ -1292,6 +1348,20 @@ public class LeekExpression extends Expression {
 	@Override
 	public JExpr toBytecode(MainLeekBlock mainblock, BytecodeWriter writer) {
 		var v = mainblock.getVersion();
+		switch (zeroReads(mainblock)) {
+			case 0: break;
+			case Operators.ADD, Operators.MINUS, Operators.MULTIPLIE:
+				return ZeroReads.bytecode(mainblock, writer, this);
+			case Operators.ADDASSIGN, Operators.MINUSASSIGN:
+				return ((LeekVariable) mExpression1.trim()).nativeCompound(mainblock, writer, ZeroReads.javaOperator(mOperator), ZeroReads.bytecode(mainblock, writer, mExpression2));
+			case Operators.EQUALS, Operators.NOTEQUALS: {
+				var access = primitiveEqualsRead(mainblock);
+				var call = access.primitiveEquals(mainblock, writer, primitiveEqualsOther(access));
+				return mOperator == Operators.NOTEQUALS ? new JExpr.Unary("!", call) : call;
+			}
+			default:
+				return new JExpr.Binary(ZeroReads.javaOperator(mOperator), ZeroReads.bytecode(mainblock, writer, mExpression1), ZeroReads.bytecode(mainblock, writer, mExpression2));
+		}
 		switch (mOperator) {
 		case Operators.ADD:
 			if (mExpression1.getType().isPrimitiveNumber() && mExpression2.getType().isPrimitiveNumber()) {

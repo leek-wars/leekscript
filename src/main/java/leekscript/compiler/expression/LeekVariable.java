@@ -1952,6 +1952,28 @@ public class LeekVariable extends Expression {
 		}
 	}
 
+	/**
+	 * Variable locale au Java primitif (integer ou real), où `x += v` s'écrit `u_x += v` quand v est un
+	 * nombre primitif (cf compileAddEq) : ZeroReads y accumule aussi un calcul sur des cases lues.
+	 */
+	public boolean takesNativeArithmetic(MainLeekBlock mainblock) {
+		return type != VariableType.FIELD && type != VariableType.STATIC_FIELD && type != VariableType.GLOBAL
+			&& !isBoxLike(mainblock) && variableType.isPrimitiveNumber() && !hasNarrowingMismatch(mainblock.getVersion());
+	}
+
+	/** `u_x op= value` (cf takesNativeArithmetic), value écrite par `value`. */
+	public void writeNativeCompound(JavaWriter writer, String operator, Runnable value, boolean parenthesis) {
+		if (parenthesis) writer.addCode("(");
+		writer.addCode("u_" + token.getWord() + " " + operator + " ");
+		value.run();
+		if (parenthesis) writer.addCode(")");
+	}
+
+	/** writeNativeCompound, en JExpr. */
+	public JExpr nativeCompound(MainLeekBlock mainblock, BytecodeWriter writer, String operator, JExpr value) {
+		return new JExpr.Compound(bytecodeSlot(mainblock, writer), operator.substring(0, operator.length() - 1), value);
+	}
+
 	@Override
 	public void compileSubEq(MainLeekBlock mainblock, JavaWriter writer, Expression expr, boolean parenthesis) {
 		if (compileConvertedArithmetic(mainblock, writer, expr, AI.ArithmeticOperation.SUB)) return;
