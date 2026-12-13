@@ -1,8 +1,7 @@
 // Crible d'Ératosthène : boucles serrées, lecture et écriture dans un grand tableau de booléens.
-// Mode strict : tableau alloué d'un coup (fill), comme le new boolean[n + 1] de la version Java.
+// Mode strict : tableau alloué d'un coup, comme le new boolean[n + 1] de la version Java.
 function sieve(integer n) => integer {
-	Array<boolean> isPrime = []
-	isPrime.fill(true, n + 1)
+	Array<boolean> isPrime = new Array(n + 1, true)
 	isPrime[0] = false
 	isPrime[1] = false
 	for (var i = 2; i * i <= n; i++) {
