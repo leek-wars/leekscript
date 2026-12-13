@@ -104,6 +104,11 @@ public class LeekArrayAccess extends Expression {
 		closingBracket.setExpression(this);
 	}
 
+	/** `t[i]`, ni tranche ni `?[`. */
+	public boolean isPlainIndex() {
+		return colon == null && endIndex == null && stride == null && mCase != null && !optional;
+	}
+
 	public Expression getTabular() {
 		return mTabular;
 	}

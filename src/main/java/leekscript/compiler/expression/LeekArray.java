@@ -120,10 +120,13 @@ public class LeekArray extends Expression {
 	 * v5 : l'élément (integer, real ou boolean) du tableau primitif où ranger le littéral (cf
 	 * PrimitiveArrayLeekValue), quand chaque valeur s'écrit en primitif de ce genre (cf
 	 * JavaWriter.storesPrimitive) ; null sinon, et le littéral est un ArrayLeekValue. Strict ou non : le
-	 * tableau primitif se replie de lui-même dès qu'une valeur d'un autre genre y entre.
+	 * tableau primitif se replie de lui-même dès qu'une valeur d'un autre genre y entre. En non strict,
+	 * seulement vers une destination typée (cf setTarget) : ailleurs ses cases seraient lues par le code
+	 * générique, qui emballerait chaque valeur lue.
 	 */
 	private Type primitiveElement(MainLeekBlock mainblock) {
 		if (mainblock.getVersion() < 5 || !(type instanceof ArrayType)) return null;
+		if (!mainblock.isStrict() && target == null) return null;
 		var element = element();
 		if (primitiveClass(element) == null) return null;
 		for (var value : mValues) {

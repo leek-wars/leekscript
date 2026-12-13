@@ -93,6 +93,12 @@ public class LeekVariableDeclarationInstruction extends LeekInstruction implemen
 		return writtenType() != null;
 	}
 
+	/** Le type écrit, null s'il est inféré ou `var` (cf writtenType). */
+	public Type getWrittenType() {
+		var written = writtenType();
+		return written != null ? written.getType() : null;
+	}
+
 	/** L'enum de la variable : celle de son type écrit, sinon (`var c = Color.RED`) celle de sa valeur initiale. */
 	public ClassDeclarationInstruction getEnum() {
 		var written = writtenType();

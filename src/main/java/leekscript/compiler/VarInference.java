@@ -9,6 +9,7 @@ import java.util.Set;
 import java.util.function.Consumer;
 
 import leekscript.common.FunctionType;
+import leekscript.common.ArrayType;
 import leekscript.common.LanguageFeature;
 import leekscript.common.Type;
 import leekscript.compiler.bloc.AbstractLeekBlock;
@@ -16,6 +17,7 @@ import leekscript.compiler.bloc.FunctionBlock;
 import leekscript.compiler.bloc.MainLeekBlock;
 import leekscript.compiler.exceptions.LeekCompilerException;
 import leekscript.compiler.expression.Expression;
+import leekscript.compiler.expression.LeekArrayAccess;
 import leekscript.compiler.expression.LeekBoolean;
 import leekscript.compiler.expression.LeekExpression;
 import leekscript.compiler.expression.LeekFunctionCall;
@@ -193,14 +195,47 @@ public final class VarInference {
 		if (active()) claim(Need.BOOL, e);
 	}
 
-	/** `t[i]` : indice d'un tableau non typé (local, paramètre ou globale), dont le type ne vérifie rien. */
+	/**
+	 * `t[i]` : indice d'un tableau non typé (local, paramètre ou globale), dont le type ne vérifie rien, ou
+	 * d'un tableau au type écrit `Array<…>` (cf declaredArray) : un tableau lit l'indice par longint, et son
+	 * code (cases primitives comprises, cf LeekArrayAccess.primitiveElement) rend pour un entier exact ce que
+	 * rend la forme générique.
+	 */
 	public void index(Expression tabular, Expression index) {
-		if (!active() || index == null || !(tabular.trim() instanceof LeekVariable v)) return;
-		// Une candidate (`var a = [1, 2]`) n'est un tableau non typé que si elle reste dynamique (cf evaluate)
-		var c = candidate(v);
-		if (c == null && !isUntypedStorage(v)) return;
-		var claim = claim(Need.INT, index);
-		if (claim != null) claim.tabular = c;
+		if (!active() || index == null) return;
+		if (tabular.trim() instanceof LeekVariable v) {
+			// Une candidate (`var a = [1, 2]`) n'est un tableau non typé que si elle reste dynamique (cf evaluate)
+			var c = candidate(v);
+			if (c != null || isUntypedStorage(v)) {
+				var claim = claim(Need.INT, index);
+				if (claim != null) claim.tabular = c;
+				return;
+			}
+		}
+		// v5 seulement : le Java des IA v4 n'en a pas besoin et ne change pas
+		if (main.getVersion() >= 5 && declaredArray(tabular) != null) claim(Need.INT, index);
+	}
+
+	/**
+	 * Le type `Array<…>` écrit de `e` : une locale, un paramètre ou une globale déclarés ainsi, ou une case
+	 * (`m[i]`) d'un tel tableau dont l'élément est un tableau ; null sinon (map, type inféré, `?[`…).
+	 */
+	private static ArrayType declaredArray(Expression e) {
+		var t = e.trim();
+		Type type = null;
+		if (t instanceof LeekVariable v) {
+			var kind = v.getVariableType();
+			if (kind == VariableType.LOCAL || kind == VariableType.ARGUMENT) {
+				var declaration = v.getDeclaration();
+				if (declaration != null) type = declaration.getWrittenType();
+			} else if (kind == VariableType.GLOBAL) {
+				var global = v.getGlobalDeclaration();
+				if (global != null && global.isTyped()) type = global.getLeekType().getType();
+			}
+		} else if (t instanceof LeekArrayAccess access && access.isPlainIndex() && declaredArray(access.getTabular()) instanceof ArrayType outer) {
+			type = outer.element();
+		}
+		return type instanceof ArrayType at ? at : null;
 	}
 
 	/**
