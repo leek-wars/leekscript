@@ -29,6 +29,20 @@ public class Session {
 	// Réservées d'un coup à une ligne passée qui appelle ; une tranche inutilisée reste réservée
 	// jusqu'à la ligne suivante, d'où une tranche courte
 	private static final long OPERATIONS_SLICE = 1_000;
+	// Hasard de la console : un générateur pour toutes les lignes, remis sur la graine de chacune
+	// (seed) ; une fonction d'une ligne passée y tire aussi. Rejouée avec sa graine, une ligne retire
+	// les mêmes nombres.
+	private final JavaRandomGenerator random = new JavaRandomGenerator();
+
+	/** Une ligne compilée tire dans le hasard de la session (cf LeekScript.compileSnippet). */
+	public void useRandom(AI ai) {
+		ai.randomGenerator = random;
+	}
+
+	/** Graine de la ligne qui va être jouée. */
+	public void seed(long seed) {
+		random.seed(seed);
+	}
 
 	public void rebindAll(AI ai) {
 		var visited = LeekOperations.newVisitedSet();

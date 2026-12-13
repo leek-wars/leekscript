@@ -49,7 +49,6 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
-import java.util.Random;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.Map.Entry;
@@ -395,35 +394,7 @@ public abstract class AI {
 		this.version = version;
 		this.inPlaceAddEq = LanguageFeature.IN_PLACE_ADD_EQ.enabledIn(version);
 
-		randomGenerator = new RandomGenerator() {
-			private Random random = new Random();
-
-			@Override
-			public void seed(long seed) {
-				random.setSeed(seed);
-			}
-
-			@Override
-			public int getInt(int min, int max) {
-				if (max - min + 1 <= 0)
-					return 0;
-				return min + random.nextInt(max - min + 1);
-			}
-
-			@Override
-			public long getLong(long min, long max) {
-				if (max - min + 1 <= 0)
-					return 0;
-				// Bornes dans l'int : le tirage d'avant, que reprennent les graines rejouées (polyglotte)
-				if (min >= Integer.MIN_VALUE && max <= Integer.MAX_VALUE) return min + random.nextInt((int) max - (int) min + 1);
-				return min + (long) (random.nextDouble() * (max - min + 1));
-			}
-
-			@Override
-			public double getDouble() {
-				return random.nextDouble();
-			}
-		};
+		randomGenerator = new JavaRandomGenerator();
 
 		// MIROIR RUNTIME des classes internes. Toute classe/constante interne déclarée ici
 		// DOIT l'être aussi côté compile (MainLeekBlock, pour le typage) et vice-versa,

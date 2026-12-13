@@ -1,7 +1,6 @@
 package leekscript.compiler;
 
 import java.io.IOException;
-import java.util.Random;
 import java.util.concurrent.atomic.AtomicLong;
 
 import leekscript.compiler.exceptions.LeekCompilerException;
@@ -9,6 +8,7 @@ import leekscript.compiler.resolver.FileSystem;
 import leekscript.compiler.resolver.NativeFileSystem;
 import leekscript.compiler.resolver.ResourceFileSystem;
 import leekscript.runner.AI;
+import leekscript.runner.JavaRandomGenerator;
 import leekscript.common.Error;
 
 public class LeekScript {
@@ -37,35 +37,7 @@ public class LeekScript {
 	private static NativeFileSystem nativeFileSystem = new NativeFileSystem();
 	private static FileSystem customFileSystem = null;
 
-	private static RandomGenerator defaultRandomGenerator = new RandomGenerator() {
-		private Random random = new Random();
-
-		@Override
-		public void seed(long seed) {
-			random.setSeed(seed);
-		}
-
-		@Override
-		public int getInt(int min, int max) {
-			if (max - min + 1 <= 0)
-				return 0;
-			return min + random.nextInt(max - min + 1);
-		}
-
-		@Override
-		public long getLong(long min, long max) {
-			if (max - min + 1 <= 0)
-				return 0;
-			// Bornes dans l'int : le tirage d'avant, que reprennent les graines rejouées (polyglotte)
-			if (min >= Integer.MIN_VALUE && max <= Integer.MAX_VALUE) return min + random.nextInt((int) max - (int) min + 1);
-			return min + (long) (random.nextDouble() * (max - min + 1));
-		}
-
-		@Override
-		public double getDouble() {
-			return random.nextDouble();
-		}
-	};
+	private static RandomGenerator defaultRandomGenerator = new JavaRandomGenerator();
 
 	public static AI compileFile(String filepath, String AIClass, Options options) throws LeekScriptException, LeekCompilerException, IOException {
 		var file = getFileSystem().getRoot().resolve(filepath);
@@ -82,7 +54,9 @@ public class LeekScript {
 		file.setJavaClass("AI_" + ai_id);
 		file.setRootClass(AIClass);
 		file.setId((int) ai_id);
-		return file.compile(options);
+		var ai = file.compile(options);
+		if (options.session() != null) options.session().useRandom(ai);
+		return ai;
 	}
 
 	public static String mergeFile(AIFile ai) throws LeekScriptException, LeekCompilerException, IOException {
