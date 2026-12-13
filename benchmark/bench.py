@@ -12,16 +12,21 @@ Chaque dossier de benchmark/programs/<nom>/ contient le même algorithme écrit 
 (<nom>.leek, .cpp, Main.java, .js, .py, .php, .lua) et expected.txt, le résultat attendu. Un
 langage dont l'outil manque sur la machine est sauté (PyPy et Lua sont optionnels).
 
-Deux mesures :
+Trois mesures :
 - « processus » : temps réel du lancement à la fin, démarrage de l'interpréteur ou de la JVM compris.
   On mesure aussi un programme vide (benchmark/empty/) pour connaître ce coût de démarrage.
-- LeekScript : le lanceur LSBench sépare la compilation du programme, le premier passage (ce que voit
-  une IA au premier tour d'un combat) et les passages suivants, JIT de la JVM chaud.
+- compilation : la construction du programme pour C++, Rust, Java et LeekScript (g++, rustc, javac, et
+  LSBench --compile-only vers un cache disque) ; les langages interprétés compilent au lancement, leur
+  temps est dans celui du processus. Le compilateur LeekScript est aussi mesuré à part (LSCompileBench).
+- LeekScript : le lanceur LSBench charge l'IA compilée et sépare le premier passage (ce que voit une IA
+  au premier tour d'un combat) et les passages suivants, JIT de la JVM chaud ; il relève aussi les
+  opérations comptées et les octets alloués.
 
 Les résultats bruts sont écrits dans benchmark/results/<machine>-<date>.json.
 """
 
 import argparse
+import collections
 import datetime
 import json
 import os
@@ -29,6 +34,7 @@ import platform
 import shutil
 import socket
 import statistics
+import signal
 import subprocess
 import sys
 import time
@@ -39,6 +45,10 @@ PROGRAMS = os.path.join(HERE, 'programs')
 BUILD = os.path.join(os.environ.get('TMPDIR', '/tmp'), 'lsbench-build')
 JAR = os.environ.get('LEEKSCRIPT_JAR') or os.path.join(ROOT, 'leekscript.jar')
 RUNNER = os.path.join(BUILD, 'runner')
+# Réglages de la JVM pour le LeekScript : bytecode écrit directement (sans javac) et en-têtes d'objet
+# compacts (8 octets au lieu de 12 par objet). Les autres langages gardent leurs réglages par défaut.
+LS_JVM = ['-XX:+UseCompactObjectHeaders', '-Dleekscript.bytecode=true']
+PEAK_RSS = os.path.join(RUNNER, 'peak_rss')
 
 
 def tool(name, env):
@@ -54,6 +64,7 @@ TOOLS = {
 	'pypy': tool('pypy3', 'PYPY'),
 	'php': tool('php', 'PHP'),
 	'lua': tool('lua5.4', 'LUA') or shutil.which('lua'),
+	'rust': tool('rustc', 'RUSTC'),
 }
 
 
@@ -65,52 +76,120 @@ def version_of(cmd):
 		return None
 
 
-# Langage -> (fichier source, commande de construction ou None, commande d'exécution)
+# Un langage pour un programme : fichier source, commande de construction (ou None), commande
+# d'exécution, et dossier à vider avant la construction (le cache d'IA du LeekScript)
+Lang = collections.namedtuple('Lang', 'src build cmd clean', defaults=(None,))
+
+
+def variant(d, name, *suffixes):
+	"""Le premier <nom><suffixe>.leek qui existe (ex. variant(d, n, '.v5.strict', '.v5', '') : la version
+	stricte v5, sinon la v5, sinon le programme commun)."""
+	return next(f'{name}{suffix}.leek' for suffix in suffixes if suffix == '' or os.path.exists(os.path.join(d, f'{name}{suffix}.leek')))
+
+
 def languages(name, d):
 	b = os.path.join(BUILD, name)
 	langs = {}
 	if TOOLS['cpp']:
-		langs['C++'] = (f'{name}.cpp', [TOOLS['cpp'], '-O2', '-std=c++20', '-o', f'{b}/{name}', f'{d}/{name}.cpp'], [f'{b}/{name}'])
+		langs['C++'] = Lang(f'{name}.cpp', [TOOLS['cpp'], '-O2', '-std=c++20', '-o', f'{b}/{name}', f'{d}/{name}.cpp'], [f'{b}/{name}'])
+	if TOOLS['rust']:
+		langs['Rust'] = Lang(f'{name}.rs', [TOOLS['rust'], '-C', 'opt-level=2', '-o', f'{b}/{name}_rs', f'{d}/{name}.rs'], [f'{b}/{name}_rs'])
 	if TOOLS['java'] and TOOLS['javac']:
-		langs['Java'] = ('Main.java', [TOOLS['javac'], '-d', f'{b}/java', f'{d}/Main.java'], [TOOLS['java'], '-cp', f'{b}/java', 'Main'])
+		langs['Java'] = Lang('Main.java', [TOOLS['javac'], '-d', f'{b}/java', f'{d}/Main.java'], [TOOLS['java'], '-cp', f'{b}/java', 'Main'])
 	if TOOLS['node']:
-		langs['JavaScript (Node)'] = (f'{name}.js', None, [TOOLS['node'], f'{d}/{name}.js'])
+		langs['JavaScript (Node)'] = Lang(f'{name}.js', None, [TOOLS['node'], f'{d}/{name}.js'])
 	if TOOLS['python']:
-		langs['Python (CPython)'] = (f'{name}.py', None, [TOOLS['python'], f'{d}/{name}.py'])
+		langs['Python (CPython)'] = Lang(f'{name}.py', None, [TOOLS['python'], f'{d}/{name}.py'])
 	if TOOLS['pypy']:
-		langs['Python (PyPy)'] = (f'{name}.py', None, [TOOLS['pypy'], f'{d}/{name}.py'])
+		langs['Python (PyPy)'] = Lang(f'{name}.py', None, [TOOLS['pypy'], f'{d}/{name}.py'])
 	if TOOLS['php']:
-		langs['PHP'] = (f'{name}.php', None, [TOOLS['php'], f'{d}/{name}.php'])
+		langs['PHP'] = Lang(f'{name}.php', None, [TOOLS['php'], f'{d}/{name}.php'])
 	if TOOLS['lua']:
-		langs['Lua'] = (f'{name}.lua', None, [TOOLS['lua'], f'{d}/{name}.lua'])
-	runner = [TOOLS['java'], '-cp', f'{JAR}:{RUNNER}', 'LSBench', '--json']
-	ls = runner + [f'{d}/{name}.leek']
-	langs['LeekScript v4'] = (f'{name}.leek', None, ls + ['--version', '4'])
-	langs['LeekScript v4 sans opérations'] = (f'{name}.leek', None, ls + ['--version', '4', '--no-ops'])
+		langs['Lua'] = Lang(f'{name}.lua', None, [TOOLS['lua'], f'{d}/{name}.lua'])
+	runner = [TOOLS['java'], *LS_JVM, '-cp', f'{JAR}:{RUNNER}', 'LSBench', '--json']
+
+	def leekscript(src, *flags):
+		# L'IA est compilée vers un cache disque (vidé avant) à l'étape de construction, comptée à part
+		# comme javac ; chaque lancement la charge ensuite depuis ce cache, sans compiler
+		cache = os.path.join(b, 'ls-cache' + ''.join(flags).replace('-', '_'))
+		args = runner + [f'{d}/{src}', *flags, '--cache', cache]
+		return Lang(src, args + ['--compile-only'], args, cache)
+
+	langs['LeekScript v4'] = leekscript(f'{name}.leek', '--version', '4')
+	langs['LeekScript v4 sans opérations'] = leekscript(f'{name}.leek', '--version', '4', '--no-operation-counter')
 	# Mode strict : le même programme, sauf les conteneurs vides, que le mode strict veut typés
-	# (<nom>.strict.leek quand il existe)
-	strict = f'{name}.strict.leek' if os.path.exists(os.path.join(d, f'{name}.strict.leek')) else f'{name}.leek'
-	langs['LeekScript v4 strict'] = (strict, None, runner + [f'{d}/{strict}', '--version', '4', '--strict'])
+	langs['LeekScript v4 strict'] = leekscript(variant(d, name, '.strict', ''), '--version', '4', '--strict')
+	# LeekScript 5 : <nom>.v5.leek quand la v5 exige une autre écriture (fonctions libres retirées), et en
+	# strict <nom>.v5.strict.leek, qui déclare aussi ses types
+	v5, v5_strict = variant(d, name, '.v5', ''), variant(d, name, '.v5.strict', '.v5', '')
+	langs['LeekScript v5'] = leekscript(v5, '--version', '5')
+	langs['LeekScript v5 strict'] = leekscript(v5_strict, '--version', '5', '--strict')
+	# Sans les compteurs d'opérations et de RAM des combats : le langage seul (option --no-counters)
+	langs['LeekScript v5 sans comptage'] = leekscript(v5, '--version', '5', '--no-counters')
+	langs['LeekScript v5 strict sans comptage'] = leekscript(v5_strict, '--version', '5', '--strict', '--no-counters')
 	if not os.path.exists(os.path.join(d, 'skip-v1')):
-		langs['LeekScript v1'] = (f'{name}.leek', None, ls + ['--version', '1'])
+		langs['LeekScript v1'] = leekscript(f'{name}.leek', '--version', '1')
 	return langs
 
 
 def build_runner():
 	os.makedirs(RUNNER, exist_ok=True)
-	subprocess.run([TOOLS['javac'], '-cp', JAR, '-d', RUNNER, os.path.join(HERE, 'runners', 'LSBench.java')], check=True)
+	runners = [os.path.join(HERE, 'runners', f) for f in ('LSBench.java', 'LSCompileBench.java')]
+	subprocess.run([TOOLS['javac'], '-cp', JAR, '-d', RUNNER, *runners], check=True)
+	# Sans compilateur C, les mesures se font sans pic de mémoire
+	cc = os.environ.get('CC') or shutil.which('cc') or TOOLS['cpp']
+	if cc:
+		subprocess.run([cc, '-x', 'c', '-O2', '-o', PEAK_RSS, os.path.join(HERE, 'runners', 'peak_rss.c')], check=True)
+
+
+def bench_compilation(names, results, timeout):
+	"""Compilateur LeekScript 5 en régime établi (chargé et chauffé, bytecode direct) : compile_server_s du
+	LeekScript v5 de chaque programme. La première compilation, dans une JVM neuve comme g++, rustc et
+	javac, est l'étape de construction de « LeekScript v5 » (build_s, build_rss_mb)."""
+	files = {name: os.path.join(PROGRAMS, name, variant(os.path.join(PROGRAMS, name), name, '.v5', '')) for name in names}
+	cmd = [TOOLS['java'], *LS_JVM, '-cp', f'{JAR}:{RUNNER}', 'LSCompileBench', '--version', '5', *files.values()]
+	try:
+		_, out, _ = run(cmd, timeout)
+	except subprocess.TimeoutExpired:
+		print('compilation : trop long')
+		return
+	medians = ls_metrics(out.stdout)
+	if out.returncode != 0 or medians is None:
+		print('compilation : ÉCHEC', out.stderr.strip()[-500:])
+		return
+	print('compilation (LeekScript v5, régime établi)')
+	for name, median in zip(files, medians):  # médianes en ns, dans l'ordre des fichiers
+		r = results.get(name, {}).get('LeekScript v5')
+		if r is not None and 'error' not in r:
+			r['compile_server_s'] = median / 1e9
+			print(f"  {name:32} {r['compile_server_s']*1000:5.1f} ms")
 
 
 def run(cmd, timeout):
+	"""Lance `cmd` : (durée en s, sortie, pic de mémoire résidente en Mo). Le pic vient de wait4, par le
+	lanceur peak_rss : celui du processus et des sous-processus qu'il a attendus (cc1plus et ld sous g++)."""
 	t = time.perf_counter()
-	out = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+	wrapped = os.path.exists(PEAK_RSS)
+	p = subprocess.Popen([PEAK_RSS, *cmd] if wrapped else cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
+	try:
+		stdout, stderr = p.communicate(timeout=timeout)
+	except subprocess.TimeoutExpired:
+		os.killpg(p.pid, signal.SIGKILL)  # le lanceur et la commande
+		p.communicate()
+		raise
 	dt = time.perf_counter() - t
-	return dt, out
+	peak = None
+	marker = '\n@peak_rss_kb '
+	if wrapped and marker in stderr:
+		stderr, _, value = stderr.rpartition(marker)
+		peak = int(value) / 1024 if value.strip().isdigit() else None
+	return dt, subprocess.CompletedProcess(cmd, p.returncode, stdout, stderr), peak
 
 
-def ls_metrics(stderr):
-	for line in reversed(stderr.strip().splitlines()):
-		if line.startswith('{'):
+def ls_metrics(output):
+	"""La dernière ligne JSON (objet ou tableau) d'une sortie, ou None."""
+	for line in reversed(output.strip().splitlines()):
+		if line.startswith(('{', '[')):
 			return json.loads(line)
 	return None
 
@@ -118,23 +197,31 @@ def ls_metrics(stderr):
 def bench_program(name, d, runs, check_only, timeout, ls_runs, only=None):
 	expected = open(os.path.join(d, 'expected.txt')).read().strip()
 	res = {}
-	for lang, (src, build, cmd) in languages(name, d).items():
+	for lang, (src, build, cmd, clean) in languages(name, d).items():
 		if only and not any(o.lower() in lang.lower() for o in only):
 			continue
 		if not os.path.exists(os.path.join(d, src)):
 			continue
+		build_s = build_rss = None
 		if build:
 			os.makedirs(os.path.join(BUILD, name), exist_ok=True)
-			b = subprocess.run(build, capture_output=True, text=True)
+			if clean:
+				shutil.rmtree(clean, ignore_errors=True)
+			try:
+				build_s, b, build_rss = run(build, timeout)
+			except subprocess.TimeoutExpired:
+				res[lang] = {'error': f'build : timeout {timeout}s'}
+				print(f'  {lang:32} construction trop longue (> {timeout} s)')
+				continue
 			if b.returncode != 0:
 				res[lang] = {'error': 'build: ' + b.stderr[-500:]}
 				print(f'  {lang:32} ÉCHEC de construction')
 				continue
-		times, ls = [], []
+		times, rss, ls = [], [], []
 		ok = True
 		for i in range(1 if check_only else runs):
 			try:
-				dt, out = run(cmd, timeout)
+				dt, out, peak = run(cmd, timeout)
 			except subprocess.TimeoutExpired:
 				res[lang] = {'error': f'timeout {timeout}s'}
 				ok = False
@@ -147,26 +234,38 @@ def bench_program(name, d, runs, check_only, timeout, ls_runs, only=None):
 				print(f'  {lang:32} FAUX : {got!r} au lieu de {expected!r} {out.stderr.strip()[-200:]}')
 				break
 			times.append(dt)
+			rss.append(peak)
 			m = ls_metrics(out.stderr) if lang.startswith('LeekScript') else None
 			if m:
 				ls.append(m)
 		if not ok:
 			continue
-		r = {'process_s': times, 'process_median_s': statistics.median(times)}
+		r = {'process_s': times, 'process_median_s': statistics.median(times), 'rss_mb': statistics.median(rss) if None not in rss else None}
+		if build_s is not None:
+			r['build_s'] = build_s  # compilation (g++, rustc, javac)
+			r['build_rss_mb'] = build_rss
 		if ls:
-			r['compile_s'] = statistics.median(m['compile_ns'] for m in ls) / 1e9
-			r['compile_warm_s'] = statistics.median(m['compile_warm_ns'] for m in ls) / 1e9
+			# IA déjà compilée (étape de construction) : chargement depuis le cache
+			r['load_s'] = statistics.median(m['load_ns'] for m in ls) / 1e9
 			r['first_run_s'] = statistics.median(m['first_ns'] for m in ls) / 1e9
+			# Octets alloués par le premier passage (déterministe à peu de chose près : la médiane suffit)
+			r['allocated_mb'] = statistics.median(m['allocated_bytes'] for m in ls) / 2**20
 			r['operations'] = ls[0]['operations']
 			if ls_runs > 1 and not check_only:
-				_, out = run(cmd + ['--runs', str(ls_runs)], timeout * ls_runs)
-				w = ls_metrics(out.stderr)
-				r['warm_median_s'] = w['warm_median_ns'] / 1e9
-				r['warm_min_s'] = w['warm_min_ns'] / 1e9
+				try:
+					_, out, _ = run(cmd + ['--runs', str(ls_runs)], timeout * ls_runs)
+					w = ls_metrics(out.stderr)
+				except subprocess.TimeoutExpired:
+					w = None
+				if w:
+					r['warm_median_s'] = w['warm_median_ns'] / 1e9
+					r['warm_min_s'] = w['warm_min_ns'] / 1e9
+				else:  # processus tué (mémoire) ou trop long : la mesure à froid reste
+					r['warm_error'] = True
 		res[lang] = r
 		extra = ''
 		if 'first_run_s' in r:
-			extra = f"  (compilation {r['compile_s']*1000:.0f} ms / {r['compile_warm_s']*1000:.0f} ms à chaud, exécution {r['first_run_s']*1000:.0f} ms"
+			extra = f"  (chargement {r['load_s']*1000:.0f} ms, exécution {r['first_run_s']*1000:.0f} ms, {r['allocated_mb']:,.0f} Mo alloués"
 			if 'warm_median_s' in r:
 				extra += f", à chaud {r['warm_median_s']*1000:.0f} ms"
 			extra += f", {r['operations']:,} ops)"
@@ -196,6 +295,9 @@ def main():
 		print(name)
 		results[name] = bench_program(name, d, a.runs, a.check, a.timeout, a.ls_runs, a.lang)
 
+	if not a.check and any(name != 'empty' and 'LeekScript v5' in results[name] for name in names):
+		bench_compilation(names, results, a.timeout)
+
 	if a.check:
 		bad = [(n, l) for n, r in results.items() for l, v in r.items() if 'error' in v]
 		sys.exit(1 if bad else 0)
@@ -208,7 +310,8 @@ def main():
 		'leekscript': os.environ.get('LEEKSCRIPT_REV') or subprocess.run(['git', '-C', ROOT, 'rev-parse', '--short', 'HEAD'], capture_output=True, text=True).stdout.strip(),
 		'runs': a.runs,
 		'ls_runs': a.ls_runs,
-		'versions': {k: version_of([v, '--version']) for k, v in TOOLS.items() if v and k != 'javac'},
+		'ls_jvm': LS_JVM,
+		'versions': {k: version_of([v, '-v' if k == 'lua' else '--version']) for k, v in TOOLS.items() if v and k != 'javac'},
 	}
 	os.makedirs(os.path.join(HERE, 'results'), exist_ok=True)
 	path = os.path.join(HERE, 'results', f"{meta['machine']}-{meta['date'][:16].replace(':', '')}.json")
