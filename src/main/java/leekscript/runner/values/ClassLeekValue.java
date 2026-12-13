@@ -778,6 +778,10 @@ public class ClassLeekValue extends FunctionLeekValue<Object> {
 			return new LegacyArrayLeekValue(ai);
 		}
 		if (this == ai.arrayClass) {
+			// `new C(n[, valeur])` d'une classe C qui vaut Array (v5), comme `new Array(n[, valeur])`
+			if ((arguments.length == 1 || arguments.length == 2) && LanguageFeature.ARRAY_SIZE_CONSTRUCTOR.enabledIn(ai.getVersion())) {
+				return ai.new_arrayClass(arguments[0], arguments.length == 2 ? arguments[1] : null);
+			}
 			return new ArrayLeekValue(ai);
 		}
 		if (this == ai.mapClass) {

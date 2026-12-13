@@ -83,6 +83,10 @@ public class LeekFunctionCall extends Expression {
 	private boolean wrapReturnCast = false;
 	private ClassDeclarationMethod method;
 	private ClassMethodBlock constructorBlock = null;
+	/** `new Array(n[, valeur])` (v5, cf analyzeArraySizeConstructor) */
+	private boolean arraySize;
+	/** Son élément visé (déclaration, affectation, argument typés : cf setArrayTarget), null sans cible */
+	private Type arrayElementTarget;
 	private Type functionType = Type.ANY;
 	private FunctionBlock resolvedFunction = null;
 	// @tailrec sur méthode : bloc de la méthode courante quand CET appel est une
@@ -294,6 +298,10 @@ public class LeekFunctionCall extends Expression {
 
 	@Override
 	public void writeJavaCode(MainLeekBlock mainblock, JavaWriter writer, boolean parenthesis) {
+		if (arraySize) {
+			writeArraySizeConstructor(mainblock, writer);
+			return;
+		}
 		if (mainblock.getVersion() == 1 && type == Type.ANY) {
 			writer.addCode("load(");
 			compileL(mainblock, writer, false);
@@ -328,6 +336,7 @@ public class LeekFunctionCall extends Expression {
 
 	@Override
 	public JExpr toBytecode(MainLeekBlock mainblock, BytecodeWriter writer) {
+		if (arraySize) return bytecodeArraySizeConstructor(mainblock, writer);
 		// v1 : un résultat any est chargé (sa boîte éventuelle déréférencée)
 		if (mainblock.getVersion() == 1 && type == Type.ANY) return JExpr.call("load", bytecodeL(mainblock, writer));
 		return bytecodeL(mainblock, writer);
@@ -1300,7 +1309,38 @@ public class LeekFunctionCall extends Expression {
 		} else if (strict && cast.ordinal() > CastType.UPCAST.ordinal()) {
 			compiler.addError(new AnalyzeError(size.getLocation(), AnalyzeErrorLevel.WARNING, Error.DANGEROUS_CONVERSION, new String[] { "(" + size.getType() + ")", "(" + Type.INT + ")" }));
 		}
+		arraySize = true;
 		this.type = Type.array(mParameters.size() == 2 ? mParameters.get(1).getType() : Type.NULL);
+	}
+
+	/**
+	 * `new Array(n, valeur)` écrit pour un tableau d'élément visé (`Array<real> a = new Array(n, 0)`) : la
+	 * valeur y est convertie ou contrôlée comme dans un littéral ou par fill (cf JavaWriter.setLiteralTarget).
+	 */
+	public void setArrayTarget(Type arrayType) {
+		if (arraySize && arrayType.assertNotNull() instanceof ArrayType at) arrayElementTarget = at.element();
+	}
+
+	/** `new_arrayClass(n[, valeur])`, la valeur rangée comme dans une case de l'élément visé. */
+	private void writeArraySizeConstructor(MainLeekBlock mainblock, JavaWriter writer) {
+		writer.addCode("new_arrayClass(");
+		mParameters.get(0).writeJavaCode(mainblock, writer, false);
+		if (mParameters.size() == 2) {
+			writer.addCode(", ");
+			writer.writeCoercedElement(mainblock, arrayElement(), mParameters.get(1));
+		}
+		writer.addCode(")");
+	}
+
+	private JExpr bytecodeArraySizeConstructor(MainLeekBlock mainblock, BytecodeWriter writer) {
+		var args = new ArrayList<JExpr>();
+		args.add(writer.expr(mainblock, mParameters.get(0)));
+		if (mParameters.size() == 2) args.add(writer.coercedElement(mainblock, arrayElement(), mParameters.get(1)));
+		return new JExpr.Call(null, "new_arrayClass", args);
+	}
+
+	private Type arrayElement() {
+		return arrayElementTarget != null ? arrayElementTarget : ((ArrayType) type).element();
 	}
 
 	@Override

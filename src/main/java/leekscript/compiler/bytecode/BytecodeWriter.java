@@ -3149,6 +3149,15 @@ public class BytecodeWriter {
 	}
 
 	/** writeElement : une valeur insérée dans un conteneur d'élément typé, contrôlée non nulle si besoin. */
+	/** JavaWriter.writeCoercedElement. */
+	public JExpr coercedElement(MainLeekBlock mainblock, Type elementType, Expression value) {
+		if (elementType.isPrimitiveNumber()) return compileConvert(mainblock, 0, value, elementType);
+		if (elementType.assertNotNull() == Type.BIG_INT && (value.getType().isPrimitiveNumber() || value.getType().isIntOrReal())) {
+			return compileConvert(mainblock, 0, value, Type.BIG_INT);
+		}
+		return element(mainblock, elementType, value);
+	}
+
 	public JExpr element(MainLeekBlock mainblock, Type elementType, Expression value) {
 		if (leekscript.compiler.JavaWriter.checksNullElement(mainblock, elementType, value)) {
 			var name = JTypes.javaStringValue(leekscript.compiler.expression.LeekFileContent.javaString(elementType.toString()));

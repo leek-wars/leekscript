@@ -465,14 +465,14 @@ public class LeekArrayAccess extends Expression {
 			}
 			mCase.writeJavaCode(mainblock, writer, false);
 			writer.addCode(", ");
-			writeValueWithElementCoercion(mainblock, writer, expr, at.element());
+			writer.writeCoercedElement(mainblock, at.element(), expr);
 			writer.addCode(")");
 		} else if (mTabular.getType() instanceof MapType mt) {
 			writer.writeCastReceiver(mainblock, mTabular);
 			writer.addCode(".set(");
 			writer.writeElement(mainblock, mt.key(), mCase);
 			writer.addCode(", ");
-			writeValueWithElementCoercion(mainblock, writer, expr, mt.element());
+			writer.writeCoercedElement(mainblock, mt.element(), expr);
 			writer.addCode(")");
 		} else {
 			if (mainblock.isStrict()) {
@@ -530,9 +530,9 @@ public class LeekArrayAccess extends Expression {
 	public JExpr bytecodeSetCopy(MainLeekBlock mainblock, BytecodeWriter writer, Expression expr) {
 		JExpr e;
 		if (mTabular.getType() instanceof ArrayType at) {
-			e = new JExpr.Call(writer.castReceiver(mainblock, mTabular), "put", List.of(writer.expr(mainblock, mCase), bytecodeElement(mainblock, writer, expr, at.element())));
+			e = new JExpr.Call(writer.castReceiver(mainblock, mTabular), "put", List.of(writer.expr(mainblock, mCase), writer.coercedElement(mainblock, at.element(), expr)));
 		} else if (mTabular.getType() instanceof MapType mt) {
-			e = new JExpr.Call(writer.castReceiver(mainblock, mTabular), "set", List.of(writer.expr(mainblock, mCase), bytecodeElement(mainblock, writer, expr, mt.element())));
+			e = new JExpr.Call(writer.castReceiver(mainblock, mTabular), "set", List.of(writer.expr(mainblock, mCase), writer.coercedElement(mainblock, mt.element(), expr)));
 		} else {
 			e = JExpr.call("put", writer.expr(mainblock, mTabular), writer.expr(mainblock, mCase), writer.expr(mainblock, expr), writer.classVariable(mainblock));
 		}
@@ -548,9 +548,9 @@ public class LeekArrayAccess extends Expression {
 		JExpr e;
 		if (mTabular.getType() instanceof ArrayType at) {
 			var method = mainblock.isStrict() || mainblock.getVersion() <= 3 ? "put" : "putv4";
-			e = new JExpr.Call(writer.castReceiver(mainblock, mTabular), method, List.of(writer.expr(mainblock, mCase), bytecodeElement(mainblock, writer, expr, at.element())));
+			e = new JExpr.Call(writer.castReceiver(mainblock, mTabular), method, List.of(writer.expr(mainblock, mCase), writer.coercedElement(mainblock, at.element(), expr)));
 		} else if (mTabular.getType() instanceof MapType mt) {
-			e = new JExpr.Call(writer.castReceiver(mainblock, mTabular), "set", List.of(writer.element(mainblock, mt.key(), mCase), bytecodeElement(mainblock, writer, expr, mt.element())));
+			e = new JExpr.Call(writer.castReceiver(mainblock, mTabular), "set", List.of(writer.element(mainblock, mt.key(), mCase), writer.coercedElement(mainblock, mt.element(), expr)));
 		} else {
 			e = JExpr.call(mainblock.isStrict() ? "put" : "putv4", writer.expr(mainblock, mTabular), writer.expr(mainblock, mCase), writer.expr(mainblock, expr), writer.classVariable(mainblock));
 		}
@@ -561,14 +561,6 @@ public class LeekArrayAccess extends Expression {
 		return e;
 	}
 
-	/** writeValueWithElementCoercion. */
-	private JExpr bytecodeElement(MainLeekBlock mainblock, BytecodeWriter writer, Expression expr, Type elementType) {
-		if (elementType.isPrimitiveNumber()) return writer.compileConvert(mainblock, 0, expr, elementType);
-		if (elementType.assertNotNull() == Type.BIG_INT && (expr.getType().isPrimitiveNumber() || expr.getType().isIntOrReal())) {
-			return writer.compileConvert(mainblock, 0, expr, Type.BIG_INT);
-		}
-		return writer.element(mainblock, elementType, expr);
-	}
 
 	private JExpr bytecodeBit(MainLeekBlock mainblock, BytecodeWriter writer, Expression expr, String helper, AI.BitOperation operation) {
 		var element = getType().assertNotNull();
@@ -661,7 +653,7 @@ public class LeekArrayAccess extends Expression {
 			writer.addCode(".put(");
 			mCase.writeJavaCode(mainblock, writer, false);
 			writer.addCode(", ");
-			writeValueWithElementCoercion(mainblock, writer, expr, at.element());
+			writer.writeCoercedElement(mainblock, at.element(), expr);
 			writer.addCode(")");
 		} else if (mTabular.getType() instanceof MapType mt) {
 			writer.writeCastReceiver(mainblock, mTabular);
@@ -669,7 +661,7 @@ public class LeekArrayAccess extends Expression {
 			writer.addCode(".set(");
 			mCase.writeJavaCode(mainblock, writer, false);
 			writer.addCode(", ");
-			writeValueWithElementCoercion(mainblock, writer, expr, mt.element());
+			writer.writeCoercedElement(mainblock, mt.element(), expr);
 			writer.addCode(")");
 		} else {
 			writer.addCode("put(");
@@ -686,18 +678,6 @@ public class LeekArrayAccess extends Expression {
 		// writer.compileClone(mainblock, expr);
 	}
 
-	private void writeValueWithElementCoercion(MainLeekBlock mainblock, JavaWriter writer, Expression expr, Type elementType) {
-		if (elementType.isPrimitiveNumber()) {
-			writer.compileConvert(mainblock, 0, expr, elementType, false);
-		} else if (elementType.assertNotNull() == Type.BIG_INT && (expr.getType().isPrimitiveNumber() || expr.getType().isIntOrReal())) {
-			// Un integer/real rangé tel quel dans une case big_integer(?) y resterait un Long/Double :
-			// cast impossible à la lecture, et en strict javac refuse (BigIntegerValue) m.set(k, long).
-			// Les autres valeurs (null, any, integer?) restent écrites telles quelles.
-			writer.compileConvert(mainblock, 0, expr, Type.BIG_INT, false);
-		} else {
-			writer.writeElement(mainblock, elementType, expr);
-		}
-	}
 
 	@Override
 	public void compileIncrement(MainLeekBlock mainblock, JavaWriter writer, boolean parenthesis) {

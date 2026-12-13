@@ -31,9 +31,11 @@ import leekscript.compiler.expression.LeekArray;
 import leekscript.compiler.expression.LeekMap;
 import leekscript.compiler.expression.LeekAnonymousFunction;
 import leekscript.compiler.expression.LeekFileContent;
+import leekscript.compiler.expression.LeekExpression;
 import leekscript.compiler.expression.LeekFunctionCall;
 import leekscript.compiler.expression.LeekVariable;
 import leekscript.compiler.expression.LeekVariable.VariableType;
+import leekscript.compiler.expression.Operators;
 import leekscript.runner.AI;
 import leekscript.runner.CallableVersion;
 import leekscript.runner.LeekFunctions;
@@ -945,11 +947,27 @@ public class JavaWriter {
 		var literal = value.trim();
 		if (literal instanceof LeekArray array) array.setTarget(type);
 		else if (literal instanceof LeekMap map && type.assertNotNull() instanceof MapType mt) map.setValueTarget(mt.element());
+		else if (literal instanceof LeekFunctionCall call) call.setArrayTarget(type);
+		else if (literal instanceof LeekExpression e && e.getOperator() == Operators.NEW && e.getExpression2().trim() instanceof LeekFunctionCall call) call.setArrayTarget(type);
 	}
 
 	/** Le Java de `value` est-il un primitif (ni boîte ni Object, qui peuvent valoir null) ? */
 	public static boolean writesPrimitive(Expression value) {
 		return value.getType().isPrimitive() && !value.hasBoxedJavaResult() && !value.hasObjectJavaResult();
+	}
+
+	/** `value` rangée dans une case d'élément `elementType` : convertie (nombre, big_integer) ou contrôlée non null (cf writeElement). */
+	public void writeCoercedElement(MainLeekBlock mainblock, Type elementType, Expression value) {
+		if (elementType.isPrimitiveNumber()) {
+			compileConvert(mainblock, 0, value, elementType, false);
+		} else if (elementType.assertNotNull() == Type.BIG_INT && (value.getType().isPrimitiveNumber() || value.getType().isIntOrReal())) {
+			// Un integer/real rangé tel quel dans une case big_integer(?) y resterait un Long/Double :
+			// cast impossible à la lecture, et en strict javac refuse (BigIntegerValue) m.set(k, long).
+			// Les autres valeurs (null, any, integer?) restent écrites telles quelles.
+			compileConvert(mainblock, 0, value, Type.BIG_INT, false);
+		} else {
+			writeElement(mainblock, elementType, value);
+		}
 	}
 
 	/** Écrit `value` à insérer dans un conteneur d'élément `elementType`, contrôlée non null si besoin (cf checksNullElement). */

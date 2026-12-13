@@ -1128,6 +1128,16 @@ public class TestArray extends TestCommon {
 		code_strict_v5_("Array<boolean> a = new Array(4, true) a[1] = false return a.count()").equals("4");
 		code_strict_v5_("Array<real> a = new Array(2, 0.5) return a[0] + a[1]").equals("1.0");
 		code_strict_v5_("Array<string> a = new Array(2, 0)").error(Error.ASSIGNMENT_INCOMPATIBLE_TYPE);
+		// Écrit pour un tableau typé : la valeur convertie ou contrôlée comme dans un littéral
+		code_strict_v5_("Array<real> a = new Array(2, 1) return a").equals("[1.0, 1.0]");
+		code_strict_v5_("Array<real> a = new Array(2, 1) return a.map((real x) => x / 2)").equals("[0.5, 0.5]");
+		code_v5_("Array<real> a = new Array(2, 1) return a").equals("[1.0, 1.0]");
+		code_strict_v5_("function f(Array<real> a) => real { return a[0] } return f(new Array(1, 3))").equals("3.0");
+		code_strict_v5_("integer | null x = null Array<integer> a = new Array(2, x) return a").error(Error.IMPOSSIBLE_CAST);
+		code_v5_("return new Array(null)").error(Error.IMPOSSIBLE_CAST);
+		code_v5_("var C = Array return new C(3, 0)").equals("[0, 0, 0]");
+		code_v5_("var C = Array return new C(2)").equals("[null, null]");
+		code_v3_4("var C = Array return new C(3, 0)").equals("[]");
 		code_strict_v5_("return new Array('x', 0)").error(Error.WRONG_ARGUMENT_TYPE);
 		code_strict_v5_("real n = 2.7 return new Array(n, 0)").warning(Error.DANGEROUS_CONVERSION);
 		code_v5_("var n = 2.7 return new Array(n, 0)").equals("[0, 0]");

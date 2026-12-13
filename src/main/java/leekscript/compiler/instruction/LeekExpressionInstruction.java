@@ -55,7 +55,7 @@ public class LeekExpressionInstruction extends LeekInstruction {
 	 * forme qui n'est pas une instruction Java (`(T) a.put(i, v)` casté au type de l'élément, expression
 	 * `switch` d'une clé de Map…).
 	 */
-	private static boolean castsResult(MainLeekBlock mainblock, Expression trimmed) {
+	private static boolean castsResult(Expression trimmed) {
 		if (!(trimmed instanceof LeekExpression e)) return false;
 		int op = e.getOperator();
 		var target = Operators.isAssign(op) ? e.getExpression1() : Operators.isIncrement(op) ? e.getExpression2() : null;
@@ -131,7 +131,7 @@ public class LeekExpressionInstruction extends LeekInstruction {
 			boolean ops = counted && trimmed.getOperations() > 0;
 			// Sans comptage, rien n'enveloppe l'affectation : le cast qui la précède (cf castsResult) ferait
 			// une instruction invalide, `nothing(...)` prend la place de `ops(...)`
-			boolean wrap = !ops && !writer.lastInstruction && castsResult(mainblock, trimmed);
+			boolean wrap = !ops && !writer.lastInstruction && castsResult(trimmed);
 			if (ops) writer.addCode("ops(");
 			else if (wrap) writer.addCode("nothing(");
 			trimmed.writeJavaCode(mainblock, writer, false);
