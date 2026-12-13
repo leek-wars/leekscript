@@ -1,0 +1,38 @@
+// Tri rapide écrit à la main (partition de Hoare) sur un million d'entiers pseudo-aléatoires.
+// Le tableau est global : c'est la forme qui le partage par référence dans toutes les versions du langage.
+// Mode strict : un Array<integer> et des entiers typés, comme le long[] de la version Java.
+global Array<integer> A = []
+
+function quicksort(integer lo, integer hi) => void {
+	integer i = lo
+	integer j = hi
+	integer p = A[(lo + hi) \ 2]
+	while (i <= j) {
+		while (A[i] < p) i++
+		while (A[j] > p) j--
+		if (i <= j) {
+			integer t = A[i]
+			A[i] = A[j]
+			A[j] = t
+			i++
+			j--
+		}
+	}
+	if (lo < j) quicksort(lo, j)
+	if (i < hi) quicksort(i, hi)
+}
+
+function main(integer n) => integer {
+	integer seed = 42
+	for (var k = 0; k < n; k++) {
+		seed = seed * 48271 % 2147483647
+		A.push(seed)
+	}
+	quicksort(0, n - 1)
+	integer s = 0
+	for (var k = 0; k < n; k++) {
+		s = (s * 31 + A[k]) % 1000000007
+	}
+	return s
+}
+return main(1000000)
