@@ -198,11 +198,21 @@ public class TestInference extends TestCommon {
 	// Tri rapide dont le corps perd le type de ses paramètres (var i = lo) : récursion à profils mêlés
 	private static final String QS = "global A = [5, 3, 8, 1, 9, 2] function qs(lo, hi) { var i = lo var j = hi var p = A[(lo + hi) \\ 2] while (i <= j) { while (A[i] < p) i++ while (A[j] > p) j-- if (i <= j) { var t = A[i] A[i] = A[j] A[j] = t i++ j-- } } if (lo < j) qs(lo, j) if (i < hi) qs(i, hi) } ";
 
-	private static String javaOf(String code) throws Exception {
-		var file = new leekscript.compiler.AIFile("<inference>", code, 0, 5, -1, false);
+	/** Compile `code` en non strict ; rend le fichier (diagnostics) et le Java. */
+	private static java.util.Map.Entry<leekscript.compiler.AIFile, String> compileNonStrict(String code, int version) throws Exception {
+		var file = new leekscript.compiler.AIFile("<inference>", code, 0, version, -1, false);
 		file.setRootClass("AI");
 		file.setJavaClass("AI_inference");
-		return new leekscript.compiler.IACompiler().compile(file, new leekscript.compiler.Options(5, false, false, true, null, true), true).getJavaCode();
+		var generated = new leekscript.compiler.IACompiler().compile(file, new leekscript.compiler.Options(version, false, false, true, null, true), true).getJavaCode();
+		return java.util.Map.entry(file, generated);
+	}
+
+	private static String javaOf(String code) throws Exception {
+		return javaOf(code, 5);
+	}
+
+	private static String javaOf(String code, int version) throws Exception {
+		return compileNonStrict(code, version).getValue();
 	}
 
 	// Le même, dont `i` et `j` restent dynamiques (`??` n'a pas de valeur exacte, cf VarInference)
@@ -271,13 +281,6 @@ public class TestInference extends TestCommon {
 		assertTrue(div.contains("private Object f_f("), div);
 	}
 
-	private static String javaOf(String code, int version) throws Exception {
-		var file = new leekscript.compiler.AIFile("<inference>", code, 0, version, -1, false);
-		file.setRootClass("AI");
-		file.setJavaClass("AI_inference");
-		return new leekscript.compiler.IACompiler().compile(file, new leekscript.compiler.Options(version, false, false, true, null, true), true).getJavaCode();
-	}
-
 	@Test
 	public void testVarInference_versions() throws Exception {
 		// v4 non strict aussi ; pas avant (v1 : tout est Box ; v2-v3 non étudiées), jamais en strict
@@ -298,12 +301,8 @@ public class TestInference extends TestCommon {
 	}
 
 	private static String diagnosticsOf(String code, int version) throws Exception {
-		var file = new leekscript.compiler.AIFile("<inference>", code, 0, version, -1, false);
-		file.setRootClass("AI");
-		file.setJavaClass("AI_inference");
-		new leekscript.compiler.IACompiler().compile(file, new leekscript.compiler.Options(version, false, false, true, null, true), true);
 		var out = new StringBuilder();
-		for (var e : file.getErrors()) out.append(e.toJSON()).append('\n');
+		for (var e : compileNonStrict(code, version).getKey().getErrors()) out.append(e.toJSON()).append('\n');
 		return out.toString();
 	}
 

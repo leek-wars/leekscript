@@ -1,10 +1,12 @@
 package leekscript.compiler;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Consumer;
 
 import leekscript.common.FunctionType;
 import leekscript.common.LanguageFeature;
@@ -12,6 +14,7 @@ import leekscript.common.Type;
 import leekscript.compiler.bloc.AbstractLeekBlock;
 import leekscript.compiler.bloc.FunctionBlock;
 import leekscript.compiler.bloc.MainLeekBlock;
+import leekscript.compiler.exceptions.LeekCompilerException;
 import leekscript.compiler.expression.Expression;
 import leekscript.compiler.expression.LeekBoolean;
 import leekscript.compiler.expression.LeekExpression;
@@ -19,7 +22,6 @@ import leekscript.compiler.expression.LeekFunctionCall;
 import leekscript.compiler.expression.LeekNumber;
 import leekscript.compiler.expression.LeekTernaire;
 import leekscript.compiler.expression.LeekVariable;
-import leekscript.compiler.exceptions.LeekCompilerException;
 import leekscript.compiler.expression.LeekVariable.VariableType;
 import leekscript.compiler.expression.Operators;
 import leekscript.compiler.instruction.LeekVariableDeclarationInstruction;
@@ -44,9 +46,10 @@ import leekscript.compiler.instruction.LeekVariableDeclarationInstruction;
  */
 public final class VarInference {
 
-	/** Coupe-circuit : `-Dleekscript.inferVars=false` ; `-Dleekscript.inferVars.minVersion=5` coupe la v4 seule. */
-	public static final boolean ENABLED = !"false".equals(System.getProperty("leekscript.inferVars"));
-	private static final int MIN_VERSION = Integer.getInteger("leekscript.inferVars.minVersion", 0);
+	/** Coupe-circuit : `-Dleekscript.inferVars=false` coupe tout, `-Dleekscript.inferVars=5` coupe la v4 seule. */
+	private static final String SWITCH = System.getProperty("leekscript.inferVars", "");
+	public static final boolean ENABLED = !SWITCH.equals("false");
+	private static final int MIN_VERSION = SWITCH.matches("\\d+") ? Integer.parseInt(SWITCH) : 0;
 
 	/** Là où l'inférence ne s'applique pas : ne relève rien, ne type rien. */
 	public static final VarInference DISABLED = new VarInference(null);
@@ -76,6 +79,12 @@ public final class VarInference {
 		/** La valeur initiale, puis les affectations et incréments (null : écriture illisible) */
 		final List<Expression> writes = new ArrayList<>();
 		final List<LeekVariable> references = new ArrayList<>();
+		// Pendant solve : les arbres distincts qui couvrent ses lectures, une lecture que rien ne couvre, les
+		// candidates à revérifier si elle devient dynamique, sa présence dans la liste de travail
+		final List<Claim> readClaims = new ArrayList<>();
+		boolean uncovered;
+		final List<Candidate> dependents = new ArrayList<>(2);
+		boolean queued;
 
 		Candidate(LeekVariableDeclarationInstruction declaration) {
 			this.declaration = declaration;
@@ -302,7 +311,7 @@ public final class VarInference {
 	 * hypothèses courantes devient dynamique, jusqu'à stabilité. Des retraits seulement : ça termine, et
 	 * c'est sûr par récurrence sur l'exécution (chaque écriture range un T si toutes les variables lues
 	 * en contiennent un). Liste de travail : un retrait ne fait revérifier que les variables dont une
-	 * écriture ou un arbre de lecture lit la variable retirée, d'où un coût linéaire en la taille relevée.
+	 * écriture ou un arbre de lecture lit la variable retirée.
 	 */
 	public void solve(WordCompiler compiler) throws LeekCompilerException {
 		if (pending.isEmpty()) return;
@@ -311,28 +320,37 @@ public final class VarInference {
 		for (var c : batch) {
 			c.type = exactType(c.writes.get(0));
 		}
-		// Qui revérifier quand une variable devient dynamique
-		var dependents = new IdentityHashMap<Candidate, List<Candidate>>();
 		for (var c : batch) {
-			for (var w : c.writes) readCandidates(w, d -> dependents.computeIfAbsent(d, k -> new ArrayList<>()).add(c));
+			// Ajouts groupés par c : un doublon ne peut être que le dernier ajouté
+			Consumer<Candidate> dependsOn = d -> { if (d.dependents.isEmpty() || d.dependents.get(d.dependents.size() - 1) != c) d.dependents.add(c); };
+			for (var w : c.writes) readCandidates(w, dependsOn);
 			for (var r : c.references) {
 				var claim = claims.get(r);
-				if (claim == null) continue;
-				java.util.function.Consumer<Candidate> add = d -> dependents.computeIfAbsent(d, k -> new ArrayList<>()).add(c);
-				readCandidates(claim.root, add);
-				readCandidates(claim.other, add);
-				if (claim.tabular != null) add.accept(claim.tabular);
+				if (claim == null) {
+					if (!statementTargets.contains(r)) c.uncovered = true;
+				} else if (c.readClaims.isEmpty() || c.readClaims.get(c.readClaims.size() - 1) != claim) {
+					// Les lectures d'un même arbre se suivent dans le relevé
+					c.readClaims.add(claim);
+					readCandidates(claim.root, dependsOn);
+					readCandidates(claim.other, dependsOn);
+					if (claim.tabular != null) dependsOn.accept(claim.tabular);
+				}
 			}
 		}
-		var work = new java.util.ArrayDeque<>(batch);
-		int steps = 0;
+		var work = new ArrayDeque<>(batch);
+		for (var c : batch) c.queued = true;
 		while (!work.isEmpty()) {
-			if ((++steps & 1023) == 0) compiler.checkInterrupted();
+			compiler.checkInterrupted();
 			var c = work.poll();
+			c.queued = false;
 			if (c.type != null && !holds(c)) {
 				c.type = null;
-				var deps = dependents.get(c);
-				if (deps != null) work.addAll(deps);
+				for (var d : c.dependents) {
+					if (!d.queued && d.type != null) {
+						d.queued = true;
+						work.add(d);
+					}
+				}
 			}
 		}
 		// Reste ce que lit l'analyse : le type de chaque candidate (cf typeOf, baselineType)
@@ -343,11 +361,16 @@ public final class VarInference {
 			}
 			c.references.clear();
 			c.writes.clear();
+			c.readClaims.clear();
+			c.dependents.clear();
 		}
 	}
 
-	/** Les candidates lues dans `e` (toutes les variables de l'arbre, un sur-ensemble de ce que lit exactType). */
-	private void readCandidates(Expression e, java.util.function.Consumer<Candidate> out) {
+	/**
+	 * Les candidates dont dépend exactType(e) : ses variables, sauf sous un opérateur qui rend un booléen sans
+	 * lire ses opérandes (cf exactType). Pas collect, qui s'arrête à tout opérateur non transparent.
+	 */
+	private void readCandidates(Expression e, Consumer<Candidate> out) {
 		if (e == null) return;
 		var t = e.trim();
 		if (t instanceof LeekVariable v) {
@@ -356,10 +379,20 @@ public final class VarInference {
 		} else if (t instanceof LeekTernaire x) {
 			readCandidates(x.getExpression1(), out);
 			readCandidates(x.getExpression2(), out);
-		} else if (t instanceof LeekExpression x) {
+		} else if (t instanceof LeekExpression x && !isBooleanResult(x.getOperator())) {
 			readCandidates(x.getExpression1(), out);
 			readCandidates(x.getExpression2(), out);
 		}
+	}
+
+	/** Opérateurs dont la valeur est un booléen quels que soient les opérandes (cf exactType). */
+	private static boolean isBooleanResult(int op) {
+		return switch (op) {
+			case Operators.NOT, Operators.LESS, Operators.LESSEQUALS, Operators.MORE, Operators.MOREEQUALS,
+				Operators.EQUALS, Operators.NOTEQUALS, Operators.EQUALS_EQUALS, Operators.NOT_EQUALS_EQUALS,
+				Operators.AND, Operators.OR, Operators.XOR, Operators.INSTANCEOF, Operators.IN, Operators.NOT_IN -> true;
+			default -> false;
+		};
 	}
 
 	private boolean holds(Candidate c) {
@@ -371,16 +404,9 @@ public final class VarInference {
 		for (int i = 1; i < c.writes.size(); i++) {
 			if (!writeHolds(c.type, c.writes.get(i))) return false;
 		}
-		Set<Claim> seen = null;
-		for (var r : c.references) {
-			var claim = claims.get(r);
-			if (claim == null) {
-				if (!statementTargets.contains(r)) return false;
-				continue;
-			}
-			// Un arbre qui lit plusieurs fois la variable n'est évalué qu'une fois
-			if (seen == null) seen = Collections.newSetFromMap(new IdentityHashMap<>());
-			if (seen.add(claim) && !evaluate(claim)) return false;
+		if (c.uncovered) return false;
+		for (var claim : c.readClaims) {
+			if (!evaluate(claim)) return false;
 		}
 		return true;
 	}
@@ -448,11 +474,8 @@ public final class VarInference {
 			return a != null && a == exactType(x.getExpression2()) ? a : null;
 		}
 		if (!(t instanceof LeekExpression x)) return null;
+		if (isBooleanResult(x.getOperator())) return Type.BOOL;
 		switch (x.getOperator()) {
-			case Operators.NOT, Operators.LESS, Operators.LESSEQUALS, Operators.MORE, Operators.MOREEQUALS,
-				Operators.EQUALS, Operators.NOTEQUALS, Operators.EQUALS_EQUALS, Operators.NOT_EQUALS_EQUALS,
-				Operators.AND, Operators.OR, Operators.XOR, Operators.INSTANCEOF, Operators.IN, Operators.NOT_IN:
-				return Type.BOOL;
 			case Operators.UNARY_MINUS: {
 				var a = exactType(x.getExpression2());
 				return isNumber(a) ? a : null;
