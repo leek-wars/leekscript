@@ -119,10 +119,10 @@ public class TestNumber extends TestCommon {
 		code_v2_("return 15 / 2;").equals("7.5");
 		// Opérandes primitifs (integer, real) : div(double, double), même résultat que div(Object, Object)
 		code_strict_v5_("integer a = 15 integer b = 2 return a / b").equals("7.5");
-		code_strict_v5_("integer a = 1 integer b = 0 return a / b").equals("Infinity");
-		code_strict_v5_("real a = -1.0 integer b = 0 return a / b").equals("-Infinity");
+		code_strict_v5_("integer a = 1 integer b = 0 return a / b").equals("∞");
+		code_strict_v5_("real a = -1.0 integer b = 0 return a / b").equals("-∞");
 		code_strict_v5_("real a = 0.0 real b = 0.0 return a / b").equals("NaN");
-		code_strict_v5_("real a = 1.0 real b = -0.0 return a / b").equals("-Infinity");
+		code_strict_v5_("real a = 1.0 real b = -0.0 return a / b").equals("-∞");
 		code_strict_v5_("integer a = 9223372036854775807 integer b = 3 return a / b").equals("3.0744573456182584E18");
 		code_v4_("var a = 15 var b = 2.5 return a / b").equals("6.0");
 		code_v2_("var a = 7 var b = 2 return a / b").equals("3.5");

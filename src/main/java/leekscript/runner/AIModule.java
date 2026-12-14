@@ -143,6 +143,10 @@ public abstract class AIModule {
 		return ai.array_int_apply(a0, a1, a2, a3);
 	}
 
+	public static long array_int_combine(leekscript.runner.values.PrimitiveArrayLeekValue.Update a0, long a1, long a2) {
+		return AI.array_int_combine(a0, a1, a2);
+	}
+
 	public final boolean array_int_equals(java.lang.Object a0, long a1, long a2, leekscript.runner.values.ClassLeekValue a3) throws leekscript.runner.LeekRunException {
 		return ai.array_int_equals(a0, a1, a2, a3);
 	}
@@ -189,6 +193,10 @@ public abstract class AIModule {
 
 	public final double array_real_apply(leekscript.runner.values.ArrayLeekValue a0, long a1, double a2, leekscript.runner.values.PrimitiveArrayLeekValue.Update a3) throws leekscript.runner.LeekRunException {
 		return ai.array_real_apply(a0, a1, a2, a3);
+	}
+
+	public static double array_real_combine(leekscript.runner.values.PrimitiveArrayLeekValue.Update a0, double a1, double a2) {
+		return AI.array_real_combine(a0, a1, a2);
 	}
 
 	public final boolean array_real_equals(java.lang.Object a0, long a1, double a2, leekscript.runner.values.ClassLeekValue a3) throws leekscript.runner.LeekRunException {
