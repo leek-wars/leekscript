@@ -944,6 +944,19 @@ public class BytecodeWriter {
 		return dispatchFunctions.values();
 	}
 
+	// Méthodes d'aiguillage des fonctions surchargées appelées avec une union de nombres (cf OverloadDispatch)
+	private final java.util.TreeMap<String, leekscript.compiler.OverloadDispatch> overloadFunctions = new java.util.TreeMap<>();
+
+	/** L'appel de la méthode d'aiguillage `dispatch` (arguments en Object), qu'il enregistre. */
+	public JExpr overloadFunction(leekscript.compiler.OverloadDispatch dispatch, List<JExpr> args) {
+		overloadFunctions.put(dispatch.methodName(), dispatch);
+		return new JExpr.Self(dispatch.methodName(), dispatch.parameters(), primitiveClass(dispatch.returnType()), args);
+	}
+
+	public java.util.Collection<leekscript.compiler.OverloadDispatch> getOverloadFunctions() {
+		return overloadFunctions.values();
+	}
+
 	// Lectures `o.x` d'un champ des classes de l'utilisateur sur un receveur non typé, par nom de champ (cf UserDispatch)
 	private final java.util.TreeMap<String, List<leekscript.compiler.UserDispatch.FieldBranch>> fieldFunctions = new java.util.TreeMap<>();
 
@@ -3127,7 +3140,8 @@ public class BytecodeWriter {
 		return c != null ? c : call;
 	}
 
-	private JExpr callConversion(Type castType, JExpr call) {
+	/** `longint`/`real`/`BigIntegerValue.valueOf` de `call` vers `castType`, null sans conversion (cf JavaWriter.callConversionPrefix). */
+	public JExpr callConversion(Type castType, JExpr call) {
 		if (castType == Type.INT) return JExpr.call("longint", call);
 		if (castType == Type.REAL) return JExpr.call("real", call);
 		// `/` d'un big_integer rend un double : valueOf convertit, et rend un big_integer tel quel

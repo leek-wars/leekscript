@@ -1312,6 +1312,7 @@ public class MainLeekBlock extends AbstractLeekBlock {
 				writer.writeSharedFunctions();
 				leekscript.compiler.bytecode.GenericFunctions.write(clb, writer);
 				leekscript.compiler.bytecode.DispatchFunctions.write(clb, writer);
+				leekscript.compiler.bytecode.DispatchFunctions.writeOverloads(clb, writer);
 				leekscript.compiler.bytecode.DispatchFunctions.writeFields(clb, writer);
 				writer.writeAccessors(clb);
 				writer.writeLink();
@@ -1455,6 +1456,7 @@ public class MainLeekBlock extends AbstractLeekBlock {
 	private void closeClass(JavaWriter writer) {
 		writer.writeGenericFunctions(this);
 		writer.writeDispatchFunctions();
+		writer.writeOverloadFunctions(getVersion());
 		writer.writeFieldFunctions();
 		writer.writeAnonymousSystemFunctions(this);
 		writer.writeAnonymousUserFunctions(this);

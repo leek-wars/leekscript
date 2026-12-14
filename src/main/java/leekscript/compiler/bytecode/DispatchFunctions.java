@@ -87,6 +87,22 @@ public final class DispatchFunctions {
 		}
 	}
 
+	/** Les méthodes d'aiguillage des fonctions surchargées (JavaWriter.writeOverloadFunctions, cf OverloadDispatch). */
+	public static void writeOverloads(ClassBuilder clb, BytecodeWriter writer) {
+		for (var dispatch : writer.getOverloadFunctions()) {
+			var parameters = dispatch.parameters();
+			var params = new ClassDesc[parameters.size()];
+			for (int i = 0; i < params.length; i++) params[i] = JTypes.desc(parameters.get(i));
+			var returnClass = writer.primitiveClass(dispatch.returnType());
+			clb.withMethodBody(dispatch.methodName(), MethodTypeDesc.of(JTypes.desc(returnClass), params), ClassFile.ACC_PRIVATE, cb -> {
+				writer.begin(cb, 1 + params.length, returnClass);
+				var a = new ArrayList<JExpr>();
+				for (int i = 0; i < params.length; i++) a.add(new JExpr.Read(new BytecodeWriter.LocalVar(1 + i, Object.class, "a" + i)));
+				dispatch.writeBytecode(writer, a);
+			});
+		}
+	}
+
 	/** `try { return <call>; } catch (RuntimeException e) { addSystemLog(ERROR, e); return null; }` (un appel void rend null). */
 	private static void tryCall(BytecodeWriter writer, JExpr call, boolean isVoid) {
 		writer.tryCatchRuntime(() -> {

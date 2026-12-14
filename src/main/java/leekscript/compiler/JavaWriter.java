@@ -632,21 +632,20 @@ public class JavaWriter {
 	 * quand le type n'en a pas.
 	 */
 	private String openCallConversion(Type castType) {
-		if (castType == Type.INT) {
-			addCode("longint(");
-			return ")";
-		}
-		if (castType == Type.REAL) {
-			addCode("real(");
-			return ")";
-		}
+		var prefix = callConversionPrefix(castType);
+		if (prefix == null) return null;
+		addCode(prefix);
+		return ")";
+	}
+
+	/** Le début de l'appel de conversion vers `castType` (cf openCallConversion), à fermer par `)` ; null sans conversion. */
+	public String callConversionPrefix(Type castType) {
+		if (castType == Type.INT) return "longint(";
+		if (castType == Type.REAL) return "real(";
 		// big_integer : `/` renvoie un double, un cast Java échouerait à la compilation
 		// (« double cannot be converted to BigIntegerValue »). valueOf convertit, et
 		// rend la valeur telle quelle quand l'opérateur a déjà renvoyé un big_integer.
-		if (castType == Type.BIG_INT) {
-			addCode("BigIntegerValue.valueOf(" + getAIThis() + ", ");
-			return ")";
-		}
+		if (castType == Type.BIG_INT) return "BigIntegerValue.valueOf(" + getAIThis() + ", ";
 		return null;
 	}
 
@@ -1206,6 +1205,18 @@ public class JavaWriter {
 			addLine("}");
 			addLine();
 		}
+	}
+
+	private final TreeMap<String, OverloadDispatch> overloadFunctions = new TreeMap<>();
+
+	/** Enregistre la méthode d'aiguillage d'une fonction surchargée (cf {@link OverloadDispatch}), son nom rendu. */
+	public String overloadFunction(OverloadDispatch dispatch) {
+		overloadFunctions.put(dispatch.methodName(), dispatch);
+		return dispatch.methodName();
+	}
+
+	public void writeOverloadFunctions(int version) {
+		for (var dispatch : overloadFunctions.values()) dispatch.writeJava(this, version);
 	}
 
 	/** Enregistre la méthode d'aiguillage `dispatch` (cf {@link StandardDispatch}), son nom rendu. */

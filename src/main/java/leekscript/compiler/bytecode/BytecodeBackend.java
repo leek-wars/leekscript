@@ -271,6 +271,7 @@ public final class BytecodeBackend {
 			writer.writeSharedFunctions();
 			GenericFunctions.write(clb, writer);
 			DispatchFunctions.write(clb, writer);
+			DispatchFunctions.writeOverloads(clb, writer);
 			DispatchFunctions.writeFields(clb, writer);
 
 

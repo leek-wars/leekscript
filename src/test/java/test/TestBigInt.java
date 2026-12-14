@@ -458,6 +458,9 @@ public class TestBigInt extends TestCommon {
 		// Forme méthode : le receveur integer | big_integer compilait vers une surcharge Java introuvable
 		code_v5_("global W = 50 function f(c) { var t = [10, 20, 30] return [t[(c \\ W).abs()], t[(c >> 1).min(2)], t[(c >> 6).setBit(0)]] } return f(103)").equals("[30, 30, 20]");
 		code_v5_("function f(c) { return [(c \\ 1).abs() == 1L << 70, (c >> 1).max(3) == 1L << 69] } return f(-(1L << 70))").equals("[true, false]");
+		// abs/min/max d'un `integer | real` : un entier reste un entier en v5
+		code_v5_("function f(c) { var x = c > 0 ? -2 : 1.5 return [Math.abs(x), Math.min(x, 1), x.abs()] } return [f(1), f(-1)]").equals("[[2, -2, 2], [1.5, 1.0, 1.5]]");
+		code_v5_("global t = [10, 20, 30] function g(integer | real y) { return t[Math.abs(y)] } return [g(-2), g(1.0)]").equals("[30, 20]");
 	}
 
 	@Test

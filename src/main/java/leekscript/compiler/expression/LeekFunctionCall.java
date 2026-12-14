@@ -2,6 +2,7 @@ package leekscript.compiler.expression;
 
 import java.io.FileNotFoundException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -13,6 +14,7 @@ import leekscript.compiler.Token;
 import leekscript.compiler.JavaWriter;
 import leekscript.compiler.StandardDispatch;
 import leekscript.compiler.UserDispatch;
+import leekscript.compiler.OverloadDispatch;
 import leekscript.compiler.Location;
 import leekscript.compiler.NarrowingInfo;
 import leekscript.compiler.PurityChecker;
@@ -99,6 +101,8 @@ public class LeekFunctionCall extends Expression {
 	// surcharge sélectionnée pour ce site (nom Java + types de params utilisés au codegen).
 	// null = nom non surchargé. Le codegen substitue user_function par cette surcharge.
 	private FunctionBlock resolvedOverload = null;
+	// Surcharges départagées au runtime (argument union de nombres), cf OverloadDispatch
+	private OverloadDispatch overloadDispatch = null;
 	// @tailrec : vrai si cet appel est l'expression directe d'un `return` non
 	// optionnel (position terminale). Renseigné par LeekReturnInstruction.analyze.
 	private boolean tailPosition = false;
@@ -316,6 +320,11 @@ public class LeekFunctionCall extends Expression {
 		var user_function = variable.getResolvedFunction(mainblock);
 		if (resolvedOverload != null) user_function = resolvedOverload;
 		if (user_function == null) throw new Unsupported("fonction non résolue");
+		if (overloadDispatch != null) {
+			var arguments = new ArrayList<JExpr>();
+			for (int i = 0; i < mParameters.size(); i++) arguments.add(writer.compileConvertTyped(mainblock, i, mParameters.get(i), Type.ANY));
+			return writer.overloadFunction(overloadDispatch, arguments);
+		}
 		var target = resolvedVariant != null ? resolvedVariant : user_function;
 		var arguments = new ArrayList<JExpr>();
 		for (int i = 0; i < mParameters.size(); i++) {
@@ -654,7 +663,7 @@ public class LeekFunctionCall extends Expression {
 	 * les méthodes (virtuelles) et les valeurs de fonction ne sont pas touchées.
 	 */
 	public boolean isEliminable(MainLeekBlock mainblock) {
-		if (mainblock.getVersion() < 2 || resolvedFunction == null) return false;
+		if (mainblock.getVersion() < 2 || resolvedFunction == null || overloadDispatch != null) return false;
 		if (!(mExpression instanceof LeekVariable v) || v.getVariableType() != VariableType.FUNCTION) return false;
 		if (mainblock.isRedefinedFunction(v.getName())) return false;
 		if (resolvedFunction.getBodyClassification(mainblock).kind() == ConstantFolder.BodyKind.NONE) return false;
@@ -1002,18 +1011,23 @@ public class LeekFunctionCall extends Expression {
 			// Fonction générique : la méthode Java est effacée (retour `Object`). On
 			// caste vers le type de retour concret inféré pour que le code appelant
 			// reste bien typé (l'affectation déballe le wrapper si primitif).
-			if (user_function != null && user_function.getType().returnType().containsTypeVariable()
+			if (overloadDispatch == null && user_function != null && user_function.getType().returnType().containsTypeVariable()
 					&& this.type != Type.ANY && this.type != Type.VOID) {
 				openGenericReturnCast(mainblock, writer);
 			}
-			if (user_function != null) writer.addCode(writer.ref(user_function.getModule()));
-			writer.addCode("f_");
-			// #43 T3 : dispatch statique vers la variante monomorphisée si ce site en a résolu
-			// une (sinon nom générique). La variante a son propre nom Java suffixé par le profil.
-			if (resolvedVariant != null) {
-				writer.addCode(resolvedVariant.getInternalName());
+			if (overloadDispatch != null) {
+				// Surcharge départagée au runtime (cf OverloadDispatch) : arguments en Object
+				writer.addCode(writer.overloadFunction(overloadDispatch));
 			} else {
-				writer.addCode(user_function != null ? user_function.getInternalName() : ((LeekVariable) mExpression).getName());
+				if (user_function != null) writer.addCode(writer.ref(user_function.getModule()));
+				writer.addCode("f_");
+				// #43 T3 : dispatch statique vers la variante monomorphisée si ce site en a résolu
+				// une (sinon nom générique). La variante a son propre nom Java suffixé par le profil.
+				if (resolvedVariant != null) {
+					writer.addCode(resolvedVariant.getInternalName());
+				} else {
+					writer.addCode(user_function != null ? user_function.getInternalName() : ((LeekVariable) mExpression).getName());
+				}
 			}
 			writer.addCode("(");
 			addComma = false;
@@ -1201,7 +1215,7 @@ public class LeekFunctionCall extends Expression {
 	 * générique ; une conversion sûre (integer vers real, vers un nullable) garde l'appel direct.
 	 */
 	private boolean builtinArgumentsNeedConversion(MainLeekBlock mainblock) {
-		// Plusieurs versions (cf integerVersionOfBigIntUnion) : seule l'enveloppe choisit au runtime
+		// Plusieurs versions (cf narrowerVersionOfNumberUnion) : seule l'enveloppe choisit au runtime
 		if (callable_versions.size() > 1) return true;
 		var version = callable_versions.get(0);
 		// Receveur à convertir (`(c >> 1).abs()`, integer | big_integer vers big_integer) : l'appel
@@ -1368,6 +1382,9 @@ public class LeekFunctionCall extends Expression {
 				}
 			} else if (resolvedFunction != null) {
 				compiler.recordCallee(resolvedFunction, getLocation());
+				if (overloadDispatch != null) {
+					for (var branch : overloadDispatch.branches()) compiler.recordCallee(branch.target(), getLocation());
+				}
 			}
 		}
 
@@ -1535,6 +1552,7 @@ public class LeekFunctionCall extends Expression {
 			} else if (v.getVariableType() == VariableType.FUNCTION) {
 
 				var f = v.getFunctionDeclaration() != null ? v.getFunctionDeclaration() : compiler.getMainBlock().getUserFunction(v.getName());
+				ArrayList<FunctionBlock> overloads = null;
 				if (f != null) {
 					// nom surchargé → sélectionner la meilleure fonction selon le profil des
 					// arguments de CE site (dispatch statique par distance de cast). En v1-4 / nom non
@@ -1543,7 +1561,8 @@ public class LeekFunctionCall extends Expression {
 							&& compiler.getMainBlock().isOverloaded(f)) {
 						var argTypes = new ArrayList<Type>(mParameters.size());
 						for (var p : mParameters) argTypes.add(p.getType());
-						f = selectBestOverload(compiler, v.getToken(), compiler.getMainBlock().getOverloads(f.publicInternalName()), argTypes);
+						overloads = compiler.getMainBlock().getOverloads(f.publicInternalName());
+						f = selectBestOverload(compiler, v.getToken(), overloads, argTypes);
 						resolvedOverload = f;
 						// La variable-fonction pointe sur la DERNIÈRE surcharge déclarée ; réaligner
 						// le functionType (utilisé pour la conversion des arguments) sur la surcharge choisie.
@@ -1588,6 +1607,14 @@ public class LeekFunctionCall extends Expression {
 						}
 					}
 					verifyVersions(compiler, callTarget.getVersions());
+					overloadDispatch = overloads == null ? null : overloadDispatch(compiler, overloads, f);
+					if (overloadDispatch != null) {
+						this.type = overloadDispatch.returnType();
+						// Arguments passés en Object : la méthode d'aiguillage les teste puis les convertit
+						var anyArguments = new Type[mParameters.size()];
+						Arrays.fill(anyArguments, Type.ANY);
+						this.functionType = new FunctionType(this.type, anyArguments);
+					}
 				}
 
 			} else if (v.getVariableType() == VariableType.SYSTEM_FUNCTION) {
@@ -1985,6 +2012,18 @@ public class LeekFunctionCall extends Expression {
 	// de cast). Égalité au minimum compatible → AMBIGUOUS_OVERLOAD. Aucune compatible → 1ʳᵉ candidate
 	// (verifyVersions émettra alors l'erreur de type usuelle).
 	private FunctionBlock selectBestOverload(WordCompiler compiler, Token token, ArrayList<FunctionBlock> candidates, ArrayList<Type> argTypes) throws LeekCompilerException {
+		var pick = pickOverload(candidates, argTypes);
+		if (pick.best() == null) return candidates.get(0);
+		if (pick.ambiguous()) {
+			compiler.addError(new AnalyzeError(token, AnalyzeErrorLevel.ERROR, Error.AMBIGUOUS_OVERLOAD, new String[] { pick.best().getName() }));
+		}
+		return pick.best();
+	}
+
+	/** La surcharge la plus proche, et si une autre compatible est à la même distance. */
+	private record OverloadPick(FunctionBlock best, int distance, boolean ambiguous) {}
+
+	private static OverloadPick pickOverload(List<FunctionBlock> candidates, List<Type> argTypes) {
 		FunctionBlock best = null;
 		int bestDistance = Integer.MAX_VALUE;
 		boolean ambiguous = false;
@@ -1998,15 +2037,11 @@ public class LeekFunctionCall extends Expression {
 				ambiguous = true;
 			}
 		}
-		if (best == null) return candidates.get(0);
-		if (ambiguous && bestDistance < OVERLOAD_INCOMPATIBLE) {
-			compiler.addError(new AnalyzeError(token, AnalyzeErrorLevel.ERROR, Error.AMBIGUOUS_OVERLOAD, new String[] { best.getName() }));
-		}
-		return best;
+		return new OverloadPick(best, bestDistance, ambiguous);
 	}
 
 	// Distance minimale (sur les arités compatibles) d'une candidate au profil d'arguments.
-	private int overloadDistance(FunctionBlock candidate, ArrayList<Type> argTypes) throws LeekCompilerException {
+	private static int overloadDistance(FunctionBlock candidate, List<Type> argTypes) {
 		int n = argTypes.size();
 		int best = Integer.MAX_VALUE;
 		for (var version : candidate.getVersions()) {
@@ -2019,6 +2054,25 @@ public class LeekFunctionCall extends Expression {
 			if (distance < best) best = distance;
 		}
 		return best;
+	}
+
+	/** Les surcharges que départage la valeur d'un argument union de nombres (cf OverloadDispatch), null sinon. */
+	private OverloadDispatch overloadDispatch(WordCompiler compiler, List<FunctionBlock> candidates, FunctionBlock chosen) throws LeekCompilerException {
+		var types = new ArrayList<Type>(mParameters.size());
+		for (var p : mParameters) types.add(p.getType());
+		var branches = OverloadDispatch.branches(types, chosen, narrowed -> {
+			var pick = pickOverload(candidates, narrowed);
+			return pick.ambiguous() || pick.distance() >= OVERLOAD_INCOMPATIBLE ? null : pick.best();
+		}, compiler.getVersion());
+		if (branches == null) return null;
+		var returnTypes = new ArrayList<Type>(branches.size());
+		for (var branch : branches) {
+			branch.target().analyze(compiler);
+			returnTypes.add(branch.target().getType().returnType());
+		}
+		boolean voids = returnTypes.contains(Type.VOID);
+		if (voids && !returnTypes.stream().allMatch(t -> t == Type.VOID)) return null;
+		return new OverloadDispatch(branches, voids ? Type.VOID : Type.compound(returnTypes.toArray(Type[]::new)));
 	}
 
 	public void verifyVersions(WordCompiler compiler, CallableVersion[] versions) throws LeekCompilerException {
@@ -2103,10 +2157,10 @@ public class LeekFunctionCall extends Expression {
 			}
 		}
 		if (best_versions.size() == 1 && compiler.getVersion() >= 5) {
-			var integerVersion = integerVersionOfBigIntUnion(versions, best_versions.get(0), types);
-			if (integerVersion != null) {
-				best_versions.add(integerVersion);
-				best_return = Type.compound(best_return, integerVersion.return_type);
+			var narrowerVersion = narrowerVersionOfNumberUnion(versions, best_versions.get(0), types);
+			if (narrowerVersion != null) {
+				best_versions.add(narrowerVersion);
+				best_return = Type.compound(best_return, narrowerVersion.return_type);
 			}
 		}
 		if (best_versions.size() > 0) {
@@ -2133,26 +2187,27 @@ public class LeekFunctionCall extends Expression {
 	}
 
 	/**
-	 * Un argument `integer | big_integer` (opérateur de bits ou `\` sur un any) : la version
-	 * big_integer l'accepte sans perte et gagne seule, si bien que abs(), min()… convertiraient un
-	 * entier en big_integer. Rend la version que choisirait la partie sans big_integer de ces
-	 * arguments : l'enveloppe générique la prend pour un entier, la version big_integer en repli
-	 * sinon. null si aucun argument n'est une telle union, ou si la même version gagne. Forme libre
-	 * (`abs(x)`) comme forme méthode (`x.abs()`, le receveur en premier argument).
+	 * Un argument union de nombres, `integer | big_integer` (opérateur de bits ou `\` sur un any)
+	 * ou `integer | real` : la version big_integer ou real l'accepte sans perte et gagne seule, si
+	 * bien que abs(), min()… convertiraient un entier en big_integer ou en real. Rend la version que
+	 * choisirait le reste de l'union : l'enveloppe générique la prend pour un entier, la version
+	 * choisie en repli sinon. null si aucun argument n'est une telle union, ou si la même version
+	 * gagne. Forme libre (`abs(x)`) comme forme méthode (`x.abs()`, le receveur en premier argument).
 	 */
-	private static CallableVersion integerVersionOfBigIntUnion(CallableVersion[] versions, CallableVersion chosen, List<Type> types) {
+	private static CallableVersion narrowerVersionOfNumberUnion(CallableVersion[] versions, CallableVersion chosen, List<Type> types) {
 		if (chosen.isGeneric()) return null;
 		ArrayList<Type> narrowed = null;
 		for (int i = 0; i < types.size(); ++i) {
-			if (chosen.arguments[i] == Type.BIG_INT && types.get(i) instanceof CompoundType ct && ct.getTypes().contains(Type.BIG_INT)) {
-				var rest = ct.removeType(Type.BIG_INT);
+			var formal = chosen.arguments[i];
+			if ((formal == Type.BIG_INT || formal == Type.REAL) && types.get(i) instanceof CompoundType ct && ct.getTypes().contains(formal) && numbersOrNull(ct)) {
+				var rest = ct.removeType(formal);
 				if (rest == Type.NULL) continue;
 				if (narrowed == null) narrowed = new ArrayList<>(types);
 				narrowed.set(i, rest);
 			}
 		}
 		if (narrowed == null) return null;
-		// Strictement meilleure que la version big_integer sur la partie entière : à égalité (pow,
+		// Strictement meilleure que la version choisie sur le reste de l'union : à égalité (pow,
 		// sans version integer), l'ajouter élargirait le type sans changer la version exécutée
 		CallableVersion best = null;
 		int bestDistance = versionDistance(chosen, narrowed);
@@ -2165,6 +2220,11 @@ public class LeekFunctionCall extends Expression {
 			}
 		}
 		return best;
+	}
+
+	private static boolean numbersOrNull(CompoundType union) {
+		for (var t : union.getTypes()) if (t != Type.NULL && !t.isNumber()) return false;
+		return true;
 	}
 
 	private static int versionDistance(CallableVersion version, List<Type> types) {
@@ -2337,10 +2397,10 @@ public class LeekFunctionCall extends Expression {
 		this.callable_versions = new ArrayList<>();
 		this.callable_versions.add(best);
 		this.functionType = best.getType();
-		var integerVersion = integerVersionOfBigIntUnion(method.getVersions(), best, argTypes);
-		if (integerVersion != null) {
-			this.callable_versions.add(integerVersion);
-			bestReturn = Type.compound(bestReturn, integerVersion.return_type);
+		var narrowerVersion = narrowerVersionOfNumberUnion(method.getVersions(), best, argTypes);
+		if (narrowerVersion != null) {
+			this.callable_versions.add(narrowerVersion);
+			bestReturn = Type.compound(bestReturn, narrowerVersion.return_type);
 		}
 		this.type = bestReturn;
 		return true;
