@@ -13,6 +13,7 @@ import leekscript.runner.values.ArrayLeekValue;
 import leekscript.runner.values.BooleanArrayLeekValue;
 import leekscript.runner.values.LongArrayLeekValue;
 import leekscript.runner.values.PrimitiveArrayLeekValue;
+import leekscript.runner.values.PrimitiveArrayLeekValue.Update;
 import leekscript.runner.values.RealArrayLeekValue;
 import leekscript.runner.values.ClassLeekValue;
 import leekscript.runner.values.FunctionLeekValue;
@@ -4059,17 +4060,17 @@ public abstract class AI {
 	 * non par un switch : inliné avec une constante, C2 replie ces tests (pas le switch d'une enum, dont
 	 * l'ordinal n'est pas une constante pour lui) et ne garde que l'opération du site d'appel.
 	 */
-	public static long array_int_combine(PrimitiveArrayLeekValue.Update update, long previous, long x) {
+	public static long array_int_combine(Update update, long previous, long x) {
 		// Division entière : jamais émise (cf LeekArrayAccess.primitiveUpdate)
-		if (update == PrimitiveArrayLeekValue.Update.DIV) throw new IllegalArgumentException();
-		return update == PrimitiveArrayLeekValue.Update.SUB || update == PrimitiveArrayLeekValue.Update.DEC || update == PrimitiveArrayLeekValue.Update.PRE_DEC ? previous - x
-			: update == PrimitiveArrayLeekValue.Update.MUL ? previous * x : previous + x;
+		if (update == Update.DIV) throw new IllegalArgumentException();
+		return update == Update.SUB || update == Update.DEC || update == Update.PRE_DEC ? previous - x
+			: update == Update.MUL ? previous * x : previous + x;
 	}
 
 	/** array_int_combine des réels. */
-	public static double array_real_combine(PrimitiveArrayLeekValue.Update update, double previous, double x) {
-		return update == PrimitiveArrayLeekValue.Update.SUB || update == PrimitiveArrayLeekValue.Update.DEC || update == PrimitiveArrayLeekValue.Update.PRE_DEC ? previous - x
-			: update == PrimitiveArrayLeekValue.Update.MUL ? previous * x : update == PrimitiveArrayLeekValue.Update.DIV ? previous / x : previous + x;
+	public static double array_real_combine(Update update, double previous, double x) {
+		return update == Update.SUB || update == Update.DEC || update == Update.PRE_DEC ? previous - x
+			: update == Update.MUL ? previous * x : update == Update.DIV ? previous / x : previous + x;
 	}
 
 	public Object put_bor_eq(Object array, Object key, Object value, ClassLeekValue fromClass) throws LeekRunException {

@@ -1590,7 +1590,11 @@ public class LeekExpression extends Expression {
 		return mOperator == Operators.NON_NULL_ASSERTION && mExpression2.isLeftValue();
 	}
 
-	/** `a / b` entre deux integer ou real écrits en primitifs : `real(a) / real(b)` de div vaut alors `(double) a / (double) b`. */
+	/**
+	 * `a / b` entre deux integer ou real écrits en primitifs : `real(a) / real(b)` de div vaut alors
+	 * `(double) a / (double) b`. Un opérande emballé (`integer?`, variable capturée) reste à div, qui lit
+	 * un null comme 0.
+	 */
 	private boolean dividesPrimitives() {
 		return mExpression1.getType().isPrimitiveNumber() && mExpression2.getType().isPrimitiveNumber()
 			&& JavaWriter.writesPrimitive(mExpression1) && JavaWriter.writesPrimitive(mExpression2);

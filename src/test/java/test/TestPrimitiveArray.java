@@ -106,14 +106,11 @@ public class TestPrimitiveArray {
 			boolean pollute = seed % 5 == 0;
 			plain.play(pollute);
 			typed.play(pollute);
-			if (!plain.log.toString().equals(typed.log.toString())) {
-				// La première ligne qui diffère : les journaux complets sont longs
-				var a = plain.log.toString().split("\n", -1); var b = typed.log.toString().split("\n", -1);
-				for (int k = 0; k < Math.min(a.length, b.length); k++) {
-					if (!a[k].equals(b[k])) assertEquals(a[k], b[k], "graine " + seed + ", pas " + k);
-				}
-				assertEquals(a.length, b.length, "graine " + seed);
-			}
+			// La première ligne qui diffère : les journaux complets sont longs
+			var a = plain.log.toString().split("\n", -1);
+			var b = typed.log.toString().split("\n", -1);
+			for (int k = 0; k < Math.min(a.length, b.length); k++) assertEquals(a[k], b[k], "graine " + seed + ", pas " + k);
+			assertEquals(a.length, b.length, "graine " + seed);
 			// Un booléen incrémenté devient un entier : seuls les tableaux de nombres restent primitifs à coup sûr
 			if (!pollute && !(typed.array instanceof BooleanArrayLeekValue)) assertTrue(((PrimitiveArrayLeekValue) typed.array).isPrimitive(), "graine " + seed + " : repli inattendu");
 		}
@@ -245,16 +242,18 @@ public class TestPrimitiveArray {
 					var updates = PrimitiveArrayLeekValue.Update.values();
 					var update = updates[random.nextInt(updates.length)];
 					boolean apply = op == 51;
+					// ++ et -- : le code généré passe 1
+					boolean step = update == PrimitiveArrayLeekValue.Update.INC || update == PrimitiveArrayLeekValue.Update.DEC || update == PrimitiveArrayLeekValue.Update.PRE_INC || update == PrimitiveArrayLeekValue.Update.PRE_DEC;
 					switch (fitting[0]) {
 						case Long l -> {
 							if (update == PrimitiveArrayLeekValue.Update.DIV) return null; // division entière : jamais émise
-							long x = update == PrimitiveArrayLeekValue.Update.INC || update == PrimitiveArrayLeekValue.Update.DEC || update == PrimitiveArrayLeekValue.Update.PRE_INC || update == PrimitiveArrayLeekValue.Update.PRE_DEC ? 1 : (Long) fitting[random.nextInt(fitting.length)];
+							long x = step ? 1 : (Long) fitting[random.nextInt(fitting.length)];
 							if (!apply) return ai.array_int_update(a, index(), x, update);
 							ai.array_int_apply(a, index(), x, update);
 							return "appliqué"; // valeur jetée par le code généré : 0 dans la forme générique
 						}
 						case Double d -> {
-							double x = update == PrimitiveArrayLeekValue.Update.INC || update == PrimitiveArrayLeekValue.Update.DEC || update == PrimitiveArrayLeekValue.Update.PRE_INC || update == PrimitiveArrayLeekValue.Update.PRE_DEC ? 1 : (Double) fitting[random.nextInt(fitting.length)];
+							double x = step ? 1 : (Double) fitting[random.nextInt(fitting.length)];
 							if (!apply) return ai.array_real_update(a, index(), x, update);
 							ai.array_real_apply(a, index(), x, update);
 							return "appliqué";
