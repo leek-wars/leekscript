@@ -2904,7 +2904,7 @@ public class BytecodeWriter {
 			return new JExpr.Call(new JExpr.Cast(Number.class, expr(mainblock, value)), type == Type.INT ? "longValue" : "doubleValue", List.of());
 		}
 		// v5 non strict : calcul réel sur des cases converti en nombre (cf JavaWriter.compileConvert)
-		if ((type == Type.REAL || type == Type.INT) && value.getType().isIntOrReal() && ZeroReads.tree(mainblock, value) == Type.REAL) {
+		if (ZeroReads.converts(mainblock, value, type)) {
 			var tree = ZeroReads.bytecode(mainblock, this, value);
 			return type == Type.INT ? new JExpr.Cast(long.class, tree) : tree;
 		}

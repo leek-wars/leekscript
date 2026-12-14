@@ -764,11 +764,12 @@ public class JavaWriter {
 		}
 		// v5 non strict : calcul réel sur des cases de tableaux (cf ZeroReads) converti en nombre. Le générique
 		// `((Number) v).doubleValue()` y rend le réel du calcul natif, l'entier 0 de cases toutes null compris
-		if ((type == Type.REAL || type == Type.INT) && value.getType().isIntOrReal() && ZeroReads.tree(mainblock, value) == Type.REAL) {
-			if (parenthesis) addCode("(");
+		if (ZeroReads.converts(mainblock, value, type)) {
+			boolean cast = type == Type.INT && parenthesis;
+			if (cast) addCode("(");
 			if (type == Type.INT) addCode("(long) ");
 			ZeroReads.write(mainblock, this, value);
-			if (parenthesis) addCode(")");
+			if (cast) addCode(")");
 			return;
 		}
 		if (type == Type.REAL && value.getType().isIntOrReal()) {

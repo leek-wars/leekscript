@@ -22,8 +22,9 @@ import leekscript.compiler.bytecode.JExpr;
  *   un entier n'accepte qu'un arbre d'entiers) ;
  * - l'arbre seul, quand son type est celui de son genre et que son résultat ne peut pas être cet entier 0
  *   (cf certainlyReal) : le calcul générique, casté vers ce type, lèverait sinon sur l'entier ;
- * - l'arbre réel converti vers un real ou un integer typé (cf JavaWriter.compileConvert), où le générique
- *   `((Number) v).doubleValue()` / `longValue()` lit l'entier 0 comme 0.0.
+ * - l'arbre réel converti vers real ou integer par compileConvert (déclaration, argument et retour typés, case
+ *   d'un tableau ou d'une map typés…), où le générique `((Number) v).doubleValue()` / `longValue()` lit l'entier
+ *   0 comme 0.0 (cf converts).
  * Hors de ces contextes, et pour les autres opérateurs (`/`, `%`, `==`, `-x`…), la forme générique.
  */
 public final class ZeroReads {
@@ -76,6 +77,11 @@ public final class ZeroReads {
 		if (!(target.trim() instanceof LeekVariable variable) || !variable.takesNativeArithmetic(mainblock)) return false;
 		var kind = tree(mainblock, value);
 		return kind != null && (variable.getType() == Type.REAL || kind == Type.INT);
+	}
+
+	/** `value` convertie vers `type` par compileConvert : un arbre réel vers real ou integer (cf la liste plus haut) ? */
+	public static boolean converts(MainLeekBlock mainblock, Expression value, Type type) {
+		return (type == Type.REAL || type == Type.INT) && value.getType().isIntOrReal() && tree(mainblock, value) == Type.REAL;
 	}
 
 	/** L'arbre `e` seul, de type `type` ? */
