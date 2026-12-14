@@ -133,12 +133,7 @@ public final class RealArrayLeekValue extends PrimitiveArrayLeekValue {
 	private double write(AI ai, int s, double value, Update update) {
 		ai.opsNoCheck(2);
 		double previous = data[s];
-		double result = switch (update) {
-			case ADD, INC, PRE_INC -> previous + value;
-			case SUB, DEC, PRE_DEC -> previous - value;
-			case MUL -> previous * value;
-			case DIV -> previous / value;
-		};
+		double result = AI.array_real_combine(update, previous, value);
 		data[s] = result;
 		return result;
 	}

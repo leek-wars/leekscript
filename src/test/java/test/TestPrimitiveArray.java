@@ -106,7 +106,14 @@ public class TestPrimitiveArray {
 			boolean pollute = seed % 5 == 0;
 			plain.play(pollute);
 			typed.play(pollute);
-			assertEquals(plain.log.toString(), typed.log.toString(), "graine " + seed);
+			if (!plain.log.toString().equals(typed.log.toString())) {
+				// La première ligne qui diffère : les journaux complets sont longs
+				var a = plain.log.toString().split("\n"); var b = typed.log.toString().split("\n");
+				for (int k = 0; k < Math.min(a.length, b.length); k++) {
+					if (!a[k].equals(b[k])) assertEquals(a[k], b[k], "graine " + seed + ", pas " + k);
+				}
+				assertEquals(a.length, b.length, "graine " + seed);
+			}
 			// Un booléen incrémenté devient un entier : seuls les tableaux de nombres restent primitifs à coup sûr
 			if (!pollute && !(typed.array instanceof BooleanArrayLeekValue)) assertTrue(((PrimitiveArrayLeekValue) typed.array).isPrimitive(), "graine " + seed + " : repli inattendu");
 		}
@@ -151,15 +158,16 @@ public class TestPrimitiveArray {
 					keep.add(result);
 					result = result instanceof ArrayLeekValue r ? "array " + ai.export(r) + " ram=" + ram(r) : ai.export(result);
 				} catch (Throwable t) {
-					// Le message d'une NPE nomme la classe où elle a eu lieu : seule la classe compte
-					result = "throw " + t.getClass().getName() + (t instanceof NullPointerException ? "" : ": " + t.getMessage());
+					// Le message d'une NPE nomme la classe où elle a eu lieu, et une exception implicite d'un code
+					// chaud peut n'en avoir aucun (OmitStackTraceInFastThrow) : seule la classe compte
+					result = "throw " + t.getClass().getName() + (t instanceof NullPointerException || t instanceof ClassCastException ? "" : ": " + t.getMessage());
 				}
 				log.append(op).append(" -> ").append(result).append(" | ").append(ai.export(array))
 					.append(" ops=").append(ai.operations()).append(" ram=").append(ram(array)).append('\n');
 			}
 		}
 
-		static final int OPS = 51;
+		static final int OPS = 53;
 
 		Object apply(int op, boolean pollute) throws Exception {
 			var a = array;
@@ -232,6 +240,28 @@ public class TestPrimitiveArray {
 					case Boolean b -> ai.array_bool_set(a, index(), b);
 					default -> throw new IllegalStateException();
 				};
+				// Écritures composées du code généré (array_*_apply / array_*_update), chaque opération
+				case 51, 52: {
+					var updates = PrimitiveArrayLeekValue.Update.values();
+					var update = updates[random.nextInt(updates.length)];
+					boolean apply = op == 51;
+					switch (fitting[0]) {
+						case Long l -> {
+							if (update == PrimitiveArrayLeekValue.Update.DIV) return null; // division entière : jamais émise
+							long x = update == PrimitiveArrayLeekValue.Update.INC || update == PrimitiveArrayLeekValue.Update.DEC || update == PrimitiveArrayLeekValue.Update.PRE_INC || update == PrimitiveArrayLeekValue.Update.PRE_DEC ? 1 : (Long) fitting[random.nextInt(fitting.length)];
+							if (!apply) return ai.array_int_update(a, index(), x, update);
+							ai.array_int_apply(a, index(), x, update);
+							return "appliqué"; // valeur jetée par le code généré : 0 dans la forme générique
+						}
+						case Double d -> {
+							double x = update == PrimitiveArrayLeekValue.Update.INC || update == PrimitiveArrayLeekValue.Update.DEC || update == PrimitiveArrayLeekValue.Update.PRE_INC || update == PrimitiveArrayLeekValue.Update.PRE_DEC ? 1 : (Double) fitting[random.nextInt(fitting.length)];
+							if (!apply) return ai.array_real_update(a, index(), x, update);
+							ai.array_real_apply(a, index(), x, update);
+							return "appliqué";
+						}
+						default -> { return null; }
+					}
+				}
 			}
 			throw new IllegalStateException();
 		}

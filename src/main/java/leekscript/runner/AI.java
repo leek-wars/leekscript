@@ -3728,24 +3728,63 @@ public abstract class AI {
 
 	/** `put_add_eq(a, i, x, null)` & co (x vaut 1 pour ++ et --). */
 	public Object array_int_update(ArrayLeekValue a, long i, long x, PrimitiveArrayLeekValue.Update update) throws LeekRunException {
-		return a instanceof LongArrayLeekValue l ? l.update(this, i, x, update) : update.generic(this, a, i, x);
+		if (a instanceof LongArrayLeekValue l) {
+			var data = l.data;
+			int j = (int) i;
+			if (data != null && j >= 0 && j < l.size && update != PrimitiveArrayLeekValue.Update.DIV) {
+				mOperations += 2;
+				long previous = data[j];
+				long result = data[j] = array_int_combine(update, previous, x);
+				return update.returnsPrevious() ? previous : result;
+			}
+			return l.update(this, i, x, update);
+		}
+		return update.generic(this, a, i, x);
 	}
 
 	/** `put_add_eq(a, i, x, null)` & co (x vaut 1 pour ++ et --). */
 	public Object array_real_update(ArrayLeekValue a, long i, double x, PrimitiveArrayLeekValue.Update update) throws LeekRunException {
-		return a instanceof RealArrayLeekValue r ? r.update(this, i, x, update) : update.generic(this, a, i, x);
+		if (a instanceof RealArrayLeekValue r) {
+			var data = r.data;
+			int j = (int) i;
+			if (data != null && j >= 0 && j < r.size) {
+				mOperations += 2;
+				double previous = data[j];
+				double result = data[j] = array_real_combine(update, previous, x);
+				return update.returnsPrevious() ? previous : result;
+			}
+			return r.update(this, i, x, update);
+		}
+		return update.generic(this, a, i, x);
 	}
 
 	/** `array_int_update` dont la valeur est jetée : rien d'emballé, 0 rendu par la forme générique. */
 	public long array_int_apply(ArrayLeekValue a, long i, long x, PrimitiveArrayLeekValue.Update update) throws LeekRunException {
-		if (a instanceof LongArrayLeekValue l) return l.apply(this, i, x, update);
+		if (a instanceof LongArrayLeekValue l) {
+			var data = l.data;
+			int j = (int) i;
+			// DIV (division entière) n'est jamais émise : laissée au chemin lent, qui la refuse
+			if (data != null && j >= 0 && j < l.size && update != PrimitiveArrayLeekValue.Update.DIV) {
+				mOperations += 2;
+				return data[j] = array_int_combine(update, data[j], x);
+			}
+			return l.apply(this, i, x, update);
+		}
 		update.generic(this, a, i, x);
 		return 0;
 	}
 
 	/** `array_real_update` dont la valeur est jetée : rien d'emballé, 0 rendu par la forme générique. */
 	public double array_real_apply(ArrayLeekValue a, long i, double x, PrimitiveArrayLeekValue.Update update) throws LeekRunException {
-		if (a instanceof RealArrayLeekValue r) return r.apply(this, i, x, update);
+		if (a instanceof RealArrayLeekValue r) {
+			var data = r.data;
+			int j = (int) i;
+			if (data != null && j >= 0 && j < r.size) {
+				mOperations += 2;
+				return data[j] = array_real_combine(update, data[j], x);
+			}
+			return r.apply(this, i, x, update);
+		}
 		update.generic(this, a, i, x);
 		return 0;
 	}
@@ -4014,6 +4053,22 @@ public abstract class AI {
 		}
 		putv4(a, i, x, c);
 		return x;
+	}
+
+	/**
+	 * La case mise à jour par `update` (x vaut 1 pour ++ et --). L'opération est comparée par référence et
+	 * non par un switch : inliné avec une constante, C2 replie ces tests (pas le switch d'une enum, dont
+	 * l'ordinal n'est pas une constante pour lui) et ne garde que l'opération du site d'appel.
+	 */
+	public static long array_int_combine(PrimitiveArrayLeekValue.Update update, long previous, long x) {
+		return update == PrimitiveArrayLeekValue.Update.SUB || update == PrimitiveArrayLeekValue.Update.DEC || update == PrimitiveArrayLeekValue.Update.PRE_DEC ? previous - x
+			: update == PrimitiveArrayLeekValue.Update.MUL ? previous * x : previous + x;
+	}
+
+	/** array_int_combine des réels. */
+	public static double array_real_combine(PrimitiveArrayLeekValue.Update update, double previous, double x) {
+		return update == PrimitiveArrayLeekValue.Update.SUB || update == PrimitiveArrayLeekValue.Update.DEC || update == PrimitiveArrayLeekValue.Update.PRE_DEC ? previous - x
+			: update == PrimitiveArrayLeekValue.Update.MUL ? previous * x : update == PrimitiveArrayLeekValue.Update.DIV ? previous / x : previous + x;
 	}
 
 	public Object put_bor_eq(Object array, Object key, Object value, ClassLeekValue fromClass) throws LeekRunException {
