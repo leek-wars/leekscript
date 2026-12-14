@@ -225,13 +225,7 @@ public final class VarInference {
 		Type type = null;
 		if (t instanceof LeekVariable v) {
 			var kind = v.getVariableType();
-			if (kind == VariableType.LOCAL || kind == VariableType.ARGUMENT) {
-				var declaration = v.getDeclaration();
-				if (declaration != null) type = declaration.getWrittenType();
-			} else if (kind == VariableType.GLOBAL) {
-				var global = v.getGlobalDeclaration();
-				if (global != null && global.isTyped()) type = global.getLeekType().getType();
-			}
+			if (kind == VariableType.LOCAL || kind == VariableType.ARGUMENT || kind == VariableType.GLOBAL) type = v.getWrittenType();
 		} else if (t instanceof LeekArrayAccess access && access.isPlainIndex() && declaredArray(access.getTabular()) instanceof ArrayType outer) {
 			type = outer.element();
 		}

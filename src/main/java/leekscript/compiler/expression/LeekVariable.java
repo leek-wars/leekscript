@@ -484,6 +484,13 @@ public class LeekVariable extends Expression {
 		return variable != null && variable != this ? variable.globalDeclaration : null;
 	}
 
+	/** Le type écrit d'une locale, d'un paramètre ou d'une globale, null s'il est inféré ou `var`. */
+	public Type getWrittenType() {
+		if (declaration != null) return declaration.getWrittenType();
+		var global = global();
+		return global != null && global.isTyped() ? global.getLeekType().getType() : null;
+	}
+
 	/** Une globale au type écrit (pour une locale ou un paramètre, cf LeekVariableDeclarationInstruction.hasExplicitType). */
 	public boolean hasExplicitType() {
 		var global = global();
@@ -1323,6 +1330,9 @@ public class LeekVariable extends Expression {
 		if (this.variableType.isPrimitiveNumber() && expr.getType().isPrimitiveNumber() && !hasNarrowingMismatch(mainblock.getVersion()) && !(expr instanceof LeekVariable lve && lve.hasNarrowingMismatch(mainblock.getVersion()))) {
 			return new JExpr.Compound(slot, javaOperator, writer.compileTyped(mainblock, expr));
 		}
+		if (!javaOperator.equals("*") && ZeroReads.accumulates(mainblock, this, expr)) {
+			return new JExpr.Compound(slot, javaOperator, ZeroReads.bytecode(mainblock, writer, expr));
+		}
 		return bytecodeOperationEq(mainblock, writer, expr, method, bytecodeCastType(mainblock));
 	}
 
@@ -1940,6 +1950,11 @@ public class LeekVariable extends Expression {
 				writer.addCode("u_" + token.getWord() + " += ");
 				writer.compileTyped(mainblock, expr, false);
 				if (parenthesis) writer.addCode(")");
+			} else if (ZeroReads.accumulates(mainblock, this, expr)) {
+				if (parenthesis) writer.addCode("(");
+				writer.addCode("u_" + token.getWord() + " += ");
+				ZeroReads.write(mainblock, writer, expr);
+				if (parenthesis) writer.addCode(")");
 			} else {
 				if (parenthesis) writer.addCode("(");
 				writer.addCode("u_" + token.getWord() + " = ");
@@ -1956,22 +1971,9 @@ public class LeekVariable extends Expression {
 	 * Variable locale au Java primitif (integer ou real), où `x += v` s'écrit `u_x += v` quand v est un
 	 * nombre primitif (cf compileAddEq) : ZeroReads y accumule aussi un calcul sur des cases lues.
 	 */
-	public boolean takesNativeArithmetic(MainLeekBlock mainblock) {
+	boolean takesNativeArithmetic(MainLeekBlock mainblock) {
 		return type != VariableType.FIELD && type != VariableType.STATIC_FIELD && type != VariableType.GLOBAL
 			&& !isBoxLike(mainblock) && variableType.isPrimitiveNumber() && !hasNarrowingMismatch(mainblock.getVersion());
-	}
-
-	/** `u_x op= value` (cf takesNativeArithmetic), value écrite par `value`. */
-	public void writeNativeCompound(JavaWriter writer, String operator, Runnable value, boolean parenthesis) {
-		if (parenthesis) writer.addCode("(");
-		writer.addCode("u_" + token.getWord() + " " + operator + " ");
-		value.run();
-		if (parenthesis) writer.addCode(")");
-	}
-
-	/** writeNativeCompound, en JExpr. */
-	public JExpr nativeCompound(MainLeekBlock mainblock, BytecodeWriter writer, String operator, JExpr value) {
-		return new JExpr.Compound(bytecodeSlot(mainblock, writer), operator.substring(0, operator.length() - 1), value);
 	}
 
 	@Override
@@ -2018,6 +2020,11 @@ public class LeekVariable extends Expression {
 				if (parenthesis) writer.addCode("(");
 				writer.addCode("u_" + token.getWord() + " -= ");
 				writer.compileTyped(mainblock, expr, false);
+				if (parenthesis) writer.addCode(")");
+			} else if (ZeroReads.accumulates(mainblock, this, expr)) {
+				if (parenthesis) writer.addCode("(");
+				writer.addCode("u_" + token.getWord() + " -= ");
+				ZeroReads.write(mainblock, writer, expr);
 				if (parenthesis) writer.addCode(")");
 			} else {
 				if (parenthesis) writer.addCode("(");

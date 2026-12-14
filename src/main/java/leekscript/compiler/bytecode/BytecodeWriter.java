@@ -2743,7 +2743,7 @@ public class BytecodeWriter {
 		var type = codegenType(expression);
 		if (type == Type.BOOL) return expr(mainblock, expression);
 		if (type == Type.INT) return new JExpr.Binary("!=", expr(mainblock, expression), JExpr.of(0l));
-		if (expression.trim() instanceof LeekArrayAccess access && access.readsPrimitiveV4(mainblock, Type.BOOL)) return access.primitiveReadV4(mainblock, this, false);
+		if (LeekArrayAccess.primitiveReadV4(mainblock, expression, Type.BOOL) instanceof LeekArrayAccess access) return access.primitiveReadV4(mainblock, this, false);
 		return JExpr.call("bool", expr(mainblock, expression));
 	}
 
@@ -2911,6 +2911,9 @@ public class BytecodeWriter {
 		if (convertsAsIs(value.getType(), type) && !(typed && JavaWriter.convertsForTypedDestination(mainblock, value, type))) {
 			return expr(mainblock, value);
 		}
+		// v5 non strict : case lue `T | null` vers son genre (cf JavaWriter.compileConvert)
+		var primitiveRead = LeekArrayAccess.primitiveReadV4(mainblock, value, type);
+		if (primitiveRead != null) return primitiveRead.primitiveReadV4(mainblock, this, false);
 		var converter = containerConverter(type);
 		if (converter != null) {
 			JExpr converted = JExpr.call(converter, JExpr.of(index), expr(mainblock, value));
@@ -2921,12 +2924,10 @@ public class BytecodeWriter {
 		}
 		if (type == Type.INT) {
 			if (value.getType() == Type.REAL) return new JExpr.Cast(long.class, new JExpr.Cast(double.class, expr(mainblock, value)));
-			if (value.trim() instanceof LeekArrayAccess access && access.readsPrimitiveV4(mainblock, Type.INT)) return access.primitiveReadV4(mainblock, this, false);
 			return JExpr.call(numberConversion(mainblock, value, "longint"), expr(mainblock, value));
 		}
 		if (type == Type.REAL) {
 			if (value.getType() == Type.INT) return new JExpr.Cast(double.class, new JExpr.Cast(long.class, expr(mainblock, value)));
-			if (value.trim() instanceof LeekArrayAccess access && access.readsPrimitiveV4(mainblock, Type.REAL)) return access.primitiveReadV4(mainblock, this, false);
 			return JExpr.call(numberConversion(mainblock, value, "real"), expr(mainblock, value));
 		}
 		if (type == Type.BOOL) return getBoolean(mainblock, value);

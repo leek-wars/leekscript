@@ -32,9 +32,8 @@ public final class ZeroReads {
 	public static Type tree(MainLeekBlock mainblock, Expression e) {
 		e = e.trim();
 		if (e instanceof LeekArrayAccess access) {
-			if (access.readsPrimitiveV4(mainblock, Type.INT)) return Type.INT;
-			if (access.readsPrimitiveV4(mainblock, Type.REAL)) return Type.REAL;
-			return null;
+			var kind = access.primitiveReadKind(mainblock);
+			return kind == Type.INT || kind == Type.REAL ? kind : null;
 		}
 		return e instanceof LeekExpression op ? op.zeroTree(mainblock) : null;
 	}
@@ -57,7 +56,7 @@ public final class ZeroReads {
 
 	/** Une valeur primitive non nulle du genre `kind`, écrite telle quelle. */
 	private static boolean isLeaf(Expression e, Type kind) {
-		return e.getType() == kind && JavaWriter.writesPrimitive(e);
+		return JavaWriter.writesPrimitiveOf(kind, e);
 	}
 
 	/** Un opérande de comparaison : un arbre ou un nombre primitif non nul. */
@@ -98,7 +97,7 @@ public final class ZeroReads {
 		} else if (trimmed instanceof LeekExpression op && tree(mainblock, op) != null) {
 			writer.addCode("(");
 			write(mainblock, writer, op.getExpression1());
-			writer.addCode(" " + javaOperator(op.getOperator()) + " ");
+			writer.addCode(" " + Operators.getString(op.getOperator()) + " ");
 			write(mainblock, writer, op.getExpression2());
 			writer.addCode(")");
 		} else {
@@ -113,23 +112,8 @@ public final class ZeroReads {
 			return access.primitiveReadV4(mainblock, writer, true);
 		}
 		if (trimmed instanceof LeekExpression op && tree(mainblock, op) != null) {
-			return new JExpr.Binary(javaOperator(op.getOperator()), bytecode(mainblock, writer, op.getExpression1()), bytecode(mainblock, writer, op.getExpression2()));
+			return new JExpr.Binary(Operators.getString(op.getOperator()), bytecode(mainblock, writer, op.getExpression1()), bytecode(mainblock, writer, op.getExpression2()));
 		}
 		return writer.compileTyped(mainblock, e);
-	}
-
-	public static String javaOperator(int operator) {
-		return switch (operator) {
-			case Operators.ADD -> "+";
-			case Operators.MINUS -> "-";
-			case Operators.MULTIPLIE -> "*";
-			case Operators.LESS -> "<";
-			case Operators.LESSEQUALS -> "<=";
-			case Operators.MORE -> ">";
-			case Operators.MOREEQUALS -> ">=";
-			case Operators.ADDASSIGN -> "+=";
-			case Operators.MINUSASSIGN -> "-=";
-			default -> throw new IllegalArgumentException("opérateur " + operator);
-		};
 	}
 }

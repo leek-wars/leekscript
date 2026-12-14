@@ -456,7 +456,7 @@ public class JavaWriter {
 			if (parenthesis) {
 				addCode(")");
 			}
-		} else if (expression.trim() instanceof LeekArrayAccess access && access.readsPrimitiveV4(mainblock, Type.BOOL)) {
+		} else if (LeekArrayAccess.primitiveReadV4(mainblock, expression, Type.BOOL) instanceof LeekArrayAccess access) {
 			access.writePrimitiveReadV4(mainblock, this, false);
 		} else {
 			addCode("bool(");
@@ -781,6 +781,12 @@ public class JavaWriter {
 			value.writeJavaCode(mainblock, this, parenthesis);
 			return;
 		}
+		// v5 non strict : case lue `T | null` vers son genre, par array_*_getv4 (même conversion NotNull ou bool)
+		var primitiveRead = LeekArrayAccess.primitiveReadV4(mainblock, value, type);
+		if (primitiveRead != null) {
+			primitiveRead.writePrimitiveReadV4(mainblock, this, false);
+			return;
+		}
 		var converter = containerConverter(mainblock, type);
 		if (converter != null) {
 			var content = contentCheck(mainblock, value, type);
@@ -803,10 +809,6 @@ public class JavaWriter {
 				}
 				return;
 			} else {
-				if (value.trim() instanceof LeekArrayAccess access && access.readsPrimitiveV4(mainblock, Type.INT)) {
-					access.writePrimitiveReadV4(mainblock, this, false);
-					return;
-				}
 				addCode(numberConversion(mainblock, value, "longint"));
 				value.writeJavaCode(mainblock, this, false);
 				addCode(")");
@@ -824,10 +826,6 @@ public class JavaWriter {
 				}
 				return;
 			} else {
-				if (value.trim() instanceof LeekArrayAccess access && access.readsPrimitiveV4(mainblock, Type.REAL)) {
-					access.writePrimitiveReadV4(mainblock, this, false);
-					return;
-				}
 				addCode(numberConversion(mainblock, value, "real"));
 				value.writeJavaCode(mainblock, this, false);
 				addCode(")");
@@ -947,7 +945,12 @@ public class JavaWriter {
 
 	/** v5 : `value` s'écrit-elle en primitif du genre `element` d'une case (un entier vers real compris, cf arrayIntToReal) ? */
 	public static boolean storesPrimitive(int version, Type element, Expression value) {
-		return writesPrimitive(value) && (value.getType() == element || arrayIntToReal(version, element, value));
+		return writesPrimitiveOf(element, value) || arrayIntToReal(version, element, value);
+	}
+
+	/** `value` s'écrit-elle en primitif Java, de type exactement `type` (sans conversion) ? */
+	public static boolean writesPrimitiveOf(Type type, Expression value) {
+		return value.getType() == type && writesPrimitive(value);
 	}
 
 	/**
