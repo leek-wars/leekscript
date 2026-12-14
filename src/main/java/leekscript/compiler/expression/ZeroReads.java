@@ -21,7 +21,9 @@ import leekscript.compiler.bytecode.JExpr;
  * - `x += arbre`, `x -= arbre` sur une variable locale primitive (add_eq rend real(x) + real(0) pour un réel ;
  *   un entier n'accepte qu'un arbre d'entiers) ;
  * - l'arbre seul, quand son type est celui de son genre et que son résultat ne peut pas être cet entier 0
- *   (cf certainlyReal) : le calcul générique, casté vers ce type, lèverait sinon sur l'entier.
+ *   (cf certainlyReal) : le calcul générique, casté vers ce type, lèverait sinon sur l'entier ;
+ * - l'arbre réel converti vers un real ou un integer typé (cf JavaWriter.compileConvert), où le générique
+ *   `((Number) v).doubleValue()` / `longValue()` lit l'entier 0 comme 0.0.
  * Hors de ces contextes, et pour les autres opérateurs (`/`, `%`, `==`, `-x`…), la forme générique.
  */
 public final class ZeroReads {

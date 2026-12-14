@@ -32,6 +32,7 @@ import leekscript.compiler.bloc.MainLeekBlock;
 import leekscript.compiler.instruction.LeekVariableDeclarationInstruction;
 import leekscript.compiler.expression.Expression;
 import leekscript.compiler.expression.LeekArrayAccess;
+import leekscript.compiler.expression.ZeroReads;
 
 /**
  * Émetteur de bytecode d'une méthode, l'équivalent de {@link leekscript.compiler.JavaWriter}
@@ -2901,6 +2902,11 @@ public class BytecodeWriter {
 		}
 		if (value.getType() == Type.BIG_INT && (type == Type.INT || type == Type.REAL)) {
 			return new JExpr.Call(new JExpr.Cast(Number.class, expr(mainblock, value)), type == Type.INT ? "longValue" : "doubleValue", List.of());
+		}
+		// v5 non strict : calcul réel sur des cases converti en nombre (cf JavaWriter.compileConvert)
+		if ((type == Type.REAL || type == Type.INT) && value.getType().isIntOrReal() && ZeroReads.tree(mainblock, value) == Type.REAL) {
+			var tree = ZeroReads.bytecode(mainblock, this, value);
+			return type == Type.INT ? new JExpr.Cast(long.class, tree) : tree;
 		}
 		if (type == Type.REAL && value.getType().isIntOrReal()) {
 			return new JExpr.Call(new JExpr.Cast(Number.class, expr(mainblock, value)), "doubleValue", List.of());

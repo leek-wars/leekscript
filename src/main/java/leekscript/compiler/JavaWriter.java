@@ -29,6 +29,7 @@ import leekscript.compiler.bloc.Module;
 import leekscript.compiler.expression.Expression;
 import leekscript.compiler.expression.LeekArray;
 import leekscript.compiler.expression.LeekArrayAccess;
+import leekscript.compiler.expression.ZeroReads;
 import leekscript.compiler.expression.LeekMap;
 import leekscript.compiler.expression.LeekAnonymousFunction;
 import leekscript.compiler.expression.LeekFileContent;
@@ -759,6 +760,15 @@ public class JavaWriter {
 			addCode("((Number) ");
 			value.writeJavaCode(mainblock, this, true);
 			addCode(type == Type.INT ? ").longValue()" : ").doubleValue()");
+			return;
+		}
+		// v5 non strict : calcul réel sur des cases de tableaux (cf ZeroReads) converti en nombre. Le générique
+		// `((Number) v).doubleValue()` y rend le réel du calcul natif, l'entier 0 de cases toutes null compris
+		if ((type == Type.REAL || type == Type.INT) && value.getType().isIntOrReal() && ZeroReads.tree(mainblock, value) == Type.REAL) {
+			if (parenthesis) addCode("(");
+			if (type == Type.INT) addCode("(long) ");
+			ZeroReads.write(mainblock, this, value);
+			if (parenthesis) addCode(")");
 			return;
 		}
 		if (type == Type.REAL && value.getType().isIntOrReal()) {
