@@ -36,7 +36,12 @@ public final class ZeroReads {
 			if (access.readsPrimitiveV4(mainblock, Type.REAL)) return Type.REAL;
 			return null;
 		}
-		if (!(e instanceof LeekExpression op) || !isArithmetic(op.getOperator())) return null;
+		return e instanceof LeekExpression op ? op.zeroTree(mainblock) : null;
+	}
+
+	/** tree d'une opération (cf LeekExpression.zeroTree, qui le garde). */
+	static Type computeTree(MainLeekBlock mainblock, LeekExpression op) {
+		if (!isArithmetic(op.getOperator())) return null;
 		var left = tree(mainblock, op.getExpression1());
 		var right = tree(mainblock, op.getExpression2());
 		if (left == null && right == null) return null;

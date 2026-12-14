@@ -163,5 +163,23 @@ public class TestNonStrictTypedArrays extends TestCommon {
 		code_v5("Array<integer> a = [1, 2]; var i = 4294967297; a[i] = 9; return [a, a[i]]").ops(10014);
 		code_v5("Array<Array<integer>> m = [[1, 2], [3, 4]]; var t = 0; for (var i = 0; i < 3; i++) for (var j = 0; j < 3; j++) t += m[i][j] * (i + j); return t").equals("13");
 		code_v5("Array<Array<integer>> m = [[1, 2], [3, 4]]; var t = 0; for (var i = 0; i < 3; i++) for (var j = 0; j < 3; j++) t += m[i][j] * (i + j); return t").ops(80109);
+
+		section("v5 non strict : lignes nullables, ordre d'évaluation, parenthèses");
+		code_v5("Array<Array<integer>> m = [[1]]; Array<integer> b = [1]; m[0][0] = b[7]; return m").equals("[[null]]");
+		code_v5("Array<Array<integer>> m = [[1, 2]]; Array<integer> b = [1]; m[0][1] = b[0]; return m").equals("[[1, 1]]");
+		code_v5("Array<Array<real>> m = [[1.5]]; m[0][0] = 5; return m").equals("[[5]]");
+		code_v5("Array<Array<real>> m = [[1.5]]; m[0][0] = 5; m[0][0] += 1.5; return [m, m[0][0] * 2.0]").equals("[[[6.5]], 13.0]");
+		code_v5("Array<Array<boolean>> m = [[true]]; Array<boolean> b = [true]; m[0][0] = b[3]; return m").equals("[[null]]");
+		code_v5("global Array<integer> a = [1]; function g() => integer { a[0] = 5; return 5 } return a[0] == g()").equals("false");
+		code_v5("global Array<integer> a = [1]; function g() => integer { a[0] = 5; return 5 } return g() == a[0]").equals("true");
+		code_v5("Array<integer> a = [0, 1]; integer k = 0; return k == a[k++]").equals("true");
+		code_v5("Array<integer> a = [0, 1]; integer k = 0; return a[k++] == k").equals("false");
+		code_v5("global integer k = 0; Array<integer> a = [0, 1]; function f() => integer { k = 1; return 0 } return k == a[f()]").equals("true");
+		code_v5("Array<integer> a = [0, 1]; integer k = 1; return [a[1] == k, k == a[1], a[7] == k, k != a[0]]").equals("[true, true, false, true]");
+		code_v5("Array<integer> a = [3, 4]; integer x = (a[1]); if ((a[0]) > 2) x++; return x").equals("5");
+		code_v5("Array<boolean> b = [true, false]; if ((b[1])) return 1; return ((b[0])) ? 2 : 3").equals("2");
+		code_v5("Array<Array<integer>> m = [[1, 2], [3]]; var c = 0; for (var i = 0; i < 3; i++) { if (m[i][1] == 2) c++; if (m[0][i] != 1) c += 10 } return c").equals("21");
+		code_v5("global Array<real> r = [1.5, 2.5]; real s = 0; function h() => real { r[1] = 10.0; return 1.0 } s += r[1] * h(); return s").equals("2.5");
+		code_v5("Array<integer> a = [1, 2]; integer s = 10; s += a[0] * a[1] - a[7]; s -= a[1]; return s").equals("10");
 	}
 }

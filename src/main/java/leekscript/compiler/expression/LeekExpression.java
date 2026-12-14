@@ -643,31 +643,42 @@ public class LeekExpression extends Expression {
 		if (parenthesis) writer.addCode(")");
 	}
 
-	/** v5 non strict : le calcul sur des cases de tableaux primitifs que ZeroReads écrit en natif, ou 0. */
-	private int zeroReads(MainLeekBlock mainblock) {
-		if (mainblock.getVersion() < 5 || mainblock.isStrict()) return 0;
-		switch (mOperator) {
-			case Operators.ADD, Operators.MINUS, Operators.MULTIPLIE:
-				return ZeroReads.standalone(mainblock, this, type) ? mOperator : 0;
-			case Operators.LESS, Operators.LESSEQUALS, Operators.MORE, Operators.MOREEQUALS:
-				return ZeroReads.comparison(mainblock, mExpression1, mExpression2) ? mOperator : 0;
-			case Operators.ADDASSIGN, Operators.MINUSASSIGN:
-				return ZeroReads.accumulates(mainblock, mExpression1, mExpression2) ? mOperator : 0;
-			case Operators.EQUALS, Operators.NOTEQUALS:
-				return primitiveEqualsRead(mainblock) != null ? mOperator : 0;
-			default:
-				return 0;
+	/** v5 non strict : un calcul sur des cases de tableaux primitifs, écrit en natif (cf ZeroReads, array_*_equals) ? */
+	private boolean readsPrimitiveCells(MainLeekBlock mainblock) {
+		if (mainblock.getVersion() < 5 || mainblock.isStrict()) return false;
+		return switch (mOperator) {
+			case Operators.ADD, Operators.MINUS, Operators.MULTIPLIE -> ZeroReads.standalone(mainblock, this, type);
+			case Operators.LESS, Operators.LESSEQUALS, Operators.MORE, Operators.MOREEQUALS -> ZeroReads.comparison(mainblock, mExpression1, mExpression2);
+			case Operators.ADDASSIGN, Operators.MINUSASSIGN -> ZeroReads.accumulates(mainblock, mExpression1, mExpression2);
+			case Operators.EQUALS, Operators.NOTEQUALS -> primitiveEqualsRead(mainblock) != null;
+			default -> false;
+		};
+	}
+
+	// ZeroReads.tree de cette opération, calculé une fois (chaque niveau d'un calcul le relit)
+	private Type zeroTree;
+	private boolean zeroTreeKnown;
+
+	Type zeroTree(MainLeekBlock mainblock) {
+		if (!zeroTreeKnown) {
+			zeroTree = ZeroReads.computeTree(mainblock, this);
+			zeroTreeKnown = true;
 		}
+		return zeroTree;
 	}
 
 	/**
 	 * `a[i] == y` / `a[i] != y` lue par array_*_equals (cf LeekArrayAccess.equalsPrimitiveV4) : la case.
-	 * À droite, seulement face à un littéral ou une variable, que lire après la case ne change pas.
+	 * Le helper lit la case après avoir évalué y, et, la case à droite, évalue le tableau et l'indice avant
+	 * y : y doit être une lecture sans effet, et à droite le tableau et l'indice aussi.
 	 */
 	private LeekArrayAccess primitiveEqualsRead(MainLeekBlock mainblock) {
-		if (mExpression1.trim() instanceof LeekArrayAccess access && access.equalsPrimitiveV4(mainblock, mExpression2)) return access;
-		var left = mExpression1.trim();
-		if ((left instanceof LeekNumber || left instanceof LeekVariable) && mExpression2.trim() instanceof LeekArrayAccess access && access.equalsPrimitiveV4(mainblock, mExpression1)) return access;
+		var fromClass = mainblock.getWordCompiler().getCurrentClass();
+		if (mExpression1.trim() instanceof LeekArrayAccess access && access.equalsPrimitiveV4(mainblock, mExpression2)
+			&& ConstantFolder.isSilentRead(mExpression2, fromClass)) return access;
+		if (mExpression2.trim() instanceof LeekArrayAccess access && access.equalsPrimitiveV4(mainblock, mExpression1)
+			&& ConstantFolder.isSilentRead(mExpression1, fromClass)
+			&& ConstantFolder.isSilentRead(access.getTabular(), fromClass) && ConstantFolder.isSilentRead(access.getCase(), fromClass)) return access;
 		return null;
 	}
 
@@ -679,27 +690,24 @@ public class LeekExpression extends Expression {
 	@Override
 	public void writeJavaCode(MainLeekBlock mainblock, JavaWriter writer, boolean parenthesis) {
 
-		switch (zeroReads(mainblock)) {
-			case 0: break;
-			case Operators.ADD, Operators.MINUS, Operators.MULTIPLIE:
-				ZeroReads.write(mainblock, writer, this);
-				return;
-			case Operators.ADDASSIGN, Operators.MINUSASSIGN:
-				((LeekVariable) mExpression1.trim()).writeNativeCompound(writer, ZeroReads.javaOperator(mOperator), () -> ZeroReads.write(mainblock, writer, mExpression2), parenthesis);
-				return;
-			case Operators.EQUALS, Operators.NOTEQUALS: {
-				var access = primitiveEqualsRead(mainblock);
-				if (mOperator == Operators.NOTEQUALS) writer.addCode("!");
-				access.writePrimitiveEquals(mainblock, writer, primitiveEqualsOther(access));
-				return;
+		if (readsPrimitiveCells(mainblock)) {
+			switch (mOperator) {
+				case Operators.ADD, Operators.MINUS, Operators.MULTIPLIE -> ZeroReads.write(mainblock, writer, this);
+				case Operators.ADDASSIGN, Operators.MINUSASSIGN -> ((LeekVariable) mExpression1.trim()).writeNativeCompound(writer, ZeroReads.javaOperator(mOperator), () -> ZeroReads.write(mainblock, writer, mExpression2), parenthesis);
+				case Operators.EQUALS, Operators.NOTEQUALS -> {
+					var access = primitiveEqualsRead(mainblock);
+					if (mOperator == Operators.NOTEQUALS) writer.addCode("!");
+					access.writePrimitiveEquals(mainblock, writer, primitiveEqualsOther(access));
+				}
+				default -> {
+					if (parenthesis) writer.addCode("(");
+					ZeroReads.write(mainblock, writer, mExpression1);
+					writer.addCode(" " + ZeroReads.javaOperator(mOperator) + " ");
+					ZeroReads.write(mainblock, writer, mExpression2);
+					if (parenthesis) writer.addCode(")");
+				}
 			}
-			default:
-				if (parenthesis) writer.addCode("(");
-				ZeroReads.write(mainblock, writer, mExpression1);
-				writer.addCode(" " + ZeroReads.javaOperator(mOperator) + " ");
-				ZeroReads.write(mainblock, writer, mExpression2);
-				if (parenthesis) writer.addCode(")");
-				return;
+			return;
 		}
 
 		// Retourner le code java de l'expression... plein de cas :)
@@ -1348,19 +1356,17 @@ public class LeekExpression extends Expression {
 	@Override
 	public JExpr toBytecode(MainLeekBlock mainblock, BytecodeWriter writer) {
 		var v = mainblock.getVersion();
-		switch (zeroReads(mainblock)) {
-			case 0: break;
-			case Operators.ADD, Operators.MINUS, Operators.MULTIPLIE:
-				return ZeroReads.bytecode(mainblock, writer, this);
-			case Operators.ADDASSIGN, Operators.MINUSASSIGN:
-				return ((LeekVariable) mExpression1.trim()).nativeCompound(mainblock, writer, ZeroReads.javaOperator(mOperator), ZeroReads.bytecode(mainblock, writer, mExpression2));
-			case Operators.EQUALS, Operators.NOTEQUALS: {
-				var access = primitiveEqualsRead(mainblock);
-				var call = access.primitiveEquals(mainblock, writer, primitiveEqualsOther(access));
-				return mOperator == Operators.NOTEQUALS ? new JExpr.Unary("!", call) : call;
-			}
-			default:
-				return new JExpr.Binary(ZeroReads.javaOperator(mOperator), ZeroReads.bytecode(mainblock, writer, mExpression1), ZeroReads.bytecode(mainblock, writer, mExpression2));
+		if (readsPrimitiveCells(mainblock)) {
+			return switch (mOperator) {
+				case Operators.ADD, Operators.MINUS, Operators.MULTIPLIE -> ZeroReads.bytecode(mainblock, writer, this);
+				case Operators.ADDASSIGN, Operators.MINUSASSIGN -> ((LeekVariable) mExpression1.trim()).nativeCompound(mainblock, writer, ZeroReads.javaOperator(mOperator), ZeroReads.bytecode(mainblock, writer, mExpression2));
+				case Operators.EQUALS, Operators.NOTEQUALS -> {
+					var access = primitiveEqualsRead(mainblock);
+					var call = access.primitiveEquals(mainblock, writer, primitiveEqualsOther(access));
+					yield mOperator == Operators.NOTEQUALS ? new JExpr.Unary("!", call) : call;
+				}
+				default -> new JExpr.Binary(ZeroReads.javaOperator(mOperator), ZeroReads.bytecode(mainblock, writer, mExpression1), ZeroReads.bytecode(mainblock, writer, mExpression2));
+			};
 		}
 		switch (mOperator) {
 		case Operators.ADD:

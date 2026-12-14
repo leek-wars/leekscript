@@ -889,7 +889,8 @@ public class LeekArrayAccess extends Expression {
 	 * exactement cette conversion de la case générique quand le tableau n'est pas primitif.
 	 */
 	public boolean readsPrimitiveV4(MainLeekBlock mainblock, Type target) {
-		if (strict) return false;
+		// La forme générique convertit par la variante NotNull (cf JavaWriter.numberConversion) depuis la v5
+		if (strict || !LanguageFeature.NULL_TO_NUMBER_ERROR.enabledIn(mainblock.getVersion())) return false;
 		var element = primitiveElement(mainblock);
 		return element != null && element == target && type != element && type.assertNotNull() == element;
 	}
@@ -934,6 +935,9 @@ public class LeekArrayAccess extends Expression {
 		var element = primitiveElement(mainblock);
 		if (element == null) return false;
 		if (!strict && !resultDiscarded) return false;
+		// Non strict, tableau qui peut être null : putv4 statique range la valeur brute, sans conversion
+		// (un entier dans un Array<real> y reste un entier, une case lue null y reste null)
+		if (!strict && nullableTabular()) return value.getType() == element && JavaWriter.writesPrimitive(value);
 		// Une case lue (`a[i] = b[j]`) y est convertie par longintNotNull / realNotNull, comme array_*_getv4 ;
 		// une case booléenne null y est refusée par nonNullElement, que array_bool_getv4 ne fait pas
 		return JavaWriter.storesPrimitive(mainblock.getVersion(), element, value)
