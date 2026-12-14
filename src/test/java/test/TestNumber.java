@@ -126,6 +126,8 @@ public class TestNumber extends TestCommon {
 		code_strict_v5_("integer a = 9223372036854775807 integer b = 3 return a / b").equals("3.0744573456182584E18");
 		code_v4_("var a = 15 var b = 2.5 return a / b").equals("6.0");
 		code_v2_("var a = 7 var b = 2 return a / b").equals("3.5");
+		code_v4_("function f(integer a, integer b) { return a / b } return f(7, 2)").equals("3.5");
+		code_v4_("function f(integer a, real b) { return a / b } return f(1, -0.0)").equals("-∞");
 		code("return 12 ** 2;").equals("144");
 		code("return 2 ** 5;").equals("32");
 		code("return 2 < 5;").equals("true");

@@ -132,8 +132,6 @@ public final class LongArrayLeekValue extends PrimitiveArrayLeekValue {
 	/** La case `s` mise à jour : 2 opérations, comme put_*_eq. */
 	private long write(AI ai, int s, long value, Update update) {
 		ai.opsNoCheck(2);
-		// Division entière : jamais émise (cf LeekArrayAccess.primitiveUpdate)
-		if (update == Update.DIV) throw new IllegalArgumentException();
 		long previous = data[s];
 		long result = AI.array_int_combine(update, previous, value);
 		data[s] = result;

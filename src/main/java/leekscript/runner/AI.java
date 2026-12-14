@@ -3731,7 +3731,7 @@ public abstract class AI {
 		if (a instanceof LongArrayLeekValue l) {
 			var data = l.data;
 			int j = (int) i;
-			if (data != null && j >= 0 && j < l.size && update != PrimitiveArrayLeekValue.Update.DIV) {
+			if (data != null && j >= 0 && j < l.size) {
 				mOperations += 2;
 				long previous = data[j];
 				long result = data[j] = array_int_combine(update, previous, x);
@@ -3763,8 +3763,7 @@ public abstract class AI {
 		if (a instanceof LongArrayLeekValue l) {
 			var data = l.data;
 			int j = (int) i;
-			// DIV (division entière) n'est jamais émise : laissée au chemin lent, qui la refuse
-			if (data != null && j >= 0 && j < l.size && update != PrimitiveArrayLeekValue.Update.DIV) {
+			if (data != null && j >= 0 && j < l.size) {
 				mOperations += 2;
 				return data[j] = array_int_combine(update, data[j], x);
 			}
@@ -4061,6 +4060,8 @@ public abstract class AI {
 	 * l'ordinal n'est pas une constante pour lui) et ne garde que l'opération du site d'appel.
 	 */
 	public static long array_int_combine(PrimitiveArrayLeekValue.Update update, long previous, long x) {
+		// Division entière : jamais émise (cf LeekArrayAccess.primitiveUpdate)
+		if (update == PrimitiveArrayLeekValue.Update.DIV) throw new IllegalArgumentException();
 		return update == PrimitiveArrayLeekValue.Update.SUB || update == PrimitiveArrayLeekValue.Update.DEC || update == PrimitiveArrayLeekValue.Update.PRE_DEC ? previous - x
 			: update == PrimitiveArrayLeekValue.Update.MUL ? previous * x : previous + x;
 	}

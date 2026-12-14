@@ -108,7 +108,7 @@ public class TestPrimitiveArray {
 			typed.play(pollute);
 			if (!plain.log.toString().equals(typed.log.toString())) {
 				// La première ligne qui diffère : les journaux complets sont longs
-				var a = plain.log.toString().split("\n"); var b = typed.log.toString().split("\n");
+				var a = plain.log.toString().split("\n", -1); var b = typed.log.toString().split("\n", -1);
 				for (int k = 0; k < Math.min(a.length, b.length); k++) {
 					if (!a[k].equals(b[k])) assertEquals(a[k], b[k], "graine " + seed + ", pas " + k);
 				}
