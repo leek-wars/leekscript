@@ -2,7 +2,7 @@
 const W = 50;
 const H = 50;
 const PAIRS = 8000;
-const INF = 1000000000;
+const INF_COST = 1000000000;
 
 function heapPush(array &$heap, int $size, int $key): int {
 	$i = $size;
@@ -44,7 +44,7 @@ function heuristic(int $c, int $goal): int {
 
 function astar(array $grid, array &$g, array &$closed, array &$heap, int $start, int $goal): int {
 	for ($i = 0; $i < W * H; $i++) {
-		$g[$i] = INF;
+		$g[$i] = INF_COST;
 		$closed[$i] = 0;
 	}
 	$size = 0;
@@ -92,28 +92,48 @@ function astar(array $grid, array &$g, array &$closed, array &$heap, int $start,
 	return -1;
 }
 
-$seed = 42;
-$grid = [];
-$g = [];
-$closed = [];
-$heap = [];
-for ($i = 0; $i < W * H; $i++) {
-	$seed = $seed * 48271 % 2147483647;
-	$grid[] = $seed % 100 < 20 ? 1 : 0;
-	$g[] = INF;
-	$closed[] = 0;
+function run() {
+	$seed = 42;
+	$grid = [];
+	$g = [];
+	$closed = [];
+	$heap = [];
+	for ($i = 0; $i < W * H; $i++) {
+		$seed = $seed * 48271 % 2147483647;
+		$grid[] = $seed % 100 < 20 ? 1 : 0;
+		$g[] = INF_COST;
+		$closed[] = 0;
+	}
+	for ($i = 0; $i < 4 * W * H; $i++) {
+		$heap[] = 0;
+	}
+	$total = 0;
+	for ($p = 0; $p < PAIRS; $p++) {
+		$seed = $seed * 48271 % 2147483647;
+		$start = $seed % (W * H);
+		$seed = $seed * 48271 % 2147483647;
+		$goal = $seed % (W * H);
+		if ($grid[$start] == 0 && $grid[$goal] == 0) {
+			$total += astar($grid, $g, $closed, $heap, $start, $goal);
+		}
+	}
+	return $total;
 }
-for ($i = 0; $i < 4 * W * H; $i++) {
-	$heap[] = 0;
-}
-$total = 0;
-for ($p = 0; $p < PAIRS; $p++) {
-	$seed = $seed * 48271 % 2147483647;
-	$start = $seed % (W * H);
-	$seed = $seed * 48271 % 2147483647;
-	$goal = $seed % (W * H);
-	if ($grid[$start] == 0 && $grid[$goal] == 0) {
-		$total += astar($grid, $g, $closed, $heap, $start, $goal);
+
+// Lanceur du banc : LSBENCH_RUNS appels de run() dans le même processus, chacun chronométré (temps en ns sur stderr)
+$runs = max(1, (int) (getenv('LSBENCH_RUNS') ?: 1));
+$times = [];
+$first = null;
+for ($k = 0; $k < $runs; $k++) {
+	$t = hrtime(true);
+	$r = run();
+	$times[] = hrtime(true) - $t;
+	if ($k == 0) {
+		$first = $r;
+	} elseif ($r !== $first) {
+		fwrite(STDERR, "résultat différent à l'appel " . ($k + 1) . " : $r au lieu de $first\n");
+		exit(1);
 	}
 }
-echo $total, "\n";
+echo $first, "\n";
+fwrite(STDERR, json_encode(['times_ns' => $times]) . "\n");

@@ -1,0 +1,7 @@
+// Fibonacci récursif : des millions d'appels de fonction et de l'arithmétique entière.
+// Version typée : paramètre et retour typés, comme la version Java.
+function fib(integer n) => integer {
+	if (n < 2) return n
+	return fib(n - 1) + fib(n - 2)
+}
+return fib(37)

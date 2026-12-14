@@ -54,20 +54,40 @@ function bfs(grid, dist, queue, start) {
 	return total;
 }
 
-let seed = 42;
-const grid = [];
-const dist = [];
-const queue = [];
-for (let i = 0; i < W * H; i++) {
-	seed = seed * 48271 % 2147483647;
-	grid.push(seed % 100 < 20 ? 1 : 0);
-	dist.push(-1);
-	queue.push(0);
+function run() {
+	let seed = 42;
+	const grid = [];
+	const dist = [];
+	const queue = [];
+	for (let i = 0; i < W * H; i++) {
+		seed = seed * 48271 % 2147483647;
+		grid.push(seed % 100 < 20 ? 1 : 0);
+		dist.push(-1);
+		queue.push(0);
+	}
+	let total = 0;
+	for (let s = 0; s < W * H; s += 2) {
+		if (grid[s] === 0) {
+			total += bfs(grid, dist, queue, s);
+		}
+	}
+	return total;
 }
-let total = 0;
-for (let s = 0; s < W * H; s += 2) {
-	if (grid[s] === 0) {
-		total += bfs(grid, dist, queue, s);
+
+// Lanceur du banc : LSBENCH_RUNS appels de run() dans le même processus, chacun chronométré (temps en ns sur stderr)
+const runs = Number(process.env.LSBENCH_RUNS) || 1;
+const times = [];
+let result;
+for (let k = 0; k < runs; k++) {
+	const t = process.hrtime.bigint();
+	const r = run();
+	times.push(Number(process.hrtime.bigint() - t));
+	if (k === 0) {
+		result = r;
+	} else if (r !== result) {
+		console.error("run() a rendu " + r + " au lieu de " + result);
+		process.exit(1);
 	}
 }
-console.log(total);
+console.log(result);
+console.error(JSON.stringify({ times_ns: times }));

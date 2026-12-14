@@ -10,6 +10,8 @@ const vxs = [0.0, 1.66007664274403694e-03 * DAYS_PER_YEAR, -2.76742510726862411e
 const vys = [0.0, 7.69901118419740425e-03 * DAYS_PER_YEAR, 4.99852801234917238e-03 * DAYS_PER_YEAR, 2.37847173959480950e-03 * DAYS_PER_YEAR, 1.62824170038242295e-03 * DAYS_PER_YEAR];
 const vzs = [0.0, -6.90460016972063023e-05 * DAYS_PER_YEAR, 2.30417297573763929e-05 * DAYS_PER_YEAR, -2.96589568540237556e-05 * DAYS_PER_YEAR, -9.51592254519715870e-05 * DAYS_PER_YEAR];
 const masses = [SOLAR_MASS, 9.54791938424326609e-04 * SOLAR_MASS, 2.85885980666130812e-04 * SOLAR_MASS, 4.36624404335156298e-05 * SOLAR_MASS, 5.15138902046611451e-05 * SOLAR_MASS];
+// Valeurs de départ, recopiées au début de run() : la mesure à chaud l'appelle plusieurs fois
+const START = [xs, ys, zs, vxs, vys, vzs].map(a => a.slice());
 
 function offsetMomentum() {
 	let px = 0.0, py = 0.0, pz = 0.0;
@@ -62,9 +64,30 @@ function advance(dt) {
 	}
 }
 
-offsetMomentum();
-for (let s = 0; s < 500000; s++) {
-	advance(0.01);
+function run() {
+	[xs, ys, zs, vxs, vys, vzs].forEach((a, k) => { for (let i = 0; i < N; i++) a[i] = START[k][i]; });
+	offsetMomentum();
+	for (let s = 0; s < 500000; s++) {
+		advance(0.01);
+	}
+	const e1 = energy();
+	return Math.floor(-e1 * 1e12);
 }
-const e1 = energy();
-console.log(Math.floor(-e1 * 1e12));
+
+// Lanceur du banc : LSBENCH_RUNS appels de run() dans le même processus, chacun chronométré (temps en ns sur stderr)
+const runs = Number(process.env.LSBENCH_RUNS) || 1;
+const times = [];
+let result;
+for (let k = 0; k < runs; k++) {
+	const t = process.hrtime.bigint();
+	const r = run();
+	times.push(Number(process.hrtime.bigint() - t));
+	if (k === 0) {
+		result = r;
+	} else if (r !== result) {
+		console.error("run() a rendu " + r + " au lieu de " + result);
+		process.exit(1);
+	}
+}
+console.log(result);
+console.error(JSON.stringify({ times_ns: times }));

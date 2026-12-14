@@ -91,28 +91,48 @@ function astar(grid, g, closed, heap, start, goal) {
 	return -1;
 }
 
-let seed = 42;
-const grid = [];
-const g = [];
-const closed = [];
-const heap = [];
-for (let i = 0; i < W * H; i++) {
-	seed = seed * 48271 % 2147483647;
-	grid.push(seed % 100 < 20 ? 1 : 0);
-	g.push(INF);
-	closed.push(0);
+function run() {
+	let seed = 42;
+	const grid = [];
+	const g = [];
+	const closed = [];
+	const heap = [];
+	for (let i = 0; i < W * H; i++) {
+		seed = seed * 48271 % 2147483647;
+		grid.push(seed % 100 < 20 ? 1 : 0);
+		g.push(INF);
+		closed.push(0);
+	}
+	for (let i = 0; i < 4 * W * H; i++) {
+		heap.push(0);
+	}
+	let total = 0;
+	for (let p = 0; p < PAIRS; p++) {
+		seed = seed * 48271 % 2147483647;
+		const start = seed % (W * H);
+		seed = seed * 48271 % 2147483647;
+		const goal = seed % (W * H);
+		if (grid[start] === 0 && grid[goal] === 0) {
+			total += astar(grid, g, closed, heap, start, goal);
+		}
+	}
+	return total;
 }
-for (let i = 0; i < 4 * W * H; i++) {
-	heap.push(0);
-}
-let total = 0;
-for (let p = 0; p < PAIRS; p++) {
-	seed = seed * 48271 % 2147483647;
-	const start = seed % (W * H);
-	seed = seed * 48271 % 2147483647;
-	const goal = seed % (W * H);
-	if (grid[start] === 0 && grid[goal] === 0) {
-		total += astar(grid, g, closed, heap, start, goal);
+
+// Lanceur du banc : LSBENCH_RUNS appels de run() dans le même processus, chacun chronométré (temps en ns sur stderr)
+const runs = Number(process.env.LSBENCH_RUNS) || 1;
+const times = [];
+let result;
+for (let k = 0; k < runs; k++) {
+	const t = process.hrtime.bigint();
+	const r = run();
+	times.push(Number(process.hrtime.bigint() - t));
+	if (k === 0) {
+		result = r;
+	} else if (r !== result) {
+		console.error("run() a rendu " + r + " au lieu de " + result);
+		process.exit(1);
 	}
 }
-console.log(total);
+console.log(result);
+console.error(JSON.stringify({ times_ns: times }));

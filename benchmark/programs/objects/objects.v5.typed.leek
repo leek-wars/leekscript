@@ -1,0 +1,47 @@
+// Objets : une classe Vec2, des milliers d'instances créées à chaque pas et beaucoup d'appels de méthodes.
+// Mesure la création d'objets, l'accès aux champs et l'appel de méthode (classes : v2 et plus).
+// Version typée : champs et paramètres typés, comme la version Java.
+class Vec2 {
+	real x = 0
+	real y = 0
+	constructor(real x, real y) {
+		this.x = x
+		this.y = y
+	}
+	Vec2 add(Vec2 o) {
+		return new Vec2(this.x + o.x, this.y + o.y)
+	}
+	Vec2 scale(real k) {
+		return new Vec2(this.x * k, this.y * k)
+	}
+	real length() {
+		return Math.sqrt(this.x * this.x + this.y * this.y)
+	}
+}
+
+integer n = 1000
+integer steps = 3000
+integer seed = 42
+Array<Vec2> positions = []
+Array<Vec2> velocities = []
+for (integer i = 0; i < n; i++) {
+	positions.push(new Vec2(i % 10, i \ 10))
+	seed = seed * 48271 % 2147483647
+	real vx = (seed % 2001 - 1000) / 1000
+	seed = seed * 48271 % 2147483647
+	real vy = (seed % 2001 - 1000) / 1000
+	velocities.push(new Vec2(vx, vy))
+}
+for (integer s = 0; s < steps; s++) {
+	for (integer i = 0; i < n; i++) {
+		positions[i] = positions[i].add(velocities[i].scale(0.5))
+		if (positions[i].length() > 100) {
+			velocities[i] = velocities[i].scale(-1)
+		}
+	}
+}
+real total = 0.0
+for (integer i = 0; i < n; i++) {
+	total += positions[i].length()
+}
+return Math.floor(total * 1000)

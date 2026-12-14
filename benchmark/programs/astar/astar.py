@@ -1,3 +1,8 @@
+import json
+import os
+import sys
+import time
+
 W = 50
 H = 50
 PAIRS = 8000
@@ -86,25 +91,43 @@ def astar(grid, g, closed, heap, start, goal):
     return -1
 
 
-seed = 42
-grid = []
-g = []
-closed = []
-heap = []
-for i in range(W * H):
-    seed = seed * 48271 % 2147483647
-    grid.append(1 if seed % 100 < 20 else 0)
-    g.append(INF)
-    closed.append(0)
-for i in range(4 * W * H):
-    heap.append(0)
+def run():
+    seed = 42
+    grid = []
+    g = []
+    closed = []
+    heap = []
+    for i in range(W * H):
+        seed = seed * 48271 % 2147483647
+        grid.append(1 if seed % 100 < 20 else 0)
+        g.append(INF)
+        closed.append(0)
+    for i in range(4 * W * H):
+        heap.append(0)
 
-total = 0
-for p in range(PAIRS):
-    seed = seed * 48271 % 2147483647
-    start = seed % (W * H)
-    seed = seed * 48271 % 2147483647
-    goal = seed % (W * H)
-    if grid[start] == 0 and grid[goal] == 0:
-        total += astar(grid, g, closed, heap, start, goal)
-print(total)
+    total = 0
+    for p in range(PAIRS):
+        seed = seed * 48271 % 2147483647
+        start = seed % (W * H)
+        seed = seed * 48271 % 2147483647
+        goal = seed % (W * H)
+        if grid[start] == 0 and grid[goal] == 0:
+            total += astar(grid, g, closed, heap, start, goal)
+    return total
+
+
+# Lanceur du banc : LSBENCH_RUNS appels de run() dans le même processus, chacun chronométré (temps en ns sur stderr)
+runs = int(os.environ.get('LSBENCH_RUNS') or 1)
+times = []
+result = None
+for _ in range(runs):
+    t = time.perf_counter_ns()
+    r = run()
+    times.append(time.perf_counter_ns() - t)
+    if result is None:
+        result = r
+    elif r != result:
+        print('run() a rendu ' + str(r) + ' au lieu de ' + str(result), file=sys.stderr)
+        sys.exit(1)
+print(result)
+print(json.dumps({'times_ns': times}), file=sys.stderr)

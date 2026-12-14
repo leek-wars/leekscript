@@ -9,15 +9,36 @@ local function check(n)
 end
 
 local minDepth, maxDepth = 4, 16
-local total = check(make(maxDepth + 1))
-local longLived = make(maxDepth)
-for d = minDepth, maxDepth, 2 do
-	local iterations = 1 << (maxDepth - d + minDepth)
-	local c = 0
-	for i = 1, iterations do
-		c = c + check(make(d))
+local function run()
+	local total = check(make(maxDepth + 1))
+	local longLived = make(maxDepth)
+	for d = minDepth, maxDepth, 2 do
+		local iterations = 1 << (maxDepth - d + minDepth)
+		local c = 0
+		for i = 1, iterations do
+			c = c + check(make(d))
+		end
+		total = total + c
 	end
-	total = total + c
+	total = total + check(longLived)
+	return total
 end
-total = total + check(longLived)
-print(total)
+
+-- Lanceur du banc : LSBENCH_RUNS appels de run() dans le même processus, chacun chronométré (os.clock : temps processeur, la bibliothèque standard n'a pas d'horloge monotone)
+local runs = tonumber(os.getenv("LSBENCH_RUNS")) or 1
+local times = {}
+local result
+for k = 1, runs do
+	local t0 = os.clock()
+	local r = run()
+	local dt = os.clock() - t0
+	times[k] = string.format("%d", math.floor(dt * 1e9 + 0.5))
+	if k == 1 then
+		result = r
+	elseif r ~= result then
+		io.stderr:write("résultat différent à l'appel " .. k .. "\n")
+		os.exit(1)
+	end
+end
+print(result)
+io.stderr:write('{"times_ns":[', table.concat(times, ","), ']}\n')

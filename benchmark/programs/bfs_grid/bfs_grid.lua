@@ -55,20 +55,41 @@ local function bfs(grid, dist, queue, start)
 	return total
 end
 
-local seed = 42
-local grid = {}
-local dist = {}
-local queue = {}
-for i = 1, W * H do
-	seed = seed * 48271 % 2147483647
-	grid[i] = (seed % 100 < 20) and 1 or 0
-	dist[i] = -1
-	queue[i] = 0
+local function run()
+	local seed = 42
+	local grid = {}
+	local dist = {}
+	local queue = {}
+	for i = 1, W * H do
+		seed = seed * 48271 % 2147483647
+		grid[i] = (seed % 100 < 20) and 1 or 0
+		dist[i] = -1
+		queue[i] = 0
+	end
+	local total = 0
+	for s = 0, W * H - 1, 2 do
+		if grid[s + 1] == 0 then
+			total = total + bfs(grid, dist, queue, s)
+		end
+	end
+	return total
 end
-local total = 0
-for s = 0, W * H - 1, 2 do
-	if grid[s + 1] == 0 then
-		total = total + bfs(grid, dist, queue, s)
+
+-- Lanceur du banc : LSBENCH_RUNS appels de run() dans le même processus, chacun chronométré (os.clock : temps processeur, la bibliothèque standard n'a pas d'horloge monotone)
+local runs = tonumber(os.getenv("LSBENCH_RUNS")) or 1
+local times = {}
+local result
+for k = 1, runs do
+	local t0 = os.clock()
+	local r = run()
+	local dt = os.clock() - t0
+	times[k] = string.format("%d", math.floor(dt * 1e9 + 0.5))
+	if k == 1 then
+		result = r
+	elseif r ~= result then
+		io.stderr:write("résultat différent à l'appel " .. k .. "\n")
+		os.exit(1)
 	end
 end
-print(total)
+print(result)
+io.stderr:write('{"times_ns":[', table.concat(times, ","), ']}\n')

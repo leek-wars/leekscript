@@ -35,19 +35,39 @@ function multAtAv($v) {
 	return multAtv(multAv($v));
 }
 
-$u = [];
-for ($i = 0; $i < N; $i++) {
-	$u[] = 1.0;
+function run() {
+	$u = [];
+	for ($i = 0; $i < N; $i++) {
+		$u[] = 1.0;
+	}
+	$v = [];
+	for ($k = 0; $k < 10; $k++) {
+		$v = multAtAv($u);
+		$u = multAtAv($v);
+	}
+	$vBv = 0.0;
+	$vv = 0.0;
+	for ($i = 0; $i < N; $i++) {
+		$vBv += $u[$i] * $v[$i];
+		$vv += $v[$i] * $v[$i];
+	}
+	return (int) floor(sqrt($vBv / $vv) * 1e12);
 }
-$v = [];
-for ($k = 0; $k < 10; $k++) {
-	$v = multAtAv($u);
-	$u = multAtAv($v);
+
+// Lanceur du banc : LSBENCH_RUNS appels de run() dans le même processus, chacun chronométré (temps en ns sur stderr)
+$runs = max(1, (int) (getenv('LSBENCH_RUNS') ?: 1));
+$times = [];
+$first = null;
+for ($k = 0; $k < $runs; $k++) {
+	$t = hrtime(true);
+	$r = run();
+	$times[] = hrtime(true) - $t;
+	if ($k == 0) {
+		$first = $r;
+	} elseif ($r !== $first) {
+		fwrite(STDERR, "résultat différent à l'appel " . ($k + 1) . " : $r au lieu de $first\n");
+		exit(1);
+	}
 }
-$vBv = 0.0;
-$vv = 0.0;
-for ($i = 0; $i < N; $i++) {
-	$vBv += $u[$i] * $v[$i];
-	$vv += $v[$i] * $v[$i];
-}
-echo (int) floor(sqrt($vBv / $vv) * 1e12), "\n";
+echo $first, "\n";
+fwrite(STDERR, json_encode(['times_ns' => $times]) . "\n");

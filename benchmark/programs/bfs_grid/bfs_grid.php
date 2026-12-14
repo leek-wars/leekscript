@@ -55,20 +55,40 @@ function bfs(array $grid, array &$dist, array &$queue, int $start): int {
 	return $total;
 }
 
-$seed = 42;
-$grid = [];
-$dist = [];
-$queue = [];
-for ($i = 0; $i < W * H; $i++) {
-	$seed = $seed * 48271 % 2147483647;
-	$grid[] = $seed % 100 < 20 ? 1 : 0;
-	$dist[] = -1;
-	$queue[] = 0;
+function run() {
+	$seed = 42;
+	$grid = [];
+	$dist = [];
+	$queue = [];
+	for ($i = 0; $i < W * H; $i++) {
+		$seed = $seed * 48271 % 2147483647;
+		$grid[] = $seed % 100 < 20 ? 1 : 0;
+		$dist[] = -1;
+		$queue[] = 0;
+	}
+	$total = 0;
+	for ($s = 0; $s < W * H; $s += 2) {
+		if ($grid[$s] == 0) {
+			$total += bfs($grid, $dist, $queue, $s);
+		}
+	}
+	return $total;
 }
-$total = 0;
-for ($s = 0; $s < W * H; $s += 2) {
-	if ($grid[$s] == 0) {
-		$total += bfs($grid, $dist, $queue, $s);
+
+// Lanceur du banc : LSBENCH_RUNS appels de run() dans le même processus, chacun chronométré (temps en ns sur stderr)
+$runs = max(1, (int) (getenv('LSBENCH_RUNS') ?: 1));
+$times = [];
+$first = null;
+for ($k = 0; $k < $runs; $k++) {
+	$t = hrtime(true);
+	$r = run();
+	$times[] = hrtime(true) - $t;
+	if ($k == 0) {
+		$first = $r;
+	} elseif ($r !== $first) {
+		fwrite(STDERR, "résultat différent à l'appel " . ($k + 1) . " : $r au lieu de $first\n");
+		exit(1);
 	}
 }
-echo $total, "\n";
+echo $first, "\n";
+fwrite(STDERR, json_encode(['times_ns' => $times]) . "\n");

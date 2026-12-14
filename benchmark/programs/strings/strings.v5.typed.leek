@@ -1,0 +1,35 @@
+// Chaînes : nombres convertis en texte, join, replace, split, indexOf, concaténation avec +=
+// et parcours caractère par caractère, sur 15 000 tours.
+integer ROUNDS = 15000
+integer seed = 42
+integer total = 0
+for (integer r = 0; r < ROUNDS; r++) {
+	Array<string> parts = []
+	for (integer i = 0; i < 200; i++) {
+		seed = seed * 48271 % 2147483647
+		parts.push("w" + (seed % 1000))
+	}
+	string s = parts.join(",")
+	total += s.length()
+	string s2 = s.replace("w1", "X")
+	total += s2.length()
+	Array<string> pieces = s2.split(",")
+	total += pieces.count()
+	total += s2.indexOf("X5")
+	string acc = ""
+	for (string p in pieces) {
+		if (p.length() > 2) {
+			acc += p
+		}
+	}
+	total += acc.length()
+	integer nines = 0
+	integer len = acc.length()
+	for (integer j = 0; j < len; j++) {
+		if (acc.charAt(j) == "9") {
+			nines++
+		}
+	}
+	total += nines
+}
+return total

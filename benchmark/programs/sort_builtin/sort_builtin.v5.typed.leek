@@ -1,0 +1,16 @@
+// Tri natif du langage : deux millions d'entiers pseudo-aléatoires triés par sort(),
+// puis une somme de contrôle pondérée par la position.
+// Version typée : un Array<integer>, rangé en entiers natifs comme le long[] de la version Java.
+integer n = 2000000
+integer seed = 42
+Array<integer> values = []
+for (integer i = 0; i < n; i++) {
+	seed = seed * 48271 % 2147483647
+	values.push(seed % 1000000)
+}
+values.sort()
+integer checksum = 0
+for (integer i = 0; i < n; i++) {
+	checksum += values[i] * (i % 1000)
+}
+return checksum

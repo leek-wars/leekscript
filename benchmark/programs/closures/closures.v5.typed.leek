@@ -1,0 +1,22 @@
+// Fonctions d'ordre supérieur : arrayMap, arrayFilter et arrayFoldLeft avec des lambdas,
+// dont une fermeture qui capture une variable. Mesure l'appel de fonction anonyme et les tableaux créés.
+function makeAdder(integer k) => Function<integer => integer> {
+	return (integer x) -> x + k
+}
+
+integer n = 10000
+integer iterations = 1500
+integer seed = 42
+Array<integer> data = []
+for (integer i = 0; i < n; i++) {
+	seed = seed * 48271 % 2147483647
+	data.push(seed % 1000)
+}
+integer total = 0
+for (integer it = 0; it < iterations; it++) {
+	Function<integer => integer> add = makeAdder(it)
+	Array<integer> mapped = data.map((integer x) -> add(x) * 3)
+	Array<integer> filtered = mapped.filter((integer x) -> x % 2 == 0)
+	total += filtered.foldLeft((integer acc, integer x) -> acc + x, 0)
+}
+return total

@@ -18,7 +18,8 @@ local function quicksort(a, lo, hi)
 	if i < hi then quicksort(a, i, hi) end
 end
 
-local function run(n)
+local function run()
+	local n = 1000000
 	local a = {}
 	local seed = 42
 	for k = 1, n do
@@ -33,4 +34,21 @@ local function run(n)
 	return s
 end
 
-print(run(1000000))
+-- Lanceur du banc : LSBENCH_RUNS appels de run() dans le même processus, chacun chronométré (os.clock : temps processeur, la bibliothèque standard n'a pas d'horloge monotone)
+local runs = tonumber(os.getenv("LSBENCH_RUNS")) or 1
+local times = {}
+local result
+for k = 1, runs do
+	local t0 = os.clock()
+	local r = run()
+	local dt = os.clock() - t0
+	times[k] = string.format("%d", math.floor(dt * 1e9 + 0.5))
+	if k == 1 then
+		result = r
+	elseif r ~= result then
+		io.stderr:write("résultat différent à l'appel " .. k .. "\n")
+		os.exit(1)
+	end
+end
+print(result)
+io.stderr:write('{"times_ns":[', table.concat(times, ","), ']}\n')

@@ -1,6 +1,6 @@
 public class Main {
 	static final int N = 300;
-	static long seed = 42;
+	static long seed;
 
 	static double nextRandom() {
 		seed = seed * 48271 % 2147483647;
@@ -36,6 +36,7 @@ public class Main {
 	}
 
 	public static void main(String[] args) {
+		seed = 42;
 		double[][] a = randomMatrix();
 		double[][] b = randomMatrix();
 		double[][] c = multiply(a, b);

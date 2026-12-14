@@ -25,17 +25,38 @@ local function makeAdder(k)
 end
 
 local n, iterations = 10000, 1500
-local seed = 42
-local data = {}
-for i = 1, n do
-	seed = seed * 48271 % 2147483647
-	data[i] = seed % 1000
+local function run()
+	local seed = 42
+	local data = {}
+	for i = 1, n do
+		seed = seed * 48271 % 2147483647
+		data[i] = seed % 1000
+	end
+	local total = 0
+	for it = 0, iterations - 1 do
+		local add = makeAdder(it)
+		local mapped = map(data, function(x) return add(x) * 3 end)
+		local filtered = filter(mapped, function(x) return x % 2 == 0 end)
+		total = total + reduce(filtered, function(acc, x) return acc + x end, 0)
+	end
+	return total
 end
-local total = 0
-for it = 0, iterations - 1 do
-	local add = makeAdder(it)
-	local mapped = map(data, function(x) return add(x) * 3 end)
-	local filtered = filter(mapped, function(x) return x % 2 == 0 end)
-	total = total + reduce(filtered, function(acc, x) return acc + x end, 0)
+
+-- Lanceur du banc : LSBENCH_RUNS appels de run() dans le même processus, chacun chronométré (os.clock : temps processeur, la bibliothèque standard n'a pas d'horloge monotone)
+local runs = tonumber(os.getenv("LSBENCH_RUNS")) or 1
+local times = {}
+local result
+for k = 1, runs do
+	local t0 = os.clock()
+	local r = run()
+	local dt = os.clock() - t0
+	times[k] = string.format("%d", math.floor(dt * 1e9 + 0.5))
+	if k == 1 then
+		result = r
+	elseif r ~= result then
+		io.stderr:write("résultat différent à l'appel " .. k .. "\n")
+		os.exit(1)
+	end
 end
-print(total)
+print(result)
+io.stderr:write('{"times_ns":[', table.concat(times, ","), ']}\n')

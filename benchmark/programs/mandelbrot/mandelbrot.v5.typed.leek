@@ -1,0 +1,28 @@
+// Ensemble de Mandelbrot sur une grille : boucles imbriquées et arithmétique flottante pure, sans
+// tableau ni appel de fonction dans la boucle chaude.
+integer W = 600
+integer H = 600
+integer MAX_ITER = 50
+integer inside = 0
+integer total = 0
+for (integer y = 0; y < H; y++) {
+	real ci = 2.0 * y / H - 1.0
+	for (integer x = 0; x < W; x++) {
+		real cr = 2.0 * x / W - 1.5
+		real zr = 0.0
+		real zi = 0.0
+		real tr = 0.0
+		real ti = 0.0
+		integer i = 0
+		while (i < MAX_ITER && tr + ti <= 4.0) {
+			zi = 2.0 * zr * zi + ci
+			zr = tr - ti + cr
+			tr = zr * zr
+			ti = zi * zi
+			i++
+		}
+		total += i
+		if (i == MAX_ITER) inside++
+	}
+}
+return inside * 100000000 + total

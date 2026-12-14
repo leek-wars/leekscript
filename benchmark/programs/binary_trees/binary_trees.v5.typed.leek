@@ -1,0 +1,36 @@
+// Arbres binaires (Benchmarks Game) : alloue des millions de petits nœuds puis les parcourt.
+// Mesure le coût de l'allocation et du ramasse-miettes.
+// Version typée : une classe Node à deux champs typés, comme la version Java.
+class Node {
+	Node | null left = null
+	Node | null right = null
+	constructor(Node | null left, Node | null right) {
+		this.left = left
+		this.right = right
+	}
+}
+
+function make(integer d) => Node {
+	if (d == 0) return new Node(null, null)
+	return new Node(make(d - 1), make(d - 1))
+}
+
+function check(Node n) => integer {
+	if (n.left == null) return 1
+	return 1 + check(n.left) + check(n.right)
+}
+
+integer minDepth = 4
+integer maxDepth = 16
+integer total = check(make(maxDepth + 1))
+Node longLived = make(maxDepth)
+for (integer d = minDepth; d <= maxDepth; d += 2) {
+	integer iterations = 1 << (maxDepth - d + minDepth)
+	integer c = 0
+	for (integer i = 0; i < iterations; i++) {
+		c += check(make(d))
+	}
+	total += c
+}
+total += check(longLived)
+return total

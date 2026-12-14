@@ -93,28 +93,49 @@ local function astar(grid, g, closed, heap, start, goal)
 	return -1
 end
 
-local seed = 42
-local grid = {}
-local g = {}
-local closed = {}
-local heap = {}
-for i = 1, W * H do
-	seed = seed * 48271 % 2147483647
-	grid[i] = (seed % 100 < 20) and 1 or 0
-	g[i] = INF
-	closed[i] = 0
+local function run()
+	local seed = 42
+	local grid = {}
+	local g = {}
+	local closed = {}
+	local heap = {}
+	for i = 1, W * H do
+		seed = seed * 48271 % 2147483647
+		grid[i] = (seed % 100 < 20) and 1 or 0
+		g[i] = INF
+		closed[i] = 0
+	end
+	for i = 1, 4 * W * H do
+		heap[i] = 0
+	end
+	local total = 0
+	for p = 1, PAIRS do
+		seed = seed * 48271 % 2147483647
+		local start = seed % (W * H)
+		seed = seed * 48271 % 2147483647
+		local goal = seed % (W * H)
+		if grid[start + 1] == 0 and grid[goal + 1] == 0 then
+			total = total + astar(grid, g, closed, heap, start, goal)
+		end
+	end
+	return total
 end
-for i = 1, 4 * W * H do
-	heap[i] = 0
-end
-local total = 0
-for p = 1, PAIRS do
-	seed = seed * 48271 % 2147483647
-	local start = seed % (W * H)
-	seed = seed * 48271 % 2147483647
-	local goal = seed % (W * H)
-	if grid[start + 1] == 0 and grid[goal + 1] == 0 then
-		total = total + astar(grid, g, closed, heap, start, goal)
+
+-- Lanceur du banc : LSBENCH_RUNS appels de run() dans le même processus, chacun chronométré (os.clock : temps processeur, la bibliothèque standard n'a pas d'horloge monotone)
+local runs = tonumber(os.getenv("LSBENCH_RUNS")) or 1
+local times = {}
+local result
+for k = 1, runs do
+	local t0 = os.clock()
+	local r = run()
+	local dt = os.clock() - t0
+	times[k] = string.format("%d", math.floor(dt * 1e9 + 0.5))
+	if k == 1 then
+		result = r
+	elseif r ~= result then
+		io.stderr:write("résultat différent à l'appel " .. k .. "\n")
+		os.exit(1)
 	end
 end
-print(total)
+print(result)
+io.stderr:write('{"times_ns":[', table.concat(times, ","), ']}\n')

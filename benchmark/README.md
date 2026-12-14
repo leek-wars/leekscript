@@ -1,7 +1,8 @@
 # Banc de performance : LeekScript contre d'autres langages
 
 Ce banc mesure la vitesse d'exécution de LeekScript sur des programmes variés, écrits à
-l'identique en C++, Rust, Java, JavaScript (Node), Python (CPython et PyPy), PHP et Lua.
+l'identique en C++, Rust, Go, Java, C# (.NET), JavaScript (Node), Python (CPython et PyPy), PHP, Lua,
+LuaJIT et Ruby.
 
 ```bash
 gradle jar                              # construit leekscript.jar
@@ -12,8 +13,9 @@ python3 benchmark/bench.py --check      # vérifie seulement les résultats
 
 Les résultats bruts vont dans `benchmark/results/<machine>-<date>.json`. Un langage dont
 l'outil n'est pas installé est sauté. Les chemins se règlent par variables d'environnement
-(`CXX`, `RUSTC`, `JAVA`, `JAVAC`, `NODE`, `PYTHON`, `PYPY`, `PHP`, `LUA`). `LEEKSCRIPT_JAR` mesure
-un autre `leekscript.jar`, pour comparer deux versions du compilateur.
+(`CXX`, `RUSTC`, `GO`, `JAVA`, `JAVAC`, `DOTNET`, `NODE`, `PYTHON`, `PYPY`, `PHP`, `LUA`, `LUAJIT`, `RUBY`). `LEEKSCRIPT_JAR` mesure
+un autre `leekscript.jar`, pour comparer deux versions du compilateur. `LSBENCH_BUILD` choisit le dossier de
+construction (plusieurs Go : programmes compilés, caches), et `LSBENCH_XMX` le tas maximal des JVM (10 Go par défaut).
 
 ## Les programmes
 
@@ -38,8 +40,10 @@ un autre `leekscript.jar`, pour comparer deux versions du compilateur.
 | `astar` | A* sur grille avec un tas binaire écrit à la main |
 
 Chaque dossier `programs/<nom>/` contient le même algorithme dans chaque langage
-(`<nom>.leek`, `<nom>.cpp`, `<nom>.rs`, `Main.java`, `<nom>.js`, `<nom>.py`, `<nom>.php`, `<nom>.lua`) et
-`expected.txt`, le résultat attendu.
+(`<nom>.leek`, `<nom>.cpp`, `<nom>.rs`, `<nom>.go`, `Main.java`, `Program.cs`, `<nom>.js`, `<nom>.py`,
+`<nom>.php`, `<nom>.lua`, `<nom>.rb`) et `expected.txt`, le résultat attendu. LuaJIT suit Lua 5.1 : il lance le même
+fichier `<nom>.lua`, sauf quand celui-ci utilise ce que la 5.1 n'a pas (division entière `//`, décalage
+`<<`) ; le programme a alors sa version `<nom>.luajit.lua`, à ces seuls changements près.
 
 ## Règles d'écriture
 
@@ -60,21 +64,46 @@ Chaque dossier `programs/<nom>/` contient le même algorithme dans chaque langag
 
 ## Ce qui est mesuré
 
-**Le temps du processus**, du lancement à la fin, médiane de plusieurs lancements. Le
-démarrage de l'interpréteur ou de la JVM est compris. `benchmark/empty/` mesure ce coût fixe
-avec un programme vide.
+**Le temps d'exécution, à chaud et au premier passage**, mesuré dans le processus, sans le démarrage
+de l'interpréteur ou de la machine virtuelle, comme le fait [Are We Fast Yet](https://github.com/smarr/are-we-fast-yet) :
+chaque programme fait son calcul dans une fonction `run()` appelée plusieurs fois dans le même
+processus, et chronomètre lui-même chaque appel avec l'horloge monotone de son langage
+(`LSBENCH_RUNS=n` dans l'environnement ; temps en ns sur la sortie d'erreur, résultat de contrôle sur
+la sortie standard). Deux mesures :
 
-**LeekScript en détail.** `runners/LSBench.java` charge (ou compile) le fichier puis l'exécute,
-et sépare :
+- **à chaud** : le régime établi, médiane des appels après le premier (10 appels par défaut,
+  `--ls-runs`), une fois le code chauffé par le compilateur à la volée (JVM, V8, PyPy, LuaJIT, YJIT,
+  .NET) ; c'est la situation d'une IA de combat, qui joue de nombreux combats sans changer, sa classe
+  compilée restant chargée sur le serveur ;
+- **premier passage** : le premier appel (médiane de plusieurs lancements), ce que voit une IA au
+  premier tour de son premier combat ; il montre la chauffe.
 
-- le **premier passage** : ce que voit une IA au premier tour d'un combat ;
-- les **passages suivants**, JIT de la JVM chaud (médiane de `--ls-runs` passages) ;
-- le nombre d'**opérations** comptées, l'unité de la limite d'un tour de combat.
+Un appel doit refaire exactement le même travail que le précédent : l'état que modifie le calcul
+(graine aléatoire, tableaux de nbody) est remis à son état de départ au début de `run()`. Le programme
+vérifie que chaque appel rend le même résultat. En C++ et en Rust, `run()` est appelée à travers un
+pointeur `volatile` ou `black_box`, pour que le compilateur ne réutilise pas le résultat d'un appel
+précédent. La bibliothèque standard de Lua n'a pas d'horloge monotone précise : ses temps sont ceux du
+processeur (`os.clock`), égaux au temps réel pour un programme qui calcule seul sur un cœur réservé.
+
+Le temps du processus entier (démarrage compris) est relevé aussi, avec un programme vide
+(`benchmark/empty/`) pour connaître le coût du démarrage.
+
+**LeekScript en détail.** `runners/LSBench.java` charge (ou compile) le fichier puis l'exécute
+plusieurs fois (`--runs`), et relève le premier passage, les passages suivants, les octets alloués et
+le nombre d'**opérations** comptées, l'unité de la limite d'un tour de combat.
 
 **Java en détail.** `runners/JavaBench.java` fait de même pour le Java : il charge la classe, puis
-appelle son `main` plusieurs fois dans la même JVM (premier appel, puis appels suivants). Soustraire
-le démarrage d'une JVM vide mesuré à part serait trompeur pour les programmes de quelques dizaines de
-millisecondes, où l'écart entre deux séries de lancements dépasse le temps du programme.
+appelle son `main` plusieurs fois dans la même JVM.
+
+**C# en détail.** `runners/CSBench.cs` fait de même pour le C# (appels de `Program.Main`) : le JIT de
+.NET compile chaque méthode à son premier appel, puis la recompile optimisée quand elle est chaude
+(compilation étagée), comme la JVM.
+Le programme est compilé par `csc`, le compilateur du SDK .NET, en mode optimisé et dans un processus
+neuf, comme `javac` (sans le serveur de compilation qu'utilise `dotnet build`).
+
+**Go.** `go build` compile le programme vers un cache de construction. Chaque construction part d'un
+cache qui ne contient que la bibliothèque standard déjà compilée : le programme est compilé, pas la
+bibliothèque standard, comme avec g++ ou javac.
 
 La compilation est aussi mesurée à part (`runners/LSCompileBench.java`), en bytecode écrit
 directement (`-Dleekscript.bytecode=true`, sans javac) : dans une JVM neuve, puis en régime établi
@@ -91,20 +120,22 @@ réglages par défaut.
 marge que la JVM prend face au débit d'allocation ; `LSBench` relève donc aussi les **octets alloués**
 par le premier passage du programme LeekScript (`allocated_mb`), qui suivent le travail de l'IA.
 
-Huit variantes de LeekScript sont mesurées :
+Dix variantes de LeekScript sont mesurées :
 
-- **v5**, et **v5 strict**, la nouvelle version du langage ; quand elle exige une autre écriture
-  (les fonctions libres sur les tableaux, les chaînes ou les maths y deviennent des méthodes),
-  le programme a sa version `<nom>.v5.leek`, à ces seuls changements près ; en strict, la version
-  `<nom>.v5.strict.leek` déclare aussi les types des tableaux, des champs et des paramètres, comme le
-  fait la version Java ;
+- **v5**, la nouvelle version du langage, en mode normal (non strict), le programme écrit comme le
+  ferait un joueur qui veut du code rapide : `<nom>.v5.typed.leek` déclare les types de toutes ses
+  variables, globales, paramètres, retours, tableaux et champs (`integer i = 0`, `global integer N = 300`,
+  `Array<Array<real>> a = …`). En mode normal, une variable `var` reste dynamique (seuls les compteurs de
+  boucle sont inférés) : écrits partout, les types donnent le même code natif qu'en strict ;
+- **v5 strict**, le même algorithme en mode strict (`<nom>.v5.strict.leek`), où une variable `var` prend
+  le type de sa première valeur ;
 - **v5 sans comptage** et **v5 strict sans comptage** (`--no-counters`) : sans les compteurs
   d'opérations et de RAM qui limitent une IA en combat, pour mesurer le langage seul ;
 - **v4**, la version actuelle ;
 - **v4 strict**, le mode strict, où une variable `var` prend le type de sa première valeur :
   le compilateur produit alors du code sur des nombres natifs au lieu de valeurs génériques ;
-- **v4 sans opérations**, avec le comptage des opérations coupé, pour isoler son coût ;
-- **v1**, la première version du langage, encore utilisée par beaucoup d'IA.
+- **v4 sans comptage** et **v4 strict sans comptage**, comme pour la v5 ;
+- **v1**, la première version du langage, encore utilisée par beaucoup d'IA, et **v1 sans comptage**.
 
 En v4 strict, deux choses changent l'écriture, et seulement elles : un conteneur vide
 (`[]`, `[:]`) doit être déclaré avec son type (`Array<boolean> isPrime = []`), et une
@@ -119,7 +150,11 @@ version stricte est dans `<nom>.strict.leek`, à ces seules lignes près.
   lent sur des entiers que celle du C++).
 
 - Un banc de petits programmes ne dit pas tout d'un langage : il mesure ces programmes-là.
+- Le calcul de chaque programme est dans une fonction, `run()` : ses variables y sont locales, ce qui
+  avantage les langages où une variable globale coûte plus cher qu'une locale (CPython, PHP).
 - Les temps dépendent de la machine ; les rapports entre langages sont plus stables que les
   valeurs absolues. Pour des mesures propres, lancer sur une machine au repos, et épingler
   les cœurs (`taskset -c 0-3 python3 benchmark/bench.py`).
-- C++ est compilé en `-O2` et Rust en `-C opt-level=2`, sans option propre au processeur.
+- C++ est compilé en `-O2` et Rust en `-C opt-level=2`, sans option propre au processeur ; Go et C#
+  gardent les réglages par défaut de leur compilateur et de leur runtime. Ruby est lancé avec son
+  compilateur à la volée YJIT (`ruby --yjit`) quand il l'a : il est alors nommé « Ruby (YJIT) ».

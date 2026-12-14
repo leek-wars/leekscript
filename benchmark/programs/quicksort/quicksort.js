@@ -17,7 +17,8 @@ function quicksort(a, lo, hi) {
 	if (i < hi) quicksort(a, i, hi);
 }
 
-function run(n) {
+function run() {
+	const n = 1000000;
 	const a = [];
 	let seed = 42;
 	for (let k = 0; k < n; k++) {
@@ -32,4 +33,20 @@ function run(n) {
 	return s;
 }
 
-console.log(run(1000000));
+// Lanceur du banc : LSBENCH_RUNS appels de run() dans le même processus, chacun chronométré (temps en ns sur stderr)
+const runs = Number(process.env.LSBENCH_RUNS) || 1;
+const times = [];
+let result;
+for (let k = 0; k < runs; k++) {
+	const t = process.hrtime.bigint();
+	const r = run();
+	times.push(Number(process.hrtime.bigint() - t));
+	if (k === 0) {
+		result = r;
+	} else if (r !== result) {
+		console.error("run() a rendu " + r + " au lieu de " + result);
+		process.exit(1);
+	}
+}
+console.log(result);
+console.error(JSON.stringify({ times_ns: times }));

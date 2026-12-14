@@ -34,13 +34,35 @@ local function multiply(a, b)
 	return c
 end
 
-local a = randomMatrix()
-local b = randomMatrix()
-local c = multiply(a, b)
-local sum = 0.0
-for i = 1, N do
-	for j = 1, N do
-		sum = sum + c[i][j]
+local function run()
+	seed = 42
+	local a = randomMatrix()
+	local b = randomMatrix()
+	local c = multiply(a, b)
+	local sum = 0.0
+	for i = 1, N do
+		for j = 1, N do
+			sum = sum + c[i][j]
+		end
+	end
+	return math.floor(sum * 1e6)
+end
+
+-- Lanceur du banc : LSBENCH_RUNS appels de run() dans le même processus, chacun chronométré (os.clock : temps processeur, la bibliothèque standard n'a pas d'horloge monotone)
+local runs = tonumber(os.getenv("LSBENCH_RUNS")) or 1
+local times = {}
+local result
+for k = 1, runs do
+	local t0 = os.clock()
+	local r = run()
+	local dt = os.clock() - t0
+	times[k] = string.format("%d", math.floor(dt * 1e9 + 0.5))
+	if k == 1 then
+		result = r
+	elseif r ~= result then
+		io.stderr:write("résultat différent à l'appel " .. k .. "\n")
+		os.exit(1)
 	end
 end
-print(math.floor(sum * 1e6))
+print(result)
+io.stderr:write('{"times_ns":[', table.concat(times, ","), ']}\n')

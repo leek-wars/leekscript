@@ -4,10 +4,11 @@ Exporte un résultat de bench.py pour la page LeekScript du site :
 
     python3 benchmark/export_web.py benchmark/results/<machine>-<date>.json > leekscript-bench.json
 
-Pour chaque langage publié : son identifiant, son nom, son facteur par rapport au C++ (moyenne
-géométrique des rapports, programme par programme), et pour chaque programme son temps
-d'exécution en ms (sans le démarrage ; LeekScript et Java : premier passage, mesuré dans le processus). Langages rangés du plus
-rapide au plus lent. Puis les médianes de compilation et de mémoire.
+Pour chaque langage publié : son identifiant, son nom, et deux mesures du temps d'exécution de chaque
+programme en ms, prises dans le processus, sans le démarrage : `times`, à chaud (régime établi, médiane
+des appels après le premier), et `times_first`, au premier appel. Pour chacune, le facteur par rapport au
+C++ (moyenne géométrique des rapports, programme par programme : `factor`, `factor_first`). Langages
+rangés du plus rapide au plus lent à chaud. Puis les médianes de compilation et de mémoire.
 """
 
 import json
@@ -20,20 +21,29 @@ import sys
 LANGUAGES = [
 	{'id': 'cpp', 'name': 'C++', 'key': 'C++'},
 	{'id': 'rust', 'name': 'Rust', 'key': 'Rust'},
+	{'id': 'go', 'name': 'Go', 'key': 'Go'},
 	{'id': 'java', 'name': 'Java', 'key': 'Java'},
+	{'id': 'csharp', 'name': 'C#', 'key': 'C#'},
 	{'id': 'node', 'name': 'JavaScript (Node)', 'key': 'JavaScript (Node)'},
 	{'id': 'pypy', 'name': 'Python (PyPy)', 'key': 'Python (PyPy)'},
 	{'id': 'cpython', 'name': 'Python (CPython)', 'key': 'Python (CPython)'},
 	{'id': 'php', 'name': 'PHP', 'key': 'PHP'},
 	{'id': 'lua', 'name': 'Lua', 'key': 'Lua'},
+	{'id': 'luajit', 'name': 'LuaJIT', 'key': 'LuaJIT'},
+	{'id': 'ruby', 'name': 'Ruby', 'key': 'Ruby'},  # « Ruby (YJIT) » quand il a été lancé avec YJIT
 	{'id': 'ls5', 'name': 'LeekScript 5', 'key': 'LeekScript v5', 'leekscript': True},
 	{'id': 'ls5_strict', 'name': 'LeekScript 5 strict', 'key': 'LeekScript v5 strict', 'leekscript': True},
+	{'id': 'ls4', 'name': 'LeekScript 4', 'key': 'LeekScript v4', 'leekscript': True},
+	{'id': 'ls4_strict', 'name': 'LeekScript 4 strict', 'key': 'LeekScript v4 strict', 'leekscript': True},
 	{'id': 'ls1', 'name': 'LeekScript 1', 'key': 'LeekScript v1', 'leekscript': True},
 	{'id': 'ls5_nc', 'name': 'LeekScript 5', 'key': 'LeekScript v5 sans comptage', 'leekscript': True, 'base': 'ls5'},
 	{'id': 'ls5_strict_nc', 'name': 'LeekScript 5 strict', 'key': 'LeekScript v5 strict sans comptage', 'leekscript': True, 'base': 'ls5_strict'},
+	{'id': 'ls4_nc', 'name': 'LeekScript 4', 'key': 'LeekScript v4 sans comptage', 'leekscript': True, 'base': 'ls4'},
+	{'id': 'ls4_strict_nc', 'name': 'LeekScript 4 strict', 'key': 'LeekScript v4 strict sans comptage', 'leekscript': True, 'base': 'ls4_strict'},
+	{'id': 'ls1_nc', 'name': 'LeekScript 1', 'key': 'LeekScript v1 sans comptage', 'leekscript': True, 'base': 'ls1'},
 ]
 # Compilateurs mesurés à part (un processus par compilation) : identifiant, nom affiché, clé du résultat
-COMPILERS = [('cpp', 'C++ (g++ -O2)', 'C++'), ('rust', 'Rust (rustc -O2)', 'Rust'), ('java', 'Java (javac)', 'Java')]
+COMPILERS = [('cpp', 'C++ (g++ -O2)', 'C++'), ('rust', 'Rust (rustc -O2)', 'Rust'), ('go', 'Go (go build)', 'Go'), ('java', 'Java (javac)', 'Java'), ('csharp', 'C# (csc)', 'C#')]
 
 
 def median(values, scale=1, digits=0):
@@ -55,32 +65,37 @@ def main():
 			return next((r[n] for n in (name, *fallbacks) if n in r), None)
 		return [value(results[p].get(key, {})) for p in programs]
 
-	def execution_ms(program, key):
-		r = results[program].get(key)
-		if 'process_median_s' not in empty.get(key, {}) or not r or 'error' in r:  # pas mesuré, ou en échec
-			return None
-		if 'first_run_s' in r:
-			return r['first_run_s'] * 1000
-		return max(r['process_median_s'] - empty[key]['process_median_s'], 0.001) * 1000
+	def execution_ms(key, name):
+		# Temps de chaque programme en ms ; None : pas mesuré, en échec, ou à chaud impossible
+		return [None if t is None else t * 1000 for t in field(key, name)]
 
-	times = {l['key']: [execution_ms(p, l['key']) for p in programs] for l in LANGUAGES}
-	reference = times['C++']
+	def factor(times, reference):
+		ratios = [t / r for t, r in zip(times, reference) if t and r]
+		return round(math.exp(sum(map(math.log, ratios)) / len(ratios)), 1) if ratios else None
+
+	def rounded(times):
+		# Au dixième de ms sous 10 ms : un programme chaud de quelques ms garde un rapport juste
+		return [None if t is None else round(t, 1) if t < 10 else round(t) for t in times]
+
+	cpp_warm, cpp_first = execution_ms('C++', 'warm_median_s'), execution_ms('C++', 'first_run_s')
+	ruby_yjit = data['meta'].get('ruby_yjit')
 	languages = []
 	for l in LANGUAGES:
-		ratios = [t / r for t, r in zip(times[l['key']], reference) if t and r]
-		if not ratios:  # pas mesuré
+		warm, first = execution_ms(l['key'], 'warm_median_s'), execution_ms(l['key'], 'first_run_s')
+		f, f_first = factor(warm, cpp_warm), factor(first, cpp_first)
+		if f is None and f_first is None:  # pas mesuré
 			continue
 		entry = {
-			'id': l['id'], 'name': l['name'], 'leekscript': l.get('leekscript', False), 'counters': 'base' not in l,
-			'factor': round(math.exp(sum(map(math.log, ratios)) / len(ratios)), 1),
-			'times': [None if t is None else round(t) for t in times[l['key']]],
+			'id': l['id'], 'name': 'Ruby (YJIT)' if l['id'] == 'ruby' and ruby_yjit else l['name'],
+			'leekscript': l.get('leekscript', False), 'counters': 'base' not in l,
+			'factor': f, 'factor_first': f_first, 'times': rounded(warm), 'times_first': rounded(first),
 		}
 		if 'base' in l:
 			entry['base'] = l['base']
 		languages.append(entry)
-	languages.sort(key=lambda language: language['factor'])
+	languages.sort(key=lambda language: language['factor'] or math.inf)
 
-	# Compilation, médiane sur les programmes, en ms : g++, rustc et javac, et LeekScript 5 en bytecode direct,
+	# Compilation, médiane sur les programmes, en ms : g++, rustc, go build, javac et csc, et LeekScript 5 en bytecode direct,
 	# d'abord dans une JVM neuve (son étape de construction), puis avec un compilateur déjà chargé et chauffé
 	# (des IA compilées à la chaîne). Chaque entrée porte son nom (`name`) ou la clé de traduction de la page.
 	compilation = [{'id': id, 'name': name, 'ms': median(field(key, 'build_s'), 1000)} for id, name, key in COMPILERS] + [
@@ -104,6 +119,7 @@ def main():
 		'memory_baseline': round(empty.get('LeekScript v5', {}).get('rss_mb') or 0) or None,
 		'cpu': meta['cpu'],
 		'runs': meta['runs'],
+		'warm_runs': meta.get('ls_runs'),  # appels par processus pour la mesure à chaud
 	}, sys.stdout, ensure_ascii=False, indent='\t')
 	print()
 
