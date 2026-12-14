@@ -46,9 +46,12 @@ PROGRAMS = os.path.join(HERE, 'programs')
 BUILD = os.path.join(os.environ.get('TMPDIR', '/tmp'), 'lsbench-build')
 JAR = os.environ.get('LEEKSCRIPT_JAR') or os.path.join(ROOT, 'leekscript.jar')
 RUNNER = os.path.join(BUILD, 'runner')
-# Réglages de la JVM pour le LeekScript : bytecode écrit directement (sans javac) et en-têtes d'objet
-# compacts (8 octets au lieu de 12 par objet). Les autres langages gardent leurs réglages par défaut.
-LS_JVM = ['-XX:+UseCompactObjectHeaders', '-Dleekscript.bytecode=true']
+# Réglages de la JVM pour le LeekScript : bytecode écrit directement (sans javac), en-têtes d'objet
+# compacts (8 octets au lieu de 12 par objet) et accès aux tableaux natifs (AI.array_*, AIModule.array_*) inlinés
+# par C2, même dans une boucle sans profil (après une boucle compilée en OSR). Les autres langages gardent
+# leurs réglages par défaut.
+LS_JVM = ['-XX:+UseCompactObjectHeaders', '-Dleekscript.bytecode=true',
+	'-XX:CompileCommand=quiet', '-XX:CompileCommand=inline,leekscript.runner.AI*::array_*']
 PEAK_RSS = os.path.join(RUNNER, 'peak_rss')
 
 
