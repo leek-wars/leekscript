@@ -1,7 +1,7 @@
 # Banc de performance : LeekScript contre d'autres langages
 
 Ce banc mesure la vitesse d'exécution de LeekScript sur des programmes variés, écrits à
-l'identique en C++, Rust, Go, Java, C# (.NET), JavaScript (Node), Python (CPython et PyPy), PHP, Lua,
+l'identique en C++, Rust, Go, Java, C# (.NET), JavaScript (Node et Bun), Python (CPython et PyPy), PHP, Lua,
 LuaJIT et Ruby.
 
 ```bash
@@ -13,7 +13,7 @@ python3 benchmark/bench.py --check      # vérifie seulement les résultats
 
 Les résultats bruts vont dans `benchmark/results/<machine>-<date>.json`. Un langage dont
 l'outil n'est pas installé est sauté. Les chemins se règlent par variables d'environnement
-(`CXX`, `RUSTC`, `GO`, `JAVA`, `JAVAC`, `DOTNET`, `NODE`, `PYTHON`, `PYPY`, `PHP`, `LUA`, `LUAJIT`, `RUBY`). `LEEKSCRIPT_JAR` mesure
+(`CXX`, `RUSTC`, `GO`, `JAVA`, `JAVAC`, `DOTNET`, `NODE`, `BUN`, `PYTHON`, `PYPY`, `PHP`, `LUA`, `LUAJIT`, `RUBY`). `LEEKSCRIPT_JAR` mesure
 un autre `leekscript.jar`, pour comparer deux versions du compilateur. `LSBENCH_BUILD` choisit le dossier de
 construction (plusieurs Go : programmes compilés, caches), et `LSBENCH_XMX` le tas maximal des JVM (10 Go par défaut).
 

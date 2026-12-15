@@ -25,6 +25,7 @@ LANGUAGES = [
 	{'id': 'java', 'name': 'Java', 'key': 'Java'},
 	{'id': 'csharp', 'name': 'C#', 'key': 'C#'},
 	{'id': 'node', 'name': 'JavaScript (Node)', 'key': 'JavaScript (Node)'},
+	{'id': 'bun', 'name': 'JavaScript (Bun)', 'key': 'JavaScript (Bun)'},
 	{'id': 'pypy', 'name': 'Python (PyPy)', 'key': 'Python (PyPy)'},
 	{'id': 'cpython', 'name': 'Python (CPython)', 'key': 'Python (CPython)'},
 	{'id': 'php', 'name': 'PHP', 'key': 'PHP'},

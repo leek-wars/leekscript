@@ -73,6 +73,7 @@ TOOLS = {
 	'java': tool('java', 'JAVA'),
 	'javac': tool('javac', 'JAVAC'),
 	'node': tool('node', 'NODE'),
+	'bun': tool('bun', 'BUN'),
 	'python': tool('python3', 'PYTHON'),
 	'pypy': tool('pypy3', 'PYPY'),
 	'php': tool('php', 'PHP'),
@@ -146,6 +147,9 @@ def languages(name, d):
 		langs['C#'] = Lang('Program.cs', CSC + [f'-out:{b}/{name}_cs.dll', f'{d}/Program.cs'], [TOOLS['dotnet'], os.path.join(RUNNER, 'CSBench.dll'), f'{b}/{name}_cs.dll', '--json'])
 	if TOOLS['node']:
 		langs['JavaScript (Node)'] = Lang(f'{name}.js', None, [TOOLS['node'], f'{d}/{name}.js'])
+	if TOOLS['bun']:
+		# Bun : les mêmes programmes JavaScript, sur le moteur JavaScriptCore
+		langs['JavaScript (Bun)'] = Lang(f'{name}.js', None, [TOOLS['bun'], f'{d}/{name}.js'])
 	if TOOLS['python']:
 		langs['Python (CPython)'] = Lang(f'{name}.py', None, [TOOLS['python'], f'{d}/{name}.py'])
 	if TOOLS['pypy']:
