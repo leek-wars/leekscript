@@ -815,10 +815,10 @@ public class ClassDeclarationInstruction extends LeekInstruction implements leek
 			if (outer != null) writer.addLine(outer + ".super();");
 		}
 		// Le coût de base de l'instance une seule fois, par la classe racine (une classe interne
-		// parente, comme Array, compte le sien dans son constructeur)
+		// parente, comme Array, compte le sien dans son constructeur). En v5, suivi par échantillonnage
 		int ram = (parent == null ? AI.INSTANCE_BASE_RAM : 0) + 2 * fieldVariables.size();
 		if (ram > 0) {
-			writer.addLine("allocateRAM(this, " + ram + ");");
+			writer.addLine(instanceRAMMethod(mainblock) + "(this, " + ram + ");");
 		}
 		for (var field : fields.entrySet()) {
 			Expression expr = field.getValue().expression;
@@ -1663,7 +1663,7 @@ public class ClassDeclarationInstruction extends LeekInstruction implements leek
 				var superCtor = Resolver.constructor(superClass, List.of(bytecodeSuperOuter(writer, cb)));
 				cb.invokespecial(superDesc, ConstantDescs.INIT_NAME, BytecodeWriter.methodDesc(superCtor));
 				int ram = (parent == null ? AI.INSTANCE_BASE_RAM : 0) + 2 * fieldVariables.size();
-				if (ram > 0) writer.emitStatement(JExpr.call("allocateRAM", new JExpr.This(), JExpr.of(ram)));
+				if (ram > 0) writer.emitStatement(JExpr.call(instanceRAMMethod(mainblock), new JExpr.This(), JExpr.of(ram)));
 				int i = 0;
 				for (var field : fields.entrySet()) {
 					var slot = fieldVars.get(i++);
@@ -1947,6 +1947,11 @@ public class ClassDeclarationInstruction extends LeekInstruction implements leek
 		});
 		mainblock.getWordCompiler().setCurrentClass(null);
 		mainblock.getWordCompiler().setCurrentBlock(null);
+	}
+
+	/** Méthode de l'IA qui compte la RAM d'une instance : échantillonnée en v5 (cf AI#allocateInstanceRAM). */
+	private static String instanceRAMMethod(MainLeekBlock mainblock) {
+		return mainblock.getVersion() >= 5 ? "allocateInstanceRAM" : "allocateRAM";
 	}
 
 	private void writeFields(MainLeekBlock mainblock, JavaWriter writer, String className) {

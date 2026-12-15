@@ -36,6 +36,7 @@ import leekscript.common.Type;
 import java.io.File;
 import java.io.IOException;
 import java.lang.ref.WeakReference;
+import java.util.SplittableRandom;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -133,6 +134,16 @@ public abstract class AI {
 	// Suivi de la RAM coupé (Options#enableRAM) : allocateRAM rend UNTRACKED, qui ne suit ni ne compte rien
 	private static final RamUsage UNTRACKED = new RamUsage(0, null);
 	private boolean ramTracking = true;
+	// Libération des instances de classe suivie par échantillonnage (cf allocateInstanceRAM) : chaque instance
+	// d'au plus SAMPLED_INSTANCE_MAX_RAM cases l'est avec une probabilité 1 / INSTANCE_SAMPLING. Générateur créé
+	// à la première instance v5 ; instanceRAM : RAM des instances échantillonnées comptée et pas encore rendue
+	public static final int INSTANCE_SAMPLING = 256;
+	public static final int SAMPLED_INSTANCE_MAX_RAM = 64;
+	private static final double LOG_NOT_SAMPLED = Math.log(1 - 1.0 / INSTANCE_SAMPLING);
+	private SplittableRandom ramSampling;
+	// 1 : la première instance passe par le tirage, qui crée le générateur
+	private long instancesBeforeSample = 1;
+	private long instanceRAM = 0;
 
 	// ClassValue ties cached metadata to the Class lifetime so a recompiled AI's
 	// orphan Class can be GC'd. A plain Map<Class<?>, ...> would leak via the
@@ -235,8 +246,13 @@ public abstract class AI {
 
 		public void free(AI ai) {
 			if (slot < 0) return; // déjà libéré
-			ai.mRAM -= value;
+			ai.mRAM -= released(ai);
 			ai.untrackRAM(this);
+		}
+
+		/** RAM rendue à la libération. */
+		protected long released(AI ai) {
+			return value;
 		}
 	}
 
@@ -818,6 +834,56 @@ public abstract class AI {
 	public void disableRamTracking() {
 		ramTracking = false;
 		maxRAM = Long.MAX_VALUE;
+	}
+
+	/**
+	 * Instances de classe (v5), de RAM fixe. Chacune compte exactement sa RAM à la création, et la limite est
+	 * vérifiée ; seule la libération des petites instances est échantillonnée : chacune reçoit une référence
+	 * faible avec une probabilité 1 / INSTANCE_SAMPLING, et son ramassage rend INSTANCE_SAMPLING fois sa RAM.
+	 * Même RAM rendue en moyenne, bien moins de références faibles, que le GC doit chacune traiter.
+	 * - Tirage sans mémoire (écart géométrique entre deux instances suivies) : une instance a la même chance
+	 *   d'être suivie quoi qu'il se soit passé avant, aucune stratégie d'une IA ne biaise le compte en moyenne.
+	 * - Une instance suivie ne vaut au plus que INSTANCE_SAMPLING * SAMPLED_INSTANCE_MAX_RAM cases : au-delà,
+	 *   suivi exact.
+	 * - Ce qui est rendu ne dépasse jamais la RAM des instances encore comptée (instanceRAM).
+	 * Le tirage, par un générateur à part, ne touche pas à l'aléatoire de l'IA.
+	 */
+	public void allocateInstanceRAM(Object obj, int ram) throws LeekRunException {
+		if (!ramTracking) return;
+		if (ram > SAMPLED_INSTANCE_MAX_RAM) {
+			allocateRAM(obj, ram);
+			return;
+		}
+		if (--instancesBeforeSample == 0) {
+			if (ramSampling == null) {
+				ramSampling = new SplittableRandom();
+			} else {
+				trackRAM(new SampledRamUsage(ram * INSTANCE_SAMPLING, obj));
+			}
+			instancesBeforeSample = nextSampleGap();
+		}
+		instanceRAM += ram;
+		mRAM += ram;
+		checkRamOverflow();
+	}
+
+	/** Nombre d'instances jusqu'à la prochaine suivie : loi géométrique de paramètre 1 / INSTANCE_SAMPLING. */
+	private long nextSampleGap() {
+		return 1 + (long) (Math.log(1 - ramSampling.nextDouble()) / LOG_NOT_SAMPLED);
+	}
+
+	/** Suivi d'une instance échantillonnée : rend sa part, bornée par la RAM des instances encore comptée. */
+	private static class SampledRamUsage extends RamUsage {
+		SampledRamUsage(int value, Object referent) {
+			super(value, referent);
+		}
+
+		@Override
+		protected long released(AI ai) {
+			long released = Math.min(getValue(), ai.instanceRAM);
+			ai.instanceRAM -= released;
+			return released;
+		}
 	}
 
 	public RamUsage allocateRAM(Object obj, int ram) throws LeekRunException {

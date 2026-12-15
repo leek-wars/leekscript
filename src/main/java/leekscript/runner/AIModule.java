@@ -107,6 +107,10 @@ public abstract class AIModule {
 		return ai.add_eq(a0, a1);
 	}
 
+	public final void allocateInstanceRAM(java.lang.Object a0, int a1) throws leekscript.runner.LeekRunException {
+		ai.allocateInstanceRAM(a0, a1);
+	}
+
 	public final leekscript.runner.AI.RamUsage allocateRAM(java.lang.Object a0, int a1) throws leekscript.runner.LeekRunException {
 		return ai.allocateRAM(a0, a1);
 	}

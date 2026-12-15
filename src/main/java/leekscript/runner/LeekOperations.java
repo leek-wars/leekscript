@@ -95,7 +95,9 @@ public class LeekOperations {
 				ai.addSystemLog(AILog.ERROR, e1);
 			}
 			// v5 : une copie ratée ne compte rien, une référence nulle ne serait jamais libérée (compté jusqu'à la v4)
-			if (object != null || ai.getVersion() < 5) ai.allocateRAM(object, AI.INSTANCE_BASE_RAM + 2 * o.size());
+			int ram = AI.INSTANCE_BASE_RAM + 2 * o.size();
+			if (ai.getVersion() < 5) ai.allocateRAM(object, ram);
+			else if (object != null) ai.allocateInstanceRAM(object, ram);
 			return object;
 		}
 		return value;

@@ -43,6 +43,18 @@ public class TestRamCost extends TestCommon {
 		code_v4_("class A { x } var r = getUsedRAM() var a = new A() return getUsedRAM() - r").equals("88");
 		// Le coût de base n'est compté qu'une fois, par la classe racine
 		code_v4_("class A { x } class B extends A { y } var r = getUsedRAM() var b = new B() return getUsedRAM() - r").equals("104");
+
+		// En v5, la libération des instances est échantillonnée (AI#allocateInstanceRAM) : des instances
+		// abandonnées rendent leur RAM en moyenne. 3 millions d'instances temporaires (264 Mo comptés à la
+		// création) ne doivent pas atteindre la limite de 100 Mo
+		// Une grosse instance (plus de SAMPLED_INSTANCE_MAX_RAM cases) garde un suivi exact : 9 + 2 × 40 cases
+		code_v5("class A { f0 f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12 f13 f14 f15 f16 f17 f18 f19 f20 f21 f22 f23 f24 f25 f26 f27 f28 f29 f30 f31 f32 f33 f34 f35 f36 f37 f38 f39 } var r = getUsedRAM() var a = new A() return getUsedRAM() - r").equals("712");
+
+		section("Instances temporaires (v5)");
+		code_v5("class A { x } for (var i = 0; i < 3000000; i++) { var a = new A() } return 1").equals("1");
+		// Des instances gardées sans fin atteignent toujours la limite de RAM : chaînées entre elles, sans
+		// conteneur, seule leur RAM est comptée
+		code_v5("class N { p } var h = null while (true) { var n = new N() n.p = h h = n }").error(Error.OUT_OF_MEMORY);
 		code_v4_("class A { x } var a = new A() var r = getUsedRAM() var b = clone(a) return getUsedRAM() - r").equals("88");
 
 		section("Tableaux v1-v3");
