@@ -282,6 +282,26 @@ public class TestString extends TestCommon {
 	}
 
 	@Test
+	public void testString_costs() throws Exception {
+		section("String costs (BenchStringCosts)");
+		// substring : 4 + 1/4 par caractère copié ; un appel invalide ne paie que le minimum
+		code_v4("return substring('bonjour', 2, 3)").ops(4);
+		code_v4("return substring('abcdefghijklmnopqrst', 0, 20)").ops(4 + 5);
+		code_v4("return substring('bonjour', 2, 2000000000)").ops(4);
+		code_v4("return substring('bonjour', -2000000000)").ops(4);
+		// casse : 1 + 1 par caractère + 8 par caractère non ASCII
+		code_v4("return toUpper('abc')").ops(4);
+		code_v4("return toUpper('été')").ops(1 + 3 + 16);
+		code_v4("return toLower('ÿ')").ops(1 + 1 + 8);
+		// split : la recherche + 30 par morceau
+		code_v4("return split('a,b,c', ',')").ops(6 + 90);
+		// startsWith / endsWith : la longueur du préfixe, pas de la chaîne
+		code_v4("return startsWith('bonjour', 'bon')").ops(4);
+		code_v4("return endsWith('bonjour', 'jour')").ops(5);
+		code_v4("return fromCodePoint(65)").ops(10);
+	}
+
+	@Test
 	public void testString_indexOf() throws Exception {
 		section("String.indexOf()");
 		code_v1_4("return indexOf('bonjour','o')").equals("1");

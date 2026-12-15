@@ -44,6 +44,7 @@ public class StringClass {
 	public static String fromCodePoint(AI ai, long codePoint) {
 		if (codePoint < 0 || codePoint > Character.MAX_CODE_POINT || (codePoint >= Character.MIN_SURROGATE && codePoint <= Character.MAX_SURROGATE))
 			return null;
+		if (codePoint <= Character.MAX_VALUE) return charString((char) codePoint);
 		return new String(Character.toChars((int) codePoint));
 	}
 
@@ -53,16 +54,19 @@ public class StringClass {
 	}
 
 	public static String substring(AI ai, String string, long index) throws LeekRunException {
-		ai.ops(1 + Math.max(0, string.length() - (int) index) / 10);
-		if (string.length() <= index || index < 0) {
+		boolean valid = index >= 0 && index < string.length();
+		// Facturé sur ce qui est copié : un appel invalide (null) ne coûte que le minimum
+		ai.ops(substringOps(valid ? string.length() - (int) index : 0));
+		if (!valid) {
 			return null;
 		}
 		return string.substring((int) index, string.length());
 	}
 
 	public static String substring(AI ai, String string, long index, long length) throws LeekRunException {
-		ai.ops(1 + Math.max(0, (int) length) / 10);
-		if (string.length() <= index || index < 0 || index + length > string.length() || length < 0) {
+		boolean valid = index >= 0 && index < string.length() && length >= 0 && index + length <= string.length();
+		ai.ops(substringOps(valid ? (int) length : 0));
+		if (!valid) {
 			return null;
 		}
 		return string.substring((int) index, (int) index + (int) length);
@@ -74,6 +78,34 @@ public class StringClass {
 		// hostile AI can't amplify memory faster than its ops budget.
 		ai.ops(Math.max(1L, (long) string.length() * Math.max(1, replace.length())) + searchOps(string.length(), search.length()));
 		return string.replace(search, replace);
+	}
+
+	/**
+	 * Coûts calibrés par BenchStringCosts (générateur) : fabriquer une chaîne coûte ~4 ops, copier
+	 * ~0,25 op par caractère ; un morceau de split (une chaîne + sa place dans le tableau) ~30 ops.
+	 */
+	private static final int SPLIT_PART_OPS = 30;
+
+	private static long substringOps(int length) {
+		return 4 + length / 4;
+	}
+
+	/** startsWith / endsWith ne comparent que le préfixe (ou le suffixe). */
+	private static long prefixOps(String string, String prefix) {
+		return 1 + Math.min(string.length(), prefix.length());
+	}
+
+	/**
+	 * Changer la casse : ~1 op par caractère ASCII, mais 5 à 25 au-delà (tables Unicode ; certains
+	 * caractères Latin-1 comme ÿ, µ ou ß sortent aussi du Latin-1 ou allongent le résultat). Le
+	 * décompte des caractères non ASCII est un parcours bon marché.
+	 */
+	private static long caseOps(String string) {
+		int wide = 0;
+		for (int i = 0; i < string.length(); i++) {
+			if (string.charAt(i) > 0x7F) wide++;
+		}
+		return 1 + string.length() + 8L * wide;
 	}
 
 	/**
@@ -109,9 +141,9 @@ public class StringClass {
 	}
 
 	public static LegacyArrayLeekValue split_v1_3(AI ai, String string, String delimiter, long limit) throws LeekRunException {
-		ai.ops(Math.max(1 + string.length(), searchOps(string.length(), delimiter.length())));
+		var parts = chargedSplit(ai, string, delimiter, limit);
 		var result = new LegacyArrayLeekValue(ai);
-		for (var element : splitLiteral(string, delimiter, (int) limit)) {
+		for (var element : parts) {
 			result.pushNoClone(ai, element);
 		}
 		return result;
@@ -124,13 +156,20 @@ public class StringClass {
 	}
 
 	public static ArrayLeekValue split(AI ai, String string, String delimiter, long limit) throws LeekRunException {
-		ai.ops(Math.max(1 + string.length(), searchOps(string.length(), delimiter.length())));
-		var parts = splitLiteral(string, delimiter, (int) limit);
+		var parts = chargedSplit(ai, string, delimiter, limit);
 		var result = new ArrayLeekValue(ai, parts.size());
 		for (var element : parts) {
 			result.pushNoClone(ai, element);
 		}
 		return result;
+	}
+
+	/** Les morceaux d'un split, facturés : la recherche du séparateur, puis chaque morceau. */
+	private static List<String> chargedSplit(AI ai, String string, String delimiter, long limit) throws LeekRunException {
+		ai.ops(Math.max(1 + string.length(), searchOps(string.length(), delimiter.length())));
+		var parts = splitLiteral(string, delimiter, (int) limit);
+		ai.ops(SPLIT_PART_OPS * parts.size());
+		return parts;
 	}
 
 	/**
@@ -156,22 +195,22 @@ public class StringClass {
 	}
 
 	public static String toLower(AI ai, String string) throws LeekRunException {
-		ai.ops(1 + string.length());
+		ai.ops(caseOps(string));
 		return string.toLowerCase();
 	}
 
 	public static String toUpper(AI ai, String string) throws LeekRunException {
-		ai.ops(1 + string.length());
+		ai.ops(caseOps(string));
 		return string.toUpperCase();
 	}
 
 	public static boolean startsWith(AI ai, String string, String prefix) throws LeekRunException {
-		ai.ops(1 + string.length());
+		ai.ops(prefixOps(string, prefix));
 		return string.startsWith(prefix);
 	}
 
 	public static boolean endsWith(AI ai, String string, String prefix) throws LeekRunException {
-		ai.ops(1 + string.length());
+		ai.ops(prefixOps(string, prefix));
 		return string.endsWith(prefix);
 	}
 

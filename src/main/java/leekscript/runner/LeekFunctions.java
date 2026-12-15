@@ -169,7 +169,7 @@ public class LeekFunctions {
 		});
 		// Sans receveur (elle fabrique une chaîne) : en v5, la forme qui la remplace est
 		// `String.fromCodePoint(x)`, pas une méthode `s.fromCodePoint()`.
-		method("fromCodePoint", "String", 6, true, Type.STRING, new Type[] { Type.INT }).setReplacement("String.fromCodePoint");
+		method("fromCodePoint", "String", 10, true, Type.STRING, new Type[] { Type.INT }).setReplacement("String.fromCodePoint");
 
 		/**
 		 * Fonctions array
