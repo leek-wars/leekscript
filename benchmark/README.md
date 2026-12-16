@@ -106,6 +106,24 @@ avec la bibliothèque standard de Kotlin livrée avec le compilateur, sur la mê
 Le programme est compilé par `csc`, le compilateur du SDK .NET, en mode optimisé et dans un processus
 neuf, comme `javac` (sans le serveur de compilation qu'utilise `dotnet build`).
 
+**JavaScript, TypeScript et Python dans Leek Wars.** Les IA des joueurs peuvent aussi s'écrire en
+JavaScript, TypeScript ou Python : elles tournent sur GraalJS et GraalPy, dans le bac à sable du jeu, avec des
+compteurs d'opérations comme le LeekScript. Avec `LEEKWARS_GENERATOR` (la racine d'un checkout de
+[leek-wars-generator](https://github.com/leek-wars/leek-wars-generator), après `gradle benchClasspath`), les
+mêmes programmes `.js` et `.py` sont aussi mesurés ainsi, par le lanceur `test.ProgramBench` du générateur
+(« JavaScript (Leek Wars) », « Python (Leek Wars) ») : leur propre lanceur est retiré, et chaque tour de combat
+appelle `run()`. Une IA TypeScript est transpilée en JavaScript, puis tourne comme lui : elle n'a pas de ligne
+à part.
+
+- **premier passage** : du code neuf, comme une IA qu'on vient de modifier (le moteur ne l'a jamais compilé),
+  premier appel d'un combat ;
+- **à chaud** : le même code de combat en combat, qui garde le code compilé d'une source identique (trois
+  combats, puis la médiane des appels d'un quatrième après le premier) ;
+- le démarrage du contexte d'une IA est relevé à part (`startup_s`), hors des temps, comme le nombre
+  d'**opérations** comptées par appel : la limite d'un tour de combat, pour comparer au LeekScript ce
+  que coûte un même calcul. Leur processus est le lanceur de test du générateur : sa mémoire n'est pas
+  celle d'une IA en combat, et n'est pas publiée.
+
 **Go.** `go build` compile le programme vers un cache de construction. Chaque construction part d'un
 cache qui ne contient que la bibliothèque standard déjà compilée : le programme est compilé, pas la
 bibliothèque standard, comme avec g++ ou javac.

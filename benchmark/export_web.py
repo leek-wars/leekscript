@@ -8,7 +8,8 @@ Pour chaque langage publié : son identifiant, son nom, et deux mesures du temps
 programme en ms, prises dans le processus, sans le démarrage : `times`, à chaud (régime établi, médiane
 des appels après le premier), et `times_first`, au premier appel. Pour chacune, le facteur par rapport au
 C++ (moyenne géométrique des rapports, programme par programme : `factor`, `factor_first`). Langages
-rangés du plus rapide au plus lent à chaud. Puis les médianes de compilation et de mémoire.
+rangés du plus rapide au plus lent à chaud. Puis les médianes de compilation et de mémoire, et pour les langages
+JavaScript et Python de Leek Wars, leurs opérations comptées par rapport au LeekScript 5.
 """
 
 import json
@@ -33,6 +34,11 @@ LANGUAGES = [
 	{'id': 'lua', 'name': 'Lua', 'key': 'Lua'},
 	{'id': 'luajit', 'name': 'LuaJIT', 'key': 'LuaJIT'},
 	{'id': 'ruby', 'name': 'Ruby', 'key': 'Ruby'},  # « Ruby (YJIT) » quand il a été lancé avec YJIT
+	# Les programmes JavaScript et Python lancés comme des IA de joueur (bac à sable de Leek Wars, compteurs
+	# d'opérations) : TypeScript y est transpilé en JavaScript. Leur processus est le lanceur de test du
+	# générateur, sans rapport avec la mémoire d'une IA en combat : pas de mémoire publiée
+	{'id': 'lw_js', 'name': 'JavaScript / TypeScript (Leek Wars)', 'key': 'JavaScript (Leek Wars)', 'game': True},
+	{'id': 'lw_python', 'name': 'Python (Leek Wars)', 'key': 'Python (Leek Wars)', 'game': True},
 	{'id': 'ls5', 'name': 'LeekScript 5', 'key': 'LeekScript v5', 'leekscript': True},
 	{'id': 'ls5_strict', 'name': 'LeekScript 5 strict', 'key': 'LeekScript v5 strict', 'leekscript': True},
 	{'id': 'ls4', 'name': 'LeekScript 4', 'key': 'LeekScript v4', 'leekscript': True},
@@ -106,10 +112,17 @@ def main():
 	]
 	# Mémoire : pic de mémoire résidente du processus (runtime compris), médiane sur les programmes, en Mo,
 	# à l'exécution pour chaque langage, à la compilation pour les compilateurs
-	memory = sorted(({'id': l['id'], 'mb': median(field(l['key'], 'rss_mb'), digits=1)} for l in LANGUAGES), key=lambda m: m['mb'] or 0)
+	memory = sorted(({'id': l['id'], 'mb': median(field(l['key'], 'rss_mb'), digits=1)} for l in LANGUAGES if not l.get('game')), key=lambda m: m['mb'] or 0)
 	compile_memory = [{'id': id, 'name': name, 'mb': median(field(key, 'build_rss_mb'), digits=1)} for id, name, key in COMPILERS] + [
 		{'id': 'ls5', 'name': 'LeekScript 5', 'leekscript': True, 'mb': median(field('LeekScript v5', 'build_rss_mb', 'compile_rss_mb'), digits=1)},
 	]
+	# JavaScript et Python de Leek Wars : opérations comptées (la limite d'un tour de combat) par rapport au
+	# LeekScript 5, moyenne géométrique des rapports, et démarrage du contexte d'une IA, médiane en ms
+	ls5_ops = field('LeekScript v5', 'operations')
+	game = []
+	for l in LANGUAGES:
+		if l.get('game') and any(field(l['key'], 'operations')):
+			game.append({'id': l['id'], 'factor': factor(field(l['key'], 'operations'), ls5_ops), 'startup_ms': median(field(l['key'], 'startup_s'), 1000)})
 	meta = data['meta']
 	json.dump({
 		'programs': programs,
@@ -117,6 +130,7 @@ def main():
 		'compilation': [c for c in compilation if c['ms'] is not None],
 		'memory': [m for m in memory if m['mb'] is not None],
 		'compile_memory': [m for m in compile_memory if m['mb'] is not None],
+		'game': game,
 		# Socle du processus LeekScript : le programme vide, chargé depuis le cache
 		'memory_baseline': round(empty.get('LeekScript v5', {}).get('rss_mb') or 0) or None,
 		'cpu': meta['cpu'],

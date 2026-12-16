@@ -24,6 +24,9 @@ Trois mesures :
   `main`, puis appels suivants) : soustraire une JVM vide mesurée à part fausserait ses programmes courts.
   Il lance aussi le Kotlin, compilé pour la même JVM.
   CSBench fait de même pour le C#, dont le JIT démarre comme celui de la JVM.
+- JavaScript et Python de Leek Wars : avec LEEKWARS_GENERATOR, les mêmes programmes .js et .py tournent comme
+  des IA de joueur (lanceur test.ProgramBench du générateur) : premier passage sur du code neuf, à chaud sur
+  le même code de combat en combat, opérations comptées comme en combat.
 
 Les résultats bruts sont écrits dans benchmark/results/<machine>-<date>.json.
 """
@@ -67,9 +70,20 @@ def java_release():
 	la version de son JDK : Kotlin vise la même, pour profiter des mêmes instructions (concaténation de chaînes)."""
 	try:
 		out = subprocess.run([TOOLS['java'], '-XshowSettings:properties', '-version'], capture_output=True, text=True, timeout=30).stderr
-		return re.search(r'java\.specification\.version = (\d+)', out).group(1)
+		return re.search(r'java\.specification\.version = (?:1\.)?(\d+)', out).group(1)  # 1.8 : Java 8
 	except Exception:
 		return None
+
+
+# Générateur de combats de Leek Wars (LEEKWARS_GENERATOR : sa racine, après `gradle benchClasspath`) : son
+# lanceur test.ProgramBench exécute les programmes JavaScript et Python comme des IA de joueur, dans le bac à
+# sable du jeu (GraalJS, GraalPy) avec ses compteurs d'opérations
+GENERATOR = os.environ.get('LEEKWARS_GENERATOR')
+GENERATOR_CLASSPATH_FILE = GENERATOR and os.path.join(GENERATOR, 'build', 'bench-classpath.txt')
+GENERATOR_CLASSPATH = None
+if GENERATOR_CLASSPATH_FILE and os.path.exists(GENERATOR_CLASSPATH_FILE):
+	with open(GENERATOR_CLASSPATH_FILE) as f:
+		GENERATOR_CLASSPATH = f.read().strip()
 
 
 DOTNET_HOME = os.path.expanduser('~/.dotnet/dotnet')  # installation par dotnet-install.sh
@@ -111,13 +125,21 @@ def ruby_yjit():
 		return False
 
 
-JAVA_RELEASE = TOOLS['java'] and java_release()
+JAVA_RELEASE = TOOLS['java'] and TOOLS['kotlinc'] and java_release()
+# Bibliothèque standard de Kotlin, livrée avec le compilateur (lib/ à côté de bin/kotlinc)
+KOTLIN_STDLIB = TOOLS['kotlinc'] and os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(TOOLS['kotlinc']))), 'lib', 'kotlin-stdlib.jar')
+if KOTLIN_STDLIB and not os.path.exists(KOTLIN_STDLIB):
+	KOTLIN_STDLIB = None
 # Ruby est lancé avec YJIT quand il l'a (noté dans les méta-données des résultats)
 RUBY_YJIT = bool(TOOLS['ruby']) and ruby_yjit()
 # Compilateur C# (csc du SDK .NET, lancé dans un processus neuf comme javac) et ses références, ou None ;
 # version du runtime .NET qui exécute les programmes
 CSC = None
 DOTNET_RUNTIME = None
+
+
+def git_rev(path):
+	return subprocess.run(['git', '-C', path, 'rev-parse', '--short', 'HEAD'], capture_output=True, text=True).stdout.strip()
 
 
 def version_of(cmd):
@@ -131,9 +153,10 @@ def version_of(cmd):
 # Un langage pour un programme : fichier source, commande de construction (ou None), commande
 # d'exécution, dossier à vider avant la construction (le cache d'IA du LeekScript, le dossier de Go) et
 # dossier à recopier ensuite (source, destination : le cache de Go réduit à la bibliothèque standard)
-Lang = collections.namedtuple('Lang', 'src build cmd clean template', defaults=(None, None))
-# Lanceurs mesurés dans le processus (premier appel puis à chaud), qui écrivent leurs mesures sur stderr
-IN_PROCESS = ('Java', 'Kotlin', 'C#')
+# dossier à recopier ensuite (source, destination : le cache de Go réduit à la bibliothèque standard).
+# `launcher` : la commande est un lanceur de mesure (LSBench, JavaBench, CSBench, ProgramBench), qui prend --runs
+# et écrit ses mesures sur stderr ; sinon le programme fait lui-même LSBENCH_RUNS appels de run()
+Lang = collections.namedtuple('Lang', 'src build cmd clean template launcher', defaults=(None, None, False))
 
 
 def variant(d, name, *suffixes, ext='.leek'):
@@ -155,15 +178,14 @@ def languages(name, d):
 		go, cache = f'{b}/go', f'{b}/go/cache'
 		langs['Go'] = Lang(f'{name}.go', ['env', f'GOCACHE={cache}', 'GOTOOLCHAIN=local', TOOLS['go'], 'build', '-o', f'{go}/{name}', f'{d}/{name}.go'], [f'{go}/{name}'], go, (GO_STD_CACHE, cache))
 	if TOOLS['java'] and TOOLS['javac']:
-		langs['Java'] = Lang('Main.java', [TOOLS['javac'], '-d', f'{b}/java', f'{d}/Main.java'], [TOOLS['java'], *JVM, '-cp', f'{RUNNER}:{b}/java', 'JavaBench', 'Main', '--json'])
-	if JAVA_RELEASE and TOOLS['kotlinc']:
+		langs['Java'] = Lang('Main.java', [TOOLS['javac'], '-d', f'{b}/java', f'{d}/Main.java'], [TOOLS['java'], *JVM, '-cp', f'{RUNNER}:{b}/java', 'JavaBench', 'Main', '--json'], launcher=True)
+	if JAVA_RELEASE and KOTLIN_STDLIB:
 		# Kotlin : compilé par kotlinc (dans un processus neuf, comme javac) en une classe `Main` (@file:JvmName),
 		# lancée par JavaBench avec la bibliothèque standard de Kotlin livrée avec le compilateur
-		stdlib = os.path.join(os.path.dirname(os.path.realpath(TOOLS['kotlinc'])), '..', 'lib', 'kotlin-stdlib.jar')
 		langs['Kotlin'] = Lang(f'{name}.kt', [TOOLS['kotlinc'], '-jvm-target', JAVA_RELEASE, '-d', f'{b}/kotlin', f'{d}/{name}.kt'],
-			[TOOLS['java'], *JVM, '-cp', f'{RUNNER}:{b}/kotlin:{stdlib}', 'JavaBench', 'Main', '--json'], f'{b}/kotlin')
+			[TOOLS['java'], *JVM, '-cp', f'{RUNNER}:{b}/kotlin:{KOTLIN_STDLIB}', 'JavaBench', 'Main', '--json'], f'{b}/kotlin', launcher=True)
 	if CSC:
-		langs['C#'] = Lang('Program.cs', CSC + [f'-out:{b}/{name}_cs.dll', f'{d}/Program.cs'], [TOOLS['dotnet'], os.path.join(RUNNER, 'CSBench.dll'), f'{b}/{name}_cs.dll', '--json'])
+		langs['C#'] = Lang('Program.cs', CSC + [f'-out:{b}/{name}_cs.dll', f'{d}/Program.cs'], [TOOLS['dotnet'], os.path.join(RUNNER, 'CSBench.dll'), f'{b}/{name}_cs.dll', '--json'], launcher=True)
 	if TOOLS['node']:
 		langs['JavaScript (Node)'] = Lang(f'{name}.js', None, [TOOLS['node'], f'{d}/{name}.js'])
 	if TOOLS['bun']:
@@ -183,6 +205,13 @@ def languages(name, d):
 		# LuaJIT suit Lua 5.1 : <nom>.luajit.lua quand le programme Lua utilise ce que la 5.1 n'a pas (// et <<)
 		src = variant(d, name, '.luajit', '', ext='.lua')
 		langs['LuaJIT'] = Lang(src, None, [TOOLS['luajit'], f'{d}/{src}'])
+	if TOOLS['java'] and GENERATOR_CLASSPATH:
+		# Lancé depuis la racine du générateur (données du jeu), avec les réglages de JVM de ses tests
+		program = ['env', '-C', GENERATOR, 'GLIBC_TUNABLES=glibc.pthread.stack_cache_size=0', TOOLS['java'], *JVM,
+			'-XX:-OmitStackTraceInFastThrow', '--add-exports', 'java.base/jdk.internal.vm=ALL-UNNAMED',
+			'-cp', GENERATOR_CLASSPATH, 'test.ProgramBench']
+		langs['JavaScript (Leek Wars)'] = Lang(f'{name}.js', None, program + [f'{d}/{name}.js', '--json'], launcher=True)
+		langs['Python (Leek Wars)'] = Lang(f'{name}.py', None, program + [f'{d}/{name}.py', '--json'], launcher=True)
 	runner = [TOOLS['java'], *LS_JVM, '-cp', f'{JAR}:{RUNNER}', 'LSBench', '--json']
 
 	def leekscript(src, *flags):
@@ -190,7 +219,7 @@ def languages(name, d):
 		# comme javac ; chaque lancement la charge ensuite depuis ce cache, sans compiler
 		cache = os.path.join(b, 'ls-cache' + ''.join(flags).replace('-', '_'))
 		args = runner + [f'{d}/{src}', *flags, '--cache', cache]
-		return Lang(src, args + ['--compile-only'], args, cache)
+		return Lang(src, args + ['--compile-only'], args, cache, launcher=True)
 
 	# Mode strict : le même programme, sauf les conteneurs vides, que le mode strict veut typés
 	v4_strict = variant(d, name, '.strict', '')
@@ -369,7 +398,7 @@ def warm_times(cmd, launcher, n, timeout, expected):
 def bench_program(name, d, runs, check_only, timeout, ls_runs, only=None):
 	expected = open(os.path.join(d, 'expected.txt')).read().strip()
 	res = {}
-	for lang, (src, build, cmd, clean, template) in languages(name, d).items():
+	for lang, (src, build, cmd, clean, template, launcher) in languages(name, d).items():
 		if not selected(lang, only):
 			continue
 		if not os.path.exists(os.path.join(d, src)):
@@ -391,9 +420,7 @@ def bench_program(name, d, runs, check_only, timeout, ls_runs, only=None):
 				res[lang] = {'error': 'build: ' + b.stderr[-500:]}
 				print(f'  {lang:32} ÉCHEC de construction')
 				continue
-		# Les programmes des autres langages font eux-mêmes LSBENCH_RUNS appels de leur calcul, chacun
-		# chronométré ; LSBench, JavaBench (Java, Kotlin) et CSBench prennent --runs
-		launcher = lang in IN_PROCESS or lang.startswith('LeekScript')
+		# Sans lanceur, le programme fait lui-même LSBENCH_RUNS appels de son calcul, chacun chronométré
 		times, rss, ls = [], [], []
 		ok = True
 		for i in range(1 if check_only else runs):
@@ -431,6 +458,8 @@ def bench_program(name, d, runs, check_only, timeout, ls_runs, only=None):
 			r['first_run_s'] = statistics.median(m['first_ns'] for m in ls) / 1e9
 			if 'load_ns' in ls[0]:
 				r['load_s'] = statistics.median(m['load_ns'] for m in ls) / 1e9
+			if 'startup_ns' in ls[0]:  # démarrage d'un contexte d'IA (JavaScript et Python de Leek Wars)
+				r['startup_s'] = statistics.median(m['startup_ns'] for m in ls) / 1e9
 			if 'allocated_bytes' in ls[0]:
 				# Octets alloués par le premier passage (déterministe à peu de chose près : la médiane suffit)
 				r['allocated_mb'] = statistics.median(m['allocated_bytes'] for m in ls) / 2**20
@@ -447,6 +476,8 @@ def bench_program(name, d, runs, check_only, timeout, ls_runs, only=None):
 		extra = ''
 		if 'first_run_s' in r:
 			parts = [f"chargement {r['load_s']*1000:.0f} ms"] if 'load_s' in r else []
+			if 'startup_s' in r:
+				parts.append(f"contexte {r['startup_s']*1000:.0f} ms")
 			parts.append(f"1er passage {r['first_run_s']*1000:.0f} ms")
 			if 'allocated_mb' in r:
 				parts.append(f"{r['allocated_mb']:,.0f} Mo alloués")
@@ -493,7 +524,9 @@ def main():
 		'machine': socket.gethostname(),
 		'cpu': next((l.split(':', 1)[1].strip() for l in open('/proc/cpuinfo') if l.startswith('model name')), platform.processor()),
 		'cores': os.cpu_count(),
-		'leekscript': os.environ.get('LEEKSCRIPT_REV') or subprocess.run(['git', '-C', ROOT, 'rev-parse', '--short', 'HEAD'], capture_output=True, text=True).stdout.strip(),
+		'leekscript': os.environ.get('LEEKSCRIPT_REV') or git_rev(ROOT),
+		# Générateur des lignes « Leek Wars » (JavaScript, Python)
+		'generator': GENERATOR_CLASSPATH and git_rev(GENERATOR),
 		'runs': a.runs,
 		'ls_runs': a.ls_runs,
 		'ls_jvm': LS_JVM,
