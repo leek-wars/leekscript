@@ -9,19 +9,20 @@ Banc de performance LeekScript contre d'autres langages.
     python3 benchmark/bench.py --lang strict   # seulement les langages dont le nom contient « strict »
 
 Chaque dossier de benchmark/programs/<nom>/ contient le même algorithme écrit dans chaque langage
-(<nom>.leek, .cpp, .rs, .go, Main.java, Program.cs, .js, .py, .php, .lua, .rb) et expected.txt, le résultat
+(<nom>.leek, .cpp, .rs, .go, Main.java, .kt, Program.cs, .js, .py, .php, .lua, .rb) et expected.txt, le résultat
 attendu. Un langage dont l'outil manque sur la machine est sauté.
 
 Trois mesures :
 - « processus » : temps réel du lancement à la fin, démarrage de l'interpréteur ou de la JVM compris.
   On mesure aussi un programme vide (benchmark/empty/) pour connaître ce coût de démarrage.
-- compilation : la construction du programme pour C++, Rust, Go, Java, C# et LeekScript (g++, rustc,
-  go build, javac, csc, et LSBench --compile-only vers un cache disque) ; les langages interprétés compilent au lancement, leur
+- compilation : la construction du programme pour C++, Rust, Go, Java, Kotlin, C# et LeekScript (g++, rustc,
+  go build, javac, kotlinc, csc, et LSBench --compile-only vers un cache disque) ; les langages interprétés compilent au lancement, leur
   temps est dans celui du processus. Le compilateur LeekScript est aussi mesuré à part (LSCompileBench).
 - LeekScript et Java : le lanceur LSBench charge l'IA compilée et sépare le premier passage (ce que voit
   une IA au premier tour d'un combat) et les passages suivants, JIT de la JVM chaud ; il relève aussi les
   opérations comptées et les octets alloués. JavaBench fait de même pour le Java (premier appel de
   `main`, puis appels suivants) : soustraire une JVM vide mesurée à part fausserait ses programmes courts.
+  Il lance aussi le Kotlin, compilé pour la même JVM.
   CSBench fait de même pour le C#, dont le JIT démarre comme celui de la JVM.
 
 Les résultats bruts sont écrits dans benchmark/results/<machine>-<date>.json.
@@ -61,6 +62,16 @@ LS_JVM = JVM + ['-XX:+UseCompactObjectHeaders', '-Dleekscript.bytecode=true',
 PEAK_RSS = os.path.join(RUNNER, 'peak_rss')
 
 
+def java_release():
+	"""Version de Java de la JVM qui lance les programmes (« 25 »), ou None. kotlinc vise Java 8 par défaut, javac
+	la version de son JDK : Kotlin vise la même, pour profiter des mêmes instructions (concaténation de chaînes)."""
+	try:
+		out = subprocess.run([TOOLS['java'], '-XshowSettings:properties', '-version'], capture_output=True, text=True, timeout=30).stderr
+		return re.search(r'java\.specification\.version = (\d+)', out).group(1)
+	except Exception:
+		return None
+
+
 DOTNET_HOME = os.path.expanduser('~/.dotnet/dotnet')  # installation par dotnet-install.sh
 
 
@@ -72,6 +83,7 @@ TOOLS = {
 	'cpp': tool('g++', 'CXX'),
 	'java': tool('java', 'JAVA'),
 	'javac': tool('javac', 'JAVAC'),
+	'kotlinc': tool('kotlinc', 'KOTLINC'),
 	'node': tool('node', 'NODE'),
 	'bun': tool('bun', 'BUN'),
 	'python': tool('python3', 'PYTHON'),
@@ -84,7 +96,7 @@ TOOLS = {
 	'luajit': tool('luajit', 'LUAJIT'),
 	'ruby': tool('ruby', 'RUBY'),
 }
-VERSION_ARGS = {'lua': ['-v'], 'luajit': ['-v'], 'go': ['version']}
+VERSION_ARGS = {'lua': ['-v'], 'luajit': ['-v'], 'go': ['version'], 'kotlinc': ['-version']}
 # Cache de construction de Go qui ne contient que la bibliothèque standard (rempli par build_runner) : chaque
 # programme part d'une copie, pour compiler le programme sans recompiler la bibliothèque standard, comme
 # g++ ou javac qui ne la recompilent pas non plus
@@ -99,6 +111,7 @@ def ruby_yjit():
 		return False
 
 
+JAVA_RELEASE = TOOLS['java'] and java_release()
 # Ruby est lancé avec YJIT quand il l'a (noté dans les méta-données des résultats)
 RUBY_YJIT = bool(TOOLS['ruby']) and ruby_yjit()
 # Compilateur C# (csc du SDK .NET, lancé dans un processus neuf comme javac) et ses références, ou None ;
@@ -120,7 +133,7 @@ def version_of(cmd):
 # dossier à recopier ensuite (source, destination : le cache de Go réduit à la bibliothèque standard)
 Lang = collections.namedtuple('Lang', 'src build cmd clean template', defaults=(None, None))
 # Lanceurs mesurés dans le processus (premier appel puis à chaud), qui écrivent leurs mesures sur stderr
-IN_PROCESS = ('Java', 'C#')
+IN_PROCESS = ('Java', 'Kotlin', 'C#')
 
 
 def variant(d, name, *suffixes, ext='.leek'):
@@ -143,6 +156,12 @@ def languages(name, d):
 		langs['Go'] = Lang(f'{name}.go', ['env', f'GOCACHE={cache}', 'GOTOOLCHAIN=local', TOOLS['go'], 'build', '-o', f'{go}/{name}', f'{d}/{name}.go'], [f'{go}/{name}'], go, (GO_STD_CACHE, cache))
 	if TOOLS['java'] and TOOLS['javac']:
 		langs['Java'] = Lang('Main.java', [TOOLS['javac'], '-d', f'{b}/java', f'{d}/Main.java'], [TOOLS['java'], *JVM, '-cp', f'{RUNNER}:{b}/java', 'JavaBench', 'Main', '--json'])
+	if JAVA_RELEASE and TOOLS['kotlinc']:
+		# Kotlin : compilé par kotlinc (dans un processus neuf, comme javac) en une classe `Main` (@file:JvmName),
+		# lancée par JavaBench avec la bibliothèque standard de Kotlin livrée avec le compilateur
+		stdlib = os.path.join(os.path.dirname(os.path.realpath(TOOLS['kotlinc'])), '..', 'lib', 'kotlin-stdlib.jar')
+		langs['Kotlin'] = Lang(f'{name}.kt', [TOOLS['kotlinc'], '-jvm-target', JAVA_RELEASE, '-d', f'{b}/kotlin', f'{d}/{name}.kt'],
+			[TOOLS['java'], *JVM, '-cp', f'{RUNNER}:{b}/kotlin:{stdlib}', 'JavaBench', 'Main', '--json'], f'{b}/kotlin')
 	if CSC:
 		langs['C#'] = Lang('Program.cs', CSC + [f'-out:{b}/{name}_cs.dll', f'{d}/Program.cs'], [TOOLS['dotnet'], os.path.join(RUNNER, 'CSBench.dll'), f'{b}/{name}_cs.dll', '--json'])
 	if TOOLS['node']:
@@ -373,7 +392,7 @@ def bench_program(name, d, runs, check_only, timeout, ls_runs, only=None):
 				print(f'  {lang:32} ÉCHEC de construction')
 				continue
 		# Les programmes des autres langages font eux-mêmes LSBENCH_RUNS appels de leur calcul, chacun
-		# chronométré ; LSBench, JavaBench et CSBench prennent --runs
+		# chronométré ; LSBench, JavaBench (Java, Kotlin) et CSBench prennent --runs
 		launcher = lang in IN_PROCESS or lang.startswith('LeekScript')
 		times, rss, ls = [], [], []
 		ok = True
@@ -402,7 +421,7 @@ def bench_program(name, d, runs, check_only, timeout, ls_runs, only=None):
 			continue
 		r = {'process_s': times, 'process_median_s': statistics.median(times), 'rss_mb': statistics.median(rss) if None not in rss else None}
 		if build_s is not None:
-			r['build_s'] = build_s  # compilation (g++, rustc, go build, javac, csc)
+			r['build_s'] = build_s  # compilation (g++, rustc, go build, javac, kotlinc, csc)
 			r['build_rss_mb'] = build_rss
 		if len(ls) != len(times):
 			print(f'  {lang:32} mesures dans le processus absentes de {len(times) - len(ls)} lancement(s) : non retenues')

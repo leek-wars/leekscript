@@ -1,7 +1,7 @@
 # Banc de performance : LeekScript contre d'autres langages
 
 Ce banc mesure la vitesse d'exécution de LeekScript sur des programmes variés, écrits à
-l'identique en C++, Rust, Go, Java, C# (.NET), JavaScript (Node et Bun), Python (CPython et PyPy), PHP, Lua,
+l'identique en C++, Rust, Go, Java, Kotlin, C# (.NET), JavaScript (Node et Bun), Python (CPython et PyPy), PHP, Lua,
 LuaJIT et Ruby.
 
 ```bash
@@ -13,7 +13,7 @@ python3 benchmark/bench.py --check      # vérifie seulement les résultats
 
 Les résultats bruts vont dans `benchmark/results/<machine>-<date>.json`. Un langage dont
 l'outil n'est pas installé est sauté. Les chemins se règlent par variables d'environnement
-(`CXX`, `RUSTC`, `GO`, `JAVA`, `JAVAC`, `DOTNET`, `NODE`, `BUN`, `PYTHON`, `PYPY`, `PHP`, `LUA`, `LUAJIT`, `RUBY`). `LEEKSCRIPT_JAR` mesure
+(`CXX`, `RUSTC`, `GO`, `JAVA`, `JAVAC`, `KOTLINC`, `DOTNET`, `NODE`, `BUN`, `PYTHON`, `PYPY`, `PHP`, `LUA`, `LUAJIT`, `RUBY`). `LEEKSCRIPT_JAR` mesure
 un autre `leekscript.jar`, pour comparer deux versions du compilateur. `LSBENCH_BUILD` choisit le dossier de
 construction (plusieurs Go : programmes compilés, caches), et `LSBENCH_XMX` le tas maximal des JVM (10 Go par défaut).
 
@@ -40,7 +40,7 @@ construction (plusieurs Go : programmes compilés, caches), et `LSBENCH_XMX` le 
 | `astar` | A* sur grille avec un tas binaire écrit à la main |
 
 Chaque dossier `programs/<nom>/` contient le même algorithme dans chaque langage
-(`<nom>.leek`, `<nom>.cpp`, `<nom>.rs`, `<nom>.go`, `Main.java`, `Program.cs`, `<nom>.js`, `<nom>.py`,
+(`<nom>.leek`, `<nom>.cpp`, `<nom>.rs`, `<nom>.go`, `Main.java`, `<nom>.kt`, `Program.cs`, `<nom>.js`, `<nom>.py`,
 `<nom>.php`, `<nom>.lua`, `<nom>.rb`) et `expected.txt`, le résultat attendu. LuaJIT suit Lua 5.1 : il lance le même
 fichier `<nom>.lua`, sauf quand celui-ci utilise ce que la 5.1 n'a pas (division entière `//`, décalage
 `<<`) ; le programme a alors sa version `<nom>.luajit.lua`, à ces seuls changements près.
@@ -94,6 +94,11 @@ le nombre d'**opérations** comptées, l'unité de la limite d'un tour de combat
 
 **Java en détail.** `runners/JavaBench.java` fait de même pour le Java : il charge la classe, puis
 appelle son `main` plusieurs fois dans la même JVM.
+
+**Kotlin en détail.** Le programme est compilé par `kotlinc` dans un processus neuf, comme `javac`, pour
+la version de Java de la JVM qui le lance (`-jvm-target`, comme `javac` vise son JDK ; par défaut `kotlinc`
+vise Java 8). `@file:JvmName("Main")` nomme sa classe `Main` : `JavaBench` l'appelle comme un programme Java,
+avec la bibliothèque standard de Kotlin livrée avec le compilateur, sur la même JVM et avec les mêmes réglages.
 
 **C# en détail.** `runners/CSBench.cs` fait de même pour le C# (appels de `Program.Main`) : le JIT de
 .NET compile chaque méthode à son premier appel, puis la recompile optimisée quand elle est chaude

@@ -23,6 +23,7 @@ LANGUAGES = [
 	{'id': 'rust', 'name': 'Rust', 'key': 'Rust'},
 	{'id': 'go', 'name': 'Go', 'key': 'Go'},
 	{'id': 'java', 'name': 'Java', 'key': 'Java'},
+	{'id': 'kotlin', 'name': 'Kotlin', 'key': 'Kotlin'},
 	{'id': 'csharp', 'name': 'C#', 'key': 'C#'},
 	{'id': 'node', 'name': 'JavaScript (Node)', 'key': 'JavaScript (Node)'},
 	{'id': 'bun', 'name': 'JavaScript (Bun)', 'key': 'JavaScript (Bun)'},
@@ -44,7 +45,7 @@ LANGUAGES = [
 	{'id': 'ls1_nc', 'name': 'LeekScript 1', 'key': 'LeekScript v1 sans comptage', 'leekscript': True, 'base': 'ls1'},
 ]
 # Compilateurs mesurés à part (un processus par compilation) : identifiant, nom affiché, clé du résultat
-COMPILERS = [('cpp', 'C++ (g++ -O2)', 'C++'), ('rust', 'Rust (rustc -O2)', 'Rust'), ('go', 'Go (go build)', 'Go'), ('java', 'Java (javac)', 'Java'), ('csharp', 'C# (csc)', 'C#')]
+COMPILERS = [('cpp', 'C++ (g++ -O2)', 'C++'), ('rust', 'Rust (rustc -O2)', 'Rust'), ('go', 'Go (go build)', 'Go'), ('java', 'Java (javac)', 'Java'), ('kotlin', 'Kotlin (kotlinc)', 'Kotlin'), ('csharp', 'C# (csc)', 'C#')]
 
 
 def median(values, scale=1, digits=0):
@@ -96,7 +97,7 @@ def main():
 		languages.append(entry)
 	languages.sort(key=lambda language: language['factor'] or math.inf)
 
-	# Compilation, médiane sur les programmes, en ms : g++, rustc, go build, javac et csc, et LeekScript 5 en bytecode direct,
+	# Compilation, médiane sur les programmes, en ms : g++, rustc, go build, javac, kotlinc et csc, et LeekScript 5 en bytecode direct,
 	# d'abord dans une JVM neuve (son étape de construction), puis avec un compilateur déjà chargé et chauffé
 	# (des IA compilées à la chaîne). Chaque entrée porte son nom (`name`) ou la clé de traduction de la page.
 	compilation = [{'id': id, 'name': name, 'ms': median(field(key, 'build_s'), 1000)} for id, name, key in COMPILERS] + [
