@@ -860,12 +860,12 @@ public class LeekArrayAccess extends Expression {
 	}
 
 	/**
-	 * v5 strict : l'élément (integer, real ou boolean) d'une case de tableau d'index entier au Java
+	 * cf LanguageFeature.PRIMITIVE_ARRAYS : l'élément (integer, real ou boolean) d'une case de tableau d'index entier au Java
 	 * primitif, lue et écrite par les helpers array_* d'AI, sans emballage quand le tableau est
 	 * primitif (cf PrimitiveArrayLeekValue) et comme get / put / put_*_eq sinon ; null pour une autre case.
 	 */
 	private Type primitiveElement(MainLeekBlock mainblock) {
-		if (mainblock.getVersion() < 5 || colon != null || mCase == null || optional) return null;
+		if (!LanguageFeature.PRIMITIVE_ARRAYS.enabledIn(mainblock.getVersion()) || colon != null || mCase == null || optional) return null;
 		// Un `Array<…>?` passe par les helpers statiques get / put, qui traitent un tableau null autrement :
 		// en strict, forme générique ; en non strict, les variantes de array_*_getv4/get0/putv4 qui les appellent
 		var tabular = strict ? mTabular.getType() : mTabular.getType().assertNotNull();

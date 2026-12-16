@@ -1369,10 +1369,15 @@ public abstract class AI {
 	}
 
 	public boolean eq(Object x, Object y) throws LeekRunException {
-		// ops(1);
 		// Fast path : Long == Long (cas dominant — comparaisons d'IDs cellules,
 		// life, MP, TP, etc en player AI). Aussi plus précis que doubleValue
 		// pour les longs > 2^53.
+		if (x instanceof Long lx && y instanceof Long ly) return (long) lx == (long) ly;
+		if (x instanceof Double dx && y instanceof Double dy) return (double) dx == (double) dy;
+		return eqSlow(x, y);
+	}
+
+	private boolean eqSlow(Object x, Object y) throws LeekRunException {
 		if (x instanceof Long lx && y instanceof Long ly) return (long) lx == (long) ly;
 		if (x == null) return y == null;
 		// big_integer : comparaison EXACTE quand les deux côtés sont des entiers
@@ -1499,6 +1504,12 @@ public abstract class AI {
 	}
 
 	public boolean equals_equals(Object x, Object y) throws LeekRunException {
+		if (x instanceof Long lx && y instanceof Long ly) return (long) lx == (long) ly;
+		if (x instanceof Double dx && y instanceof Double dy) return (double) dx == (double) dy;
+		return equals_equalsSlow(x, y);
+	}
+
+	private boolean equals_equalsSlow(Object x, Object y) throws LeekRunException {
 		if (x == null) return y == null;
 		if (y == null) return x == null;
 		// Fast paths : mêmes types primitifs (cas largement majoritaire en v4)
@@ -1527,6 +1538,12 @@ public abstract class AI {
 
 	public boolean less(Object x, Object y) throws LeekRunException {
 		if (x instanceof Long lx && y instanceof Long ly) return lx < ly;
+		if (x instanceof Double dx && y instanceof Double dy) return dx < dy;
+		return lessSlow(x, y);
+	}
+
+	private boolean lessSlow(Object x, Object y) throws LeekRunException {
+		if (x instanceof Long lx && y instanceof Long ly) return lx < ly;
 		if (x instanceof BigIntegerValue || y instanceof BigIntegerValue) {
 			if (isIntegerLike(x) && isIntegerLike(y)) return bigCompare(x, y) < 0;
 			return real(x) < real(y);
@@ -1536,6 +1553,12 @@ public abstract class AI {
 	}
 
 	public boolean more(Object x, Object y) throws LeekRunException {
+		if (x instanceof Long lx && y instanceof Long ly) return lx > ly;
+		if (x instanceof Double dx && y instanceof Double dy) return dx > dy;
+		return moreSlow(x, y);
+	}
+
+	private boolean moreSlow(Object x, Object y) throws LeekRunException {
 		if (x instanceof Long lx && y instanceof Long ly) return lx > ly;
 		if (x instanceof BigIntegerValue || y instanceof BigIntegerValue) {
 			if (isIntegerLike(x) && isIntegerLike(y)) return bigCompare(x, y) > 0;
@@ -1560,6 +1583,12 @@ public abstract class AI {
 
 	public boolean lessequals(Object x, Object y) throws LeekRunException {
 		if (x instanceof Long lx && y instanceof Long ly) return lx <= ly;
+		if (x instanceof Double dx && y instanceof Double dy) return dx <= dy;
+		return lessequalsSlow(x, y);
+	}
+
+	private boolean lessequalsSlow(Object x, Object y) throws LeekRunException {
+		if (x instanceof Long lx && y instanceof Long ly) return lx <= ly;
 		if (x instanceof BigIntegerValue || y instanceof BigIntegerValue) {
 			if (isIntegerLike(x) && isIntegerLike(y)) return bigCompare(x, y) <= 0;
 			return real(x) <= real(y);
@@ -1569,6 +1598,12 @@ public abstract class AI {
 	}
 
 	public boolean moreequals(Object x, Object y) throws LeekRunException {
+		if (x instanceof Long lx && y instanceof Long ly) return lx >= ly;
+		if (x instanceof Double dx && y instanceof Double dy) return dx >= dy;
+		return moreequalsSlow(x, y);
+	}
+
+	private boolean moreequalsSlow(Object x, Object y) throws LeekRunException {
 		if (x instanceof Long lx && y instanceof Long ly) return lx >= ly;
 		if (x instanceof BigIntegerValue || y instanceof BigIntegerValue) {
 			if (isIntegerLike(x) && isIntegerLike(y)) return bigCompare(x, y) >= 0;
@@ -1581,6 +1616,13 @@ public abstract class AI {
 	public boolean bool(Object value) {
 		// Ordre : Boolean d'abord (cas le plus fréquent : if (cond), if (x > y), …),
 		// puis Long (compteurs / valeurs numériques), puis Double, puis containers.
+		if (value instanceof Boolean b) return b;
+		if (value instanceof Long l) return l != 0;
+		if (value instanceof Double d) return d != 0;
+		return boolSlow(value);
+	}
+
+	private boolean boolSlow(Object value) {
 		if (value instanceof Boolean) {
 			return (Boolean) value;
 		} else if (value instanceof Long) {
@@ -1635,6 +1677,12 @@ public abstract class AI {
 	}
 
 	public int integer(Object value) throws LeekRunException {
+		if (value instanceof Long l) return (int) (long) l;
+		if (value instanceof Double d) return (int) (double) d;
+		return integerSlow(value);
+	}
+
+	private int integerSlow(Object value) throws LeekRunException {
 		if (value instanceof Double) {
 			return (int) (double) value;
 		} else if (value instanceof Long) {
@@ -1706,6 +1754,12 @@ public abstract class AI {
 	}
 
 	public long longint(Object value) throws LeekRunException {
+		if (value instanceof Long l) return l;
+		if (value instanceof Double d) return (long) (double) d;
+		return longintSlow(value);
+	}
+
+	private long longintSlow(Object value) throws LeekRunException {
 		if (value instanceof Double) {
 			return (long) (double) value;
 		} else if (value instanceof Long) {
@@ -1744,6 +1798,12 @@ public abstract class AI {
 	}
 
 	public double real(Object value) throws LeekRunException {
+		if (value instanceof Double d) return d;
+		if (value instanceof Long l) return l;
+		return realSlow(value);
+	}
+
+	private double realSlow(Object value) throws LeekRunException {
 		if (value instanceof Double) {
 			return (Double) value;
 		} else if (value instanceof Long) {
@@ -1950,8 +2010,19 @@ public abstract class AI {
 		return longint(x) + longint(y);
 	}
 
+	/*
+	 * Les opérations génériques les plus appelées par le code généré ont un chemin rapide : les cas
+	 * courants (Long, Double, tableaux) en quelques octets de bytecode, que le JIT inline et où il peut
+	 * supprimer l'emballage des résultats intermédiaires. Le reste passe par `<nom>Slow`, la méthode
+	 * complète inchangée (TestFastPaths vérifie que les deux rendent la même chose).
+	 */
 	public Object add(Object x, Object y) throws LeekRunException {
+		if (x instanceof Long a && y instanceof Long b) return a + b;
+		if (x instanceof Double a && y instanceof Double b) return a + b;
+		return addSlow(x, y);
+	}
 
+	private Object addSlow(Object x, Object y) throws LeekRunException {
 		if (x instanceof String || y instanceof String) {
 			var v1_string = string(x);
 			var v2_string = string(y);
@@ -2089,6 +2160,13 @@ public abstract class AI {
 	}
 
 	public Object mod(Object x, Object y) throws LeekRunException {
+		// Diviseur nul : chemin lent (erreur en v1, exception Java ensuite)
+		if (x instanceof Long a && y instanceof Long b && b != 0) return a % b;
+		if (x instanceof Double a && y instanceof Double b) return a % b;
+		return modSlow(x, y);
+	}
+
+	private Object modSlow(Object x, Object y) throws LeekRunException {
 		if (x instanceof BigIntegerValue || y instanceof BigIntegerValue) {
 			// `%` = reste (signe du dividende), comme l'opérateur entier
 			return bigOperand(x).remainder(bigOperand(y));
@@ -3194,6 +3272,12 @@ public abstract class AI {
 		return null;
 	}
 	public Object putv4(Object array, Object key, Object value, ClassLeekValue fromClass) throws LeekRunException {
+		if (array instanceof ArrayLeekValue a) return a.putv4(key, value);
+		if (array instanceof LegacyArrayLeekValue a) return a.put(key, value);
+		return putv4Slow(array, key, value, fromClass);
+	}
+
+	private Object putv4Slow(Object array, Object key, Object value, ClassLeekValue fromClass) throws LeekRunException {
 		if (array instanceof LegacyArrayLeekValue) {
 			return ((LegacyArrayLeekValue) array).put(key, value);
 		}
@@ -3226,6 +3310,12 @@ public abstract class AI {
 	}
 
 	public Object put(Object array, Object key, Object value, ClassLeekValue fromClass) throws LeekRunException {
+		if (array instanceof ArrayLeekValue a) return a.put(key, value);
+		if (array instanceof LegacyArrayLeekValue a) return a.put(key, value);
+		return putSlow(array, key, value, fromClass);
+	}
+
+	private Object putSlow(Object array, Object key, Object value, ClassLeekValue fromClass) throws LeekRunException {
 		if (array instanceof LegacyArrayLeekValue) {
 			return ((LegacyArrayLeekValue) array).put(key, value);
 		}
@@ -3258,6 +3348,12 @@ public abstract class AI {
 	}
 
 	public Object put_inc(Object array, Object key, ClassLeekValue fromClass) throws LeekRunException {
+		if (array instanceof ArrayLeekValue a) return a.put_inc(this, key);
+		if (array instanceof LegacyArrayLeekValue a) return a.put_inc(this, key);
+		return put_incSlow(array, key, fromClass);
+	}
+
+	private Object put_incSlow(Object array, Object key, ClassLeekValue fromClass) throws LeekRunException {
 		if (array instanceof LegacyArrayLeekValue) {
 			return ((LegacyArrayLeekValue) array).put_inc(this, key);
 		}
@@ -3292,6 +3388,12 @@ public abstract class AI {
 	}
 
 	public Object put_pre_inc(Object array, Object key, ClassLeekValue fromClass) throws LeekRunException {
+		if (array instanceof ArrayLeekValue a) return a.put_pre_inc(this, key);
+		if (array instanceof LegacyArrayLeekValue a) return a.put_pre_inc(this, key);
+		return put_pre_incSlow(array, key, fromClass);
+	}
+
+	private Object put_pre_incSlow(Object array, Object key, ClassLeekValue fromClass) throws LeekRunException {
 		if (array instanceof LegacyArrayLeekValue) {
 			return ((LegacyArrayLeekValue) array).put_pre_inc(this, key);
 		}
@@ -3326,6 +3428,12 @@ public abstract class AI {
 	}
 
 	public Object put_dec(Object array, Object key, ClassLeekValue fromClass) throws LeekRunException {
+		if (array instanceof ArrayLeekValue a) return a.put_dec(this, key);
+		if (array instanceof LegacyArrayLeekValue a) return a.put_dec(this, key);
+		return put_decSlow(array, key, fromClass);
+	}
+
+	private Object put_decSlow(Object array, Object key, ClassLeekValue fromClass) throws LeekRunException {
 		if (array instanceof LegacyArrayLeekValue) {
 			return ((LegacyArrayLeekValue) array).put_dec(this, key);
 		}
@@ -3360,6 +3468,12 @@ public abstract class AI {
 	}
 
 	public Object put_pre_dec(Object array, Object key, ClassLeekValue fromClass) throws LeekRunException {
+		if (array instanceof ArrayLeekValue a) return a.put_pre_dec(this, key);
+		if (array instanceof LegacyArrayLeekValue a) return a.put_pre_dec(this, key);
+		return put_pre_decSlow(array, key, fromClass);
+	}
+
+	private Object put_pre_decSlow(Object array, Object key, ClassLeekValue fromClass) throws LeekRunException {
 		if (array instanceof LegacyArrayLeekValue) {
 			return ((LegacyArrayLeekValue) array).put_pre_dec(this, key);
 		}
@@ -3394,6 +3508,12 @@ public abstract class AI {
 	}
 
 	public Object put_add_eq(Object array, Object key, Object value, ClassLeekValue fromClass) throws LeekRunException {
+		if (array instanceof ArrayLeekValue a) return a.put_add_eq(this, key, value);
+		if (array instanceof LegacyArrayLeekValue a) return a.put_add_eq(this, key, value);
+		return put_add_eqSlow(array, key, value, fromClass);
+	}
+
+	private Object put_add_eqSlow(Object array, Object key, Object value, ClassLeekValue fromClass) throws LeekRunException {
 		if (array instanceof LegacyArrayLeekValue) {
 			return ((LegacyArrayLeekValue) array).put_add_eq(this, key, value);
 		}
@@ -3428,6 +3548,12 @@ public abstract class AI {
 	}
 
 	public Object put_sub_eq(Object array, Object key, Object value, ClassLeekValue fromClass) throws LeekRunException {
+		if (array instanceof ArrayLeekValue a) return a.put_sub_eq(this, key, value);
+		if (array instanceof LegacyArrayLeekValue a) return a.put_sub_eq(this, key, value);
+		return put_sub_eqSlow(array, key, value, fromClass);
+	}
+
+	private Object put_sub_eqSlow(Object array, Object key, Object value, ClassLeekValue fromClass) throws LeekRunException {
 		if (array instanceof LegacyArrayLeekValue) {
 			return ((LegacyArrayLeekValue) array).put_sub_eq(this, key, value);
 		}
@@ -3462,6 +3588,12 @@ public abstract class AI {
 	}
 
 	public Object put_mul_eq(Object array, Object key, Object value, ClassLeekValue fromClass) throws LeekRunException {
+		if (array instanceof ArrayLeekValue a) return a.put_mul_eq(this, key, value);
+		if (array instanceof LegacyArrayLeekValue a) return a.put_mul_eq(this, key, value);
+		return put_mul_eqSlow(array, key, value, fromClass);
+	}
+
+	private Object put_mul_eqSlow(Object array, Object key, Object value, ClassLeekValue fromClass) throws LeekRunException {
 		if (array instanceof LegacyArrayLeekValue) {
 			return ((LegacyArrayLeekValue) array).put_mul_eq(this, key, value);
 		}
@@ -3530,6 +3662,12 @@ public abstract class AI {
 	}
 
 	public Object put_mod_eq(Object array, Object key, Object value, ClassLeekValue fromClass) throws LeekRunException {
+		if (array instanceof ArrayLeekValue a) return a.put_mod_eq(this, key, value);
+		if (array instanceof LegacyArrayLeekValue a) return a.put_mod_eq(this, key, value);
+		return put_mod_eqSlow(array, key, value, fromClass);
+	}
+
+	private Object put_mod_eqSlow(Object array, Object key, Object value, ClassLeekValue fromClass) throws LeekRunException {
 		if (array instanceof LegacyArrayLeekValue) {
 			return ((LegacyArrayLeekValue) array).put_mod_eq(this, key, value);
 		}
@@ -3564,6 +3702,12 @@ public abstract class AI {
 	}
 
 	public Object put_div_eq(Object array, Object key, Object value, ClassLeekValue fromClass) throws LeekRunException {
+		if (array instanceof ArrayLeekValue a) return a.put_div_eq(this, key, value);
+		if (array instanceof LegacyArrayLeekValue a) return a.put_div_eq(this, key, value);
+		return put_div_eqSlow(array, key, value, fromClass);
+	}
+
+	private Object put_div_eqSlow(Object array, Object key, Object value, ClassLeekValue fromClass) throws LeekRunException {
 		if (array instanceof LegacyArrayLeekValue) {
 			return ((LegacyArrayLeekValue) array).put_div_eq(this, key, value);
 		}
@@ -3598,6 +3742,12 @@ public abstract class AI {
 	}
 
 	public Object put_intdiv_eq(Object array, Object key, Object value, ClassLeekValue fromClass) throws LeekRunException {
+		if (array instanceof ArrayLeekValue a) return a.put_intdiv_eq(this, key, value);
+		if (array instanceof LegacyArrayLeekValue a) return a.put_intdiv_eq(this, key, value);
+		return put_intdiv_eqSlow(array, key, value, fromClass);
+	}
+
+	private Object put_intdiv_eqSlow(Object array, Object key, Object value, ClassLeekValue fromClass) throws LeekRunException {
 		if (array instanceof LegacyArrayLeekValue) {
 			return ((LegacyArrayLeekValue) array).put_intdiv_eq(this, key, value);
 		}
@@ -3702,7 +3852,7 @@ public abstract class AI {
 	}
 
 	/*
-	 * Case d'un Array<integer>, Array<real> ou Array<boolean> (v5 strict) d'index entier : lue et écrite
+	 * Case d'un Array<integer>, Array<real> ou Array<boolean> (strict, cf LanguageFeature.PRIMITIVE_ARRAYS) d'index entier : lue et écrite
 	 * sans emballage quand le tableau est primitif (cf PrimitiveArrayLeekValue). Sinon, et pour un tableau
 	 * null, exactement le code générique : mêmes opérations, mêmes erreurs.
 	 * Le cas courant (tableau primitif, index positif dans les bornes) est traité ici même, en un seul
@@ -3856,7 +4006,7 @@ public abstract class AI {
 	}
 
 	/*
-	 * v5 non strict : la case d'un Array<integer>, Array<real> ou Array<boolean> y est `T | null` (lue
+	 * Non strict (cf LanguageFeature.PRIMITIVE_ARRAYS) : la case d'un Array<integer>, Array<real> ou Array<boolean> y est `T | null` (lue
 	 * hors bornes, elle vaut null après un log) et une écriture hors bornes est ignorée (putv4). Le même
 	 * chemin rapide qu'en strict ; ailleurs, exactement le code générique non strict, conversion comprise.
 	 * Les variantes (Object, long, ClassLeekValue) servent une case d'un tableau qui peut être null
@@ -4427,6 +4577,13 @@ public abstract class AI {
 	}
 
 	public Object get(Object value, Object index, ClassLeekValue fromClass) throws LeekRunException {
+		// Tableaux d'abord : classes disjointes des autres cas, l'ordre n'y change rien
+		if (value instanceof ArrayLeekValue array) return array.get(this, index);
+		if (value instanceof LegacyArrayLeekValue array) return array.get(index);
+		return getSlow(value, index, fromClass);
+	}
+
+	private Object getSlow(Object value, Object index, ClassLeekValue fromClass) throws LeekRunException {
 		if (value instanceof String) {
 			return getString((String) value, index);
 		}

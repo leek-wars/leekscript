@@ -51,6 +51,13 @@ public class LeekOperations {
 		if (value == null || value instanceof Number || value instanceof Boolean || value instanceof String) {
 			return value;
 		}
+		return cloneSlow(ai, value, level);
+	}
+
+	private static Object cloneSlow(AI ai, Object value, int level) throws LeekRunException {
+		if (value == null || value instanceof Number || value instanceof Boolean || value instanceof String) {
+			return value;
+		}
 		if (value instanceof LegacyArrayLeekValue) {
 			if (level == 0) return value;
 			var array = (LegacyArrayLeekValue) value;

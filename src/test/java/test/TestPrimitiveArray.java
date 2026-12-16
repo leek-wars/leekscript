@@ -50,7 +50,7 @@ public class TestPrimitiveArray {
 
 	@Test
 	public void literalsAndInflation() throws Exception {
-		var ai = newAI(1);
+		var ai = newAI(1, 5);
 		var a = new LongArrayLeekValue(ai, new long[] { 1, 2, 300 });
 		assertTrue(a.isPrimitive());
 		assertEquals("[1, 2, 300]", ai.export(a));
@@ -97,11 +97,18 @@ public class TestPrimitiveArray {
 	}
 
 	private void run(Object[] fitting, Object[] foreign, Function<AI, ArrayLeekValue> primitive) throws Exception {
+		// v4 et v5 : ArrayLeekValue a des branches propres à chacune (recherche, tri, min/max, slice)
+		for (int version = 4; version <= 5; version++) {
+			run(version, fitting, foreign, primitive);
+		}
+	}
+
+	private void run(int version, Object[] fitting, Object[] foreign, Function<AI, ArrayLeekValue> primitive) throws Exception {
 		for (int seed = 0; seed < 400; seed++) {
-			var plain = new Trace(seed, fitting, foreign, ai -> {
+			var plain = new Trace(seed, version, fitting, foreign, ai -> {
 				try { return new ArrayLeekValue(ai); } catch (LeekRunException e) { throw new RuntimeException(e); }
 			});
-			var typed = new Trace(seed, fitting, foreign, primitive);
+			var typed = new Trace(seed, version, fitting, foreign, primitive);
 			// Un tableau sur cinq reçoit des valeurs étrangères : repli à un moment tiré au hasard
 			boolean pollute = seed % 5 == 0;
 			plain.play(pollute);
@@ -109,8 +116,8 @@ public class TestPrimitiveArray {
 			// La première ligne qui diffère : les journaux complets sont longs
 			var a = plain.log.toString().split("\n", -1);
 			var b = typed.log.toString().split("\n", -1);
-			for (int k = 0; k < Math.min(a.length, b.length); k++) assertEquals(a[k], b[k], "graine " + seed + ", pas " + k);
-			assertEquals(a.length, b.length, "graine " + seed);
+			for (int k = 0; k < Math.min(a.length, b.length); k++) assertEquals(a[k], b[k], "v" + version + " graine " + seed + ", pas " + k);
+			assertEquals(a.length, b.length, "v" + version + " graine " + seed);
 			// Un booléen incrémenté devient un entier : seuls les tableaux de nombres restent primitifs à coup sûr
 			if (!pollute && !(typed.array instanceof BooleanArrayLeekValue)) assertTrue(((PrimitiveArrayLeekValue) typed.array).isPrimitive(), "graine " + seed + " : repli inattendu");
 		}
@@ -125,11 +132,11 @@ public class TestPrimitiveArray {
 		final StringBuilder log = new StringBuilder();
 		final List<Object> keep = new ArrayList<>(); // rien de libéré : la RAM comptée reste déterministe
 
-		Trace(int seed, Object[] fitting, Object[] foreign, Function<AI, ArrayLeekValue> factory) throws Exception {
+		Trace(int seed, int version, Object[] fitting, Object[] foreign, Function<AI, ArrayLeekValue> factory) throws Exception {
 			this.random = new Random(seed);
 			this.fitting = fitting;
 			this.foreign = foreign;
-			this.ai = newAI(seed);
+			this.ai = newAI(seed, version);
 			this.array = factory.apply(ai);
 		}
 
@@ -273,8 +280,8 @@ public class TestPrimitiveArray {
 		return ((AI.RamUsage) field.get(array)).getValue();
 	}
 
-	private static AI newAI(int seed) throws Exception {
-		var ai = new AI(0, 5) {
+	private static AI newAI(int seed, int version) throws Exception {
+		var ai = new AI(0, version) {
 			{
 				var random = new Random(seed);
 				randomGenerator = new RandomGenerator() {

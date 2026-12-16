@@ -81,6 +81,15 @@ public class Box<T> {
 
 	@SuppressWarnings("unchecked")
 	public T increment() throws LeekRunException {
+		Object value = mValue;
+		if (value instanceof Long) {
+			mValue = (Long) value + 1;
+			return (T) value;
+		}
+		return incrementSlow();
+	}
+
+	private T incrementSlow() throws LeekRunException {
 		if (mValue instanceof Long) {
 			var value = (Long) mValue;
 			mValue = value + 1;
@@ -108,6 +117,15 @@ public class Box<T> {
 
 	@SuppressWarnings("unchecked")
 	public T decrement() throws LeekRunException {
+		Object value = mValue;
+		if (value instanceof Long) {
+			mValue = (Long) value - 1;
+			return (T) value;
+		}
+		return decrementSlow();
+	}
+
+	private T decrementSlow() throws LeekRunException {
 		if (mValue instanceof Long) {
 			var value = (Long) mValue;
 			mValue = value - 1;
@@ -132,6 +150,14 @@ public class Box<T> {
 
 	@SuppressWarnings("unchecked")
 	public T pre_increment() throws LeekRunException {
+		Object value = mValue;
+		if (value instanceof Long) {
+			return (T) (mValue = (Long) value + 1);
+		}
+		return pre_incrementSlow();
+	}
+
+	private T pre_incrementSlow() throws LeekRunException {
 		if (mValue instanceof Long) {
 			return (T) (mValue = (Long) mValue + 1);
 		}
@@ -150,6 +176,14 @@ public class Box<T> {
 
 	@SuppressWarnings("unchecked")
 	public T pre_decrement() throws LeekRunException {
+		Object value = mValue;
+		if (value instanceof Long) {
+			return (T) (mValue = (Long) value - 1);
+		}
+		return pre_decrementSlow();
+	}
+
+	private T pre_decrementSlow() throws LeekRunException {
 		if (mValue instanceof Long) {
 			return (T) (mValue = (Long) mValue - 1);
 		}

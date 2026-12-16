@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.stream.Collectors;
 
+import leekscript.common.LanguageFeature;
 import leekscript.common.Type;
 import leekscript.compiler.Hover;
 import leekscript.compiler.Token;
@@ -117,7 +118,7 @@ public class LeekArray extends Expression {
 	}
 
 	/**
-	 * v5 : l'élément (integer, real ou boolean) du tableau primitif où ranger le littéral (cf
+	 * cf LanguageFeature.PRIMITIVE_ARRAYS : l'élément (integer, real ou boolean) du tableau primitif où ranger le littéral (cf
 	 * PrimitiveArrayLeekValue), quand chaque valeur s'écrit en primitif de ce genre (cf
 	 * JavaWriter.storesPrimitive) ; null sinon, et le littéral est un ArrayLeekValue. Strict ou non : le
 	 * tableau primitif se replie de lui-même dès qu'une valeur d'un autre genre y entre. En non strict,
@@ -125,7 +126,7 @@ public class LeekArray extends Expression {
 	 * générique, qui emballerait chaque valeur lue.
 	 */
 	private Type primitiveElement(MainLeekBlock mainblock) {
-		if (mainblock.getVersion() < 5 || !(type instanceof ArrayType)) return null;
+		if (!LanguageFeature.PRIMITIVE_ARRAYS.enabledIn(mainblock.getVersion()) || !(type instanceof ArrayType)) return null;
 		if (!mainblock.isStrict() && target == null) return null;
 		var element = element();
 		if (primitiveClass(element) == null) return null;

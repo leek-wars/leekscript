@@ -38,9 +38,13 @@ public enum LanguageFeature {
 	ARRAY_SIZE_CONSTRUCTOR(5),
 
 	/** Non strict : une `var` locale qui ne reçoit que des integer (real, boolean) exacts, lue là où son type
-	 *  ne change rien d'observable, est typée comme si le type était écrit (cf VarInference). Dès la v4 : le
+	 *  ne change rien d'observable, est typée comme si le type était écrit (cf VarInference). Dès la v2 : le
 	 *  comportement est le même (résultats, opérations, diagnostics), seul le code généré change. */
-	VAR_INFERENCE(4),
+	VAR_INFERENCE(2),
+
+	/** `Array<integer>`, `Array<real>`, `Array<boolean>` rangés dans un tableau Java primitif, lus et écrits sans
+	 *  emballage (cf PrimitiveArrayLeekValue) ; repli automatique, même comportement qu'un tableau ordinaire. */
+	PRIMITIVE_ARRAYS(4),
 
 	/** Une override ne peut pas réduire la visibilité (LSP) : erreur dure en v5, warning en v1-4. */
 	STRICT_OVERRIDE_VISIBILITY(5),

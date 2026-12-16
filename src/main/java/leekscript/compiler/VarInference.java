@@ -48,7 +48,7 @@ import leekscript.compiler.instruction.LeekVariableDeclarationInstruction;
  */
 public final class VarInference {
 
-	/** Coupe-circuit : `-Dleekscript.inferVars=false` coupe tout, `-Dleekscript.inferVars=5` coupe la v4 seule. */
+	/** Coupe-circuit : `-Dleekscript.inferVars=false` coupe tout, `-Dleekscript.inferVars=5` coupe les v2 à v4, `=4` les v2 et v3 seules. */
 	private static final String SWITCH = System.getProperty("leekscript.inferVars", "");
 	public static final boolean ENABLED = !SWITCH.equals("false");
 	private static final int MIN_VERSION = SWITCH.matches("\\d+") ? Integer.parseInt(SWITCH) : 0;
