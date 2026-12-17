@@ -32,6 +32,8 @@ public class AnonymousFunctionBlock extends AbstractLeekBlock {
 	private final Token token;
 	private Token endToken;
 	private FunctionType type = new FunctionType(Type.ANY);
+	// Variables d'une fonction englobante que la closure retient (cf LeekVariable, closureRAM)
+	private final java.util.Set<LeekVariableDeclarationInstruction> captures = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
 
 	public AnonymousFunctionBlock(AbstractLeekBlock parent, MainLeekBlock main, Token token) {
 		super(parent, main);
@@ -44,6 +46,21 @@ public class AnonymousFunctionBlock extends AbstractLeekBlock {
 
 	public int getId() {
 		return mId;
+	}
+
+	public void addCapture(LeekVariableDeclarationInstruction declaration) {
+		captures.add(declaration);
+	}
+
+	/**
+	 * RAM d'une closure de cette fonction, en cases de 8 octets : l'objet (3), puis par variable capturée sa
+	 * Box et la référence vers elle (3), ou la valeur copiée dans un champ (1). La valeur n'est pas comptée,
+	 * comme un élément de tableau ; une Box que plusieurs closures partagent est comptée par chacune.
+	 */
+	public int closureRAM() {
+		int ram = 3;
+		for (var capture : captures) ram += capture.isCaptured() ? 3 : 1;
+		return ram;
 	}
 
 	public int countParameters() {

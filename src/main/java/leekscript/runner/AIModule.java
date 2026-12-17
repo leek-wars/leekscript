@@ -379,6 +379,10 @@ public abstract class AIModule {
 		return ai.classOf(a0);
 	}
 
+	public final leekscript.runner.values.FunctionLeekValue closureRAM(leekscript.runner.values.FunctionLeekValue a0, int a1) throws leekscript.runner.LeekRunException {
+		return ai.closureRAM(a0, a1);
+	}
+
 	public final java.lang.Object convertTo(java.lang.Object a0, leekscript.common.Type a1) throws leekscript.runner.LeekRunException {
 		return ai.convertTo(a0, a1);
 	}

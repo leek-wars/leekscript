@@ -47,16 +47,17 @@ public class LeekAnonymousFunction extends Expression {
 
 	@Override
 	public void writeJavaCode(MainLeekBlock mainblock, JavaWriter writer, boolean parenthesis) {
-		writer.addCode("new FunctionLeekValue(" + mBlock.countParameters() + ") {");
+		writer.addCode("closureRAM(new FunctionLeekValue(" + mBlock.countParameters() + ") {");
 		mBlock.writeJavaCode(mainblock, writer, false);
-		writer.addCode("}");
+		writer.addCode("}, " + mBlock.closureRAM() + ")");
 	}
 
 	@Override
 	public JExpr toBytecode(MainLeekBlock mainblock, BytecodeWriter writer) {
 		var runParams = List.<Class<?>>of(AI.class, Object.class, Object[].class);
-		return writer.anonymous(FunctionLeekValue.class, List.of(JExpr.of(mBlock.countParameters())),
+		var closure = writer.anonymous(FunctionLeekValue.class, List.of(JExpr.of(mBlock.countParameters())),
 			List.of(new BytecodeWriter.AnonymousMethod("run", ClassFile.ACC_PUBLIC | ClassFile.ACC_VARARGS, runParams, Object.class, () -> mBlock.writeBytecodeBody(mainblock, writer))));
+		return JExpr.call("closureRAM", closure, JExpr.of(mBlock.closureRAM()));
 	}
 
 	@Override

@@ -24,6 +24,8 @@ public class ObjectLeekValue implements LeekValue {
 
 	// Coût d'un objet vide, en cases de RAM (8 octets) : l'objet, sa table de champs et son RamUsage
 	private static final int BASE_RAM = 18;
+	// Coût d'un champ, en cases : son entrée dans la table des champs et sa variable (la valeur à part)
+	public static final int FIELD_RAM = 8;
 
 	public ObjectLeekValue(AI ai, ClassLeekValue clazz) throws LeekRunException {
 		this.clazz = clazz;
@@ -56,12 +58,12 @@ public class ObjectLeekValue implements LeekValue {
 				fields.put(field.getKey(), new ObjectVariableValue(ai, LeekOperations.clone(ai, v.get(), level - 1), v.level, v.isFinal));
 			}
 		}
-		ai.increaseRAM(ram, 2 * value.fields.size());
+		ai.increaseRAM(ram, FIELD_RAM * value.fields.size());
 	}
 
 	public void addField(AI ai, String field, Object value, AccessLevel level, boolean isFinal) throws LeekRunException {
 		fields.put(field, new ObjectVariableValue(ai, value, level, isFinal));
-		ai.increaseRAM(ram, 2);
+		ai.increaseRAM(ram, FIELD_RAM);
 	}
 
 	public Object getField(String field) throws LeekRunException {

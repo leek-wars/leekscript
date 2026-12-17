@@ -63,6 +63,8 @@ public class SetLeekValue extends LinkedHashSet<Object> implements LeekValue {
 
 	// Coût d'un set vide, en cases de RAM (8 octets) : l'objet, sa table et son RamUsage
 	private static final int BASE_RAM = 18;
+	// Coût d'un élément, en cases : son nœud de la table chaînée et sa part de la table (l'élément à part)
+	public static final int ENTRY_RAM = 5;
 
 	private AI ai;
 	public final int id;
@@ -109,7 +111,7 @@ public class SetLeekValue extends LinkedHashSet<Object> implements LeekValue {
 			this.add(value);
 		}
 		// Les doublons ne comptent qu'une fois
-		this.ram = ai.allocateRAM(this, BASE_RAM + size());
+		this.ram = ai.allocateRAM(this, BASE_RAM + ENTRY_RAM * size());
 	}
 
 	public void rebind(AI ai, Set<Object> visited) {
@@ -124,7 +126,7 @@ public class SetLeekValue extends LinkedHashSet<Object> implements LeekValue {
 		super((int) (set.size() / 0.75f) + 1);
 		this.ai = ai;
 		this.id = ai.getNextObjectID();
-		this.ram = ai.allocateRAM(this, BASE_RAM + set.size());
+		this.ram = ai.allocateRAM(this, BASE_RAM + ENTRY_RAM * set.size());
 		for (var value : set) {
 			if (level == 1) {
 				this.add(value);
@@ -198,18 +200,18 @@ public class SetLeekValue extends LinkedHashSet<Object> implements LeekValue {
 
 	public boolean setPut(AI ai, Object value) throws LeekRunException {
 		boolean added = add(value);
-		if (added) ai.increaseRAM(ram, 1);
+		if (added) ai.increaseRAM(ram, ENTRY_RAM);
 		return added;
 	}
 
 	public boolean setRemove(AI ai, Object value) throws LeekRunException {
 		boolean removed = remove(value);
-		if (removed) ai.decreaseRAM(ram, 1);
+		if (removed) ai.decreaseRAM(ram, ENTRY_RAM);
 		return removed;
 	}
 
 	public SetLeekValue setClear(AI ai) throws LeekRunException {
-		ai.decreaseRAM(ram, size());
+		ai.decreaseRAM(ram, ENTRY_RAM * size());
 		clear();
 		return this;
 	}
@@ -253,13 +255,13 @@ public class SetLeekValue extends LinkedHashSet<Object> implements LeekValue {
 		ai.ops(1 + set.size());
 		int sizeBefore = size();
 		addAll(set);
-		ai.increaseRAM(ram, size() - sizeBefore);
+		ai.increaseRAM(ram, ENTRY_RAM * (size() - sizeBefore));
 		return null;
 	}
 
 	// Résultat rempli par des ajouts bruts : sa RAM recalée sur sa taille, sur son propre compteur
 	SetLeekValue counted(AI ai) throws LeekRunException {
-		ai.increaseRAM(ram, BASE_RAM + size() - ram.getValue());
+		ai.increaseRAM(ram, BASE_RAM + ENTRY_RAM * size() - ram.getValue());
 		return this;
 	}
 

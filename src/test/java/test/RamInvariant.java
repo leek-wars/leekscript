@@ -43,9 +43,9 @@ final class RamInvariant {
 			Field ram;
 			int size, expected;
 			if (referent instanceof ArrayLeekValue a) { ram = ARRAY_RAM; size = a.size(); expected = ARRAY_BASE + size; }
-			else if (referent instanceof MapLeekValue m) { ram = MAP_RAM; size = m.size(); expected = MAP_BASE + 2 * size; }
-			else if (referent instanceof SetLeekValue s) { ram = SET_RAM; size = s.size(); expected = SET_BASE + size; }
-			else if (referent instanceof ObjectLeekValue o) { ram = OBJECT_RAM; size = o.size(); expected = OBJECT_BASE + 2 * size; }
+			else if (referent instanceof MapLeekValue m) { ram = MAP_RAM; size = m.size(); expected = MAP_BASE + MapLeekValue.ENTRY_RAM * size; }
+			else if (referent instanceof SetLeekValue s) { ram = SET_RAM; size = s.size(); expected = SET_BASE + SetLeekValue.ENTRY_RAM * size; }
+			else if (referent instanceof ObjectLeekValue o) { ram = OBJECT_RAM; size = o.size(); expected = OBJECT_BASE + ObjectLeekValue.FIELD_RAM * size; }
 			else continue;
 			// Un autre compteur du même objet (champs d'une classe qui étend Array, Map ou Set) suit ses propres règles
 			if (ram.get(referent) != usage) continue;

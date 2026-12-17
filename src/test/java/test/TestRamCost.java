@@ -33,10 +33,10 @@ public class TestRamCost extends TestCommon {
 		section("Conteneurs remplis (v4)");
 		code_v4_("var r = getUsedRAM() var a = [1, 2, 3] return getUsedRAM() - r").equals("112");
 		code_v4("var a = [] var r = getUsedRAM() push(a, 1) return getUsedRAM() - r").equals("8");
-		code_v4_("var r = getUsedRAM() var a = [1: 2] return getUsedRAM() - r").equals("136");
+		code_v4_("var r = getUsedRAM() var a = [1: 2] return getUsedRAM() - r").equals("160");
 		// Une clé ou une valeur répétée ne compte qu'une fois
-		code_v4_("var k = 1 var r = getUsedRAM() var a = [k: 2, k: 3] return getUsedRAM() - r").equals("136");
-		code_v4_("var r = getUsedRAM() var a = <1, 1, 1> return getUsedRAM() - r").equals("152");
+		code_v4_("var k = 1 var r = getUsedRAM() var a = [k: 2, k: 3] return getUsedRAM() - r").equals("160");
+		code_v4_("var r = getUsedRAM() var a = <1, 1, 1> return getUsedRAM() - r").equals("184");
 
 		section("Instances de classes (v4)");
 		code_v4_("class A {} var r = getUsedRAM() var a = new A() return getUsedRAM() - r").equals("72");

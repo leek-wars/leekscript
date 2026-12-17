@@ -30,6 +30,8 @@ public class MapLeekValue extends LinkedHashMap<Object, Object> implements Itera
 	private static final int WRITE_OPERATIONS = 3;
 	// Coût d'une map vide, en cases de RAM (8 octets) : l'objet, sa table et son RamUsage
 	private static final int BASE_RAM = 15;
+	// Coût d'une entrée, en cases : son nœud de la table chaînée et sa part de la table (la clé et la valeur à part)
+	public static final int ENTRY_RAM = 5;
 
 	private AI ai;
 	public final int id;
@@ -67,7 +69,7 @@ public class MapLeekValue extends LinkedHashMap<Object, Object> implements Itera
 			put(values[i], values[i + 1]);
 		}
 		// 2 cases par entrée, comme set() (une clé répétée ne compte qu'une fois)
-		this.ram = ai.allocateRAM(this, BASE_RAM + 2 * size());
+		this.ram = ai.allocateRAM(this, BASE_RAM + ENTRY_RAM * size());
 	}
 
 	public MapLeekValue(AI ai, MapLeekValue map) throws LeekRunException {
@@ -85,7 +87,7 @@ public class MapLeekValue extends LinkedHashMap<Object, Object> implements Itera
 				put(entry.getKey(), LeekOperations.clone(ai, entry.getValue(), level - 1));
 			}
 		}
-		this.ram = ai.allocateRAM(this, BASE_RAM + 2 * size());
+		this.ram = ai.allocateRAM(this, BASE_RAM + ENTRY_RAM * size());
 	}
 
 	@Override
@@ -103,14 +105,14 @@ public class MapLeekValue extends LinkedHashMap<Object, Object> implements Itera
 	private Object store(Object key, Object value) throws LeekRunException {
 		var sizeBefore = size();
 		var previous = put(key, value);
-		if (size() > sizeBefore) ai.increaseRAM(ram, 2);
+		if (size() > sizeBefore) ai.increaseRAM(ram, ENTRY_RAM);
 		return previous;
 	}
 
 	private Object delete(Object key) {
 		var sizeBefore = size();
 		var previous = remove(key);
-		if (size() < sizeBefore) ai.decreaseRAM(ram, 2);
+		if (size() < sizeBefore) ai.decreaseRAM(ram, ENTRY_RAM);
 		return previous;
 	}
 
@@ -122,7 +124,7 @@ public class MapLeekValue extends LinkedHashMap<Object, Object> implements Itera
 			int sizeBefore = size();
 			Object previous = put(key, value);
 			if (size() > sizeBefore) {
-				ai.increaseRAM(ram, 2);
+				ai.increaseRAM(ram, ENTRY_RAM);
 			}
 			return previous;
 		}
@@ -133,7 +135,7 @@ public class MapLeekValue extends LinkedHashMap<Object, Object> implements Itera
 		ai.ops(1 + 3 * map.size());
 		var sizeBefore = size();
 		putAll(map);
-		ai.increaseRAM(ram, 2 * (size() - sizeBefore));
+		ai.increaseRAM(ram, ENTRY_RAM * (size() - sizeBefore));
 		return null;
 	}
 
@@ -217,7 +219,7 @@ public class MapLeekValue extends LinkedHashMap<Object, Object> implements Itera
 		for (var entry : map.entrySet()) {
 			putIfAbsent(entry.getKey(), entry.getValue());
 		}
-		ai.increaseRAM(ram, 2 * (size() - sizeBefore));
+		ai.increaseRAM(ram, ENTRY_RAM * (size() - sizeBefore));
 	}
 
 	/** Nombre d'occurrences de chaque valeur (arrayFrequencies), RAM des entrées comptée sur la map. */
@@ -231,7 +233,7 @@ public class MapLeekValue extends LinkedHashMap<Object, Object> implements Itera
 
 	// Résultat rempli par des ajouts bruts : sa RAM recalée sur sa taille, sur son propre compteur
 	private MapLeekValue counted(AI ai) throws LeekRunException {
-		ai.increaseRAM(ram, BASE_RAM + 2 * size() - ram.getValue());
+		ai.increaseRAM(ram, BASE_RAM + ENTRY_RAM * size() - ram.getValue());
 		return this;
 	}
 
@@ -500,7 +502,7 @@ public class MapLeekValue extends LinkedHashMap<Object, Object> implements Itera
 			var v = it.next();
 			if (loose ? ai.equals_equals(v, value) : ai.valueEquals(v, value)) it.remove();
 		}
-		ai.decreaseRAM(ram, 2 * (sizeBefore - size()));
+		ai.decreaseRAM(ram, ENTRY_RAM * (sizeBefore - size()));
 		return null;
 	}
 
@@ -582,7 +584,7 @@ public class MapLeekValue extends LinkedHashMap<Object, Object> implements Itera
 	}
 
 	public MapLeekValue mapClear(AI ai) {
-		ai.decreaseRAM(ram, 2 * size());
+		ai.decreaseRAM(ram, ENTRY_RAM * size());
 		clear();
 		return this;
 	}

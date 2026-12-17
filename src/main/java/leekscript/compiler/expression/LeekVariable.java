@@ -341,6 +341,10 @@ public class LeekVariable extends Expression {
 			if (v.getDeclaration() != null && v.getDeclaration().isInitializing()) v.getDeclaration().setSharedBox();
 			if (v.getDeclaration() != null && v.getDeclaration().getFunction() != compiler.getCurrentFunction()) {
 				v.getDeclaration().setCaptured();
+				// Chaque fonction anonyme entre l'usage et la déclaration retient la variable
+				for (var block = compiler.getCurrentFunction(); block != null && block != v.getDeclaration().getFunction(); block = block.getParent()) {
+					if (block instanceof AnonymousFunctionBlock anonymous) anonymous.addCapture(v.getDeclaration());
+				}
 				if (v.isReassigned()) v.trackNarrowing(compiler.getMainBlock());
 			}
 			if (this.type == VariableType.FIELD) {
