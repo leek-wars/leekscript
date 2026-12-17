@@ -38,6 +38,17 @@ public class TestRamCost extends TestCommon {
 		code_v4_("var k = 1 var r = getUsedRAM() var a = [k: 2, k: 3] return getUsedRAM() - r").equals("160");
 		code_v4_("var r = getUsedRAM() var a = <1, 1, 1> return getUsedRAM() - r").equals("184");
 
+		section("Closures");
+		// 3 cases pour la closure, plus 3 par variable capturée dans une Box (v1-v4, ou réécrite), 1 par valeur copiée (v5)
+		code_v4_("var r = getUsedRAM() var f = function() { return 1 } return getUsedRAM() - r").equals("24");
+		code_v4("var k = 1 var r = getUsedRAM() var f = function() { return k } return getUsedRAM() - r").equals("48");
+		code_v5_("var k = 1 var r = getUsedRAM() var f = function() { return k } return getUsedRAM() - r").equals("32");
+		code_v5_("var k = 1 var r = getUsedRAM() var f = function() { k++ return k } return getUsedRAM() - r").equals("48");
+		// La closure englobante retient aussi ce que capture une closure qu'elle crée
+		code_v4("var k = 1 var r = getUsedRAM() var f = function() { return function() { return k } } var g = f() return getUsedRAM() - r").equals("96");
+		// Un champ d'objet littéral : 8 cases
+		code_v4_("var r = getUsedRAM() var o = {a: 1, b: 2} return getUsedRAM() - r").equals("272");
+
 		section("Instances de classes (v4)");
 		code_v4_("class A {} var r = getUsedRAM() var a = new A() return getUsedRAM() - r").equals("72");
 		code_v4_("class A { x } var r = getUsedRAM() var a = new A() return getUsedRAM() - r").equals("88");

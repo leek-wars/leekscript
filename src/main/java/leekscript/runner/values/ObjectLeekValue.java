@@ -62,8 +62,8 @@ public class ObjectLeekValue implements LeekValue {
 	}
 
 	public void addField(AI ai, String field, Object value, AccessLevel level, boolean isFinal) throws LeekRunException {
-		fields.put(field, new ObjectVariableValue(ai, value, level, isFinal));
-		ai.increaseRAM(ram, FIELD_RAM);
+		// Un champ remplacé ne compte qu'une fois
+		if (fields.put(field, new ObjectVariableValue(ai, value, level, isFinal)) == null) ai.increaseRAM(ram, FIELD_RAM);
 	}
 
 	public Object getField(String field) throws LeekRunException {

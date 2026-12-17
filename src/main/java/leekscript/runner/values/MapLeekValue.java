@@ -68,7 +68,7 @@ public class MapLeekValue extends LinkedHashMap<Object, Object> implements Itera
 		for (int i = 0; i < values.length; i += 2) {
 			put(values[i], values[i + 1]);
 		}
-		// 2 cases par entrée, comme set() (une clé répétée ne compte qu'une fois)
+		// ENTRY_RAM par entrée, comme set() (une clé répétée ne compte qu'une fois)
 		this.ram = ai.allocateRAM(this, BASE_RAM + ENTRY_RAM * size());
 	}
 

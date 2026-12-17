@@ -837,11 +837,12 @@ public abstract class AI {
 	}
 
 	/**
-	 * Closure créée par une fonction anonyme : compte sa RAM (cf AnonymousFunctionBlock#closureRAM) comme une
-	 * instance de RAM fixe, et la rend.
+	 * Closure créée par une fonction anonyme : compte sa RAM (cf AnonymousFunctionBlock#closureRAM), comme une
+	 * instance de classe (libération échantillonnée en v5, exacte avant), et la rend.
 	 */
 	public final FunctionLeekValue closureRAM(FunctionLeekValue closure, int ram) throws LeekRunException {
-		allocateInstanceRAM(closure, ram);
+		if (getVersion() >= 5) allocateInstanceRAM(closure, ram);
+		else allocateRAM(closure, ram);
 		return closure;
 	}
 
