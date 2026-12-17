@@ -450,6 +450,7 @@ public class FunctionBlock extends AbstractLeekBlock implements Annotatable, Tes
 		declaration.setDeclaredType(leekType);
 		if (is_reference) {
 			declaration.setBox();
+			declaration.setAliased();
 		}
 		// Box brut : paramètre par référence, et en v1 l'arité qui prend la valeur par défaut
 		// (cf writeJavaCodeForArity)

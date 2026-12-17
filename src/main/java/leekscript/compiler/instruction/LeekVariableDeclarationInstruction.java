@@ -41,10 +41,16 @@ public class LeekVariableDeclarationInstruction extends LeekInstruction implemen
 	private final Token token;
 	private Expression mValue = null;
 	private boolean captured = false;
-	// Écrite après sa déclaration (cf LeekVariable.setReassigned), ou partagée par référence
-	// (`@x`, `var y = @x`, paramètre `@x`), ou lue dans sa propre valeur (fonction qui
-	// s'appelle par sa variable) : sa capture garde une Box (cf isCapturedByValue)
+	// Écrite après sa déclaration (cf LeekVariable.setReassigned), aliasée (cf aliased), ou lue
+	// dans sa propre valeur (fonction qui s'appelle par sa variable) : sa capture garde une Box
+	// (cf isCapturedByValue)
 	private boolean sharedBox = false;
+	// Sa Box peut être tenue ailleurs : `@x`, `var y = @x`, paramètre `@x` (cf isPrivateBox)
+	private boolean aliased = false;
+	// v1 : endroits où la Box elle-même peut être confiée à autre chose (argument d'un appel, variable
+	// capturée qui la reprend), décidés une fois l'analyse finie (cf isPrivateBox)
+	private java.util.List<java.util.function.BooleanSupplier> boxSinks = null;
+	private Boolean privateBox = null;
 	// Valeur en cours d'analyse, la variable déjà déclarée (cf preAnalyze) : une lecture y est une auto-référence
 	private boolean initializing = false;
 	private final boolean valueCapture;
@@ -448,6 +454,38 @@ public class LeekVariableDeclarationInstruction extends LeekInstruction implemen
 		this.sharedBox = true;
 	}
 
+	/** Partagée par référence : `@x`, `var y = @x`, paramètre `@x`. */
+	public void setAliased() {
+		this.aliased = true;
+		this.sharedBox = true;
+	}
+
+	/**
+	 * v1 : la Box de cette variable n'est tenue que par elle (ni référence `@`, ni closure, ni itérateur) :
+	 * la rendre par `return` ou la passer à une fonction ne partage donc rien qu'une copie ne donnerait.
+	 * Lue à la génération du code, l'analyse finie : calculée une fois.
+	 */
+	public boolean isPrivateBox() {
+		if (privateBox == null) {
+			boolean result = box && !aliased && !isCaptured() && !iterator;
+			if (result && boxSinks != null) for (var sink : boxSinks) if (sink.getAsBoolean()) { result = false; break; }
+			privateBox = result;
+			boxSinks = null;
+		}
+		return privateBox;
+	}
+
+	/** Ni réécrite après sa déclaration, ni aliasée, ni lue dans sa propre valeur (cf sharedBox). */
+	public boolean keepsItsBox() {
+		return !sharedBox;
+	}
+
+	/** v1 : `sharesBox` dira, l'analyse finie, si la Box de cette variable est confiée à autre chose. */
+	public void addBoxSink(java.util.function.BooleanSupplier sharesBox) {
+		if (boxSinks == null) boxSinks = new java.util.ArrayList<>(2);
+		boxSinks.add(sharesBox);
+	}
+
 	public boolean isInitializing() {
 		return initializing;
 	}
@@ -461,7 +499,7 @@ public class LeekVariableDeclarationInstruction extends LeekInstruction implemen
 	public void preAnalyze(WordCompiler compiler) throws LeekCompilerException {
 		// System.out.println("VD preAnalyze " + token.getWord());
 		this.function = compiler.getCurrentFunction();
-		if (mValue instanceof LeekExpression e && e.getOperator() == Operators.REFERENCE) setSharedBox();
+		if (mValue instanceof LeekExpression e && e.getOperator() == Operators.REFERENCE) setAliased();
 		if (mValue != null && mValue.getType() instanceof FunctionType) {
 			// Déclarée avant sa valeur : une closure de la valeur qui la lit (fonction récursive) la lirait
 			// avant qu'elle ne soit posée, cf LeekVariable.preAnalyze

@@ -1622,7 +1622,13 @@ public class LeekExpression extends Expression {
 		if (mExpression2 != null) mExpression2.preAnalyze(compiler);
 
 		// `@x` partage la boîte de x : une closure qui la capture ne peut pas en garder une copie
-		if (mOperator == Operators.REFERENCE && mExpression2 instanceof LeekVariable v && v.getDeclaration() != null) v.getDeclaration().setSharedBox();
+		if (mOperator == Operators.REFERENCE && mExpression2 instanceof LeekVariable v && v.getDeclaration() != null) v.getDeclaration().setAliased();
+		// v1 : `y = x` avec y capturée (un Wrapper) peut lui faire reprendre la Box de x (cf Wrapper.setBox)
+		if (mOperator == Operators.ASSIGN && compiler.getVersion() == 1 && mExpression1 != null && mExpression2 != null
+				&& mExpression1.trim() instanceof LeekVariable target && target.getDeclaration() != null
+				&& mExpression2.trim() instanceof LeekVariable value && value.getDeclaration() != null) {
+			value.getDeclaration().addBoxSink(target.getDeclaration()::isWrapper);
+		}
 
 		// Écritures et contextes de lecture des `var` à typer (cf VarInference)
 		var inference = compiler.getMainBlock().varInference(compiler);

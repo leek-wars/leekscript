@@ -48,5 +48,17 @@ public class TestReference extends TestCommon {
 		code("var x = 7 var y = @x var f = function() { y = x } f() return y").equals("7");
 		code("global x = 7 var y = @x var f = function() { y = x } f() return y").equals("7");
 
+		section("v1 : la Box d'une variable rendue ou passée en argument");
+		// L'appelé lit la Box après l'évaluation de tous les arguments
+		code_v1("function h(a, b) { return a } function t() { var x = 1; return h(x, x = 5) } return t()").equals("5");
+		code_v1("function h(a, b) { return a } function t() { var x = 1; return h(x, x++) } return t()").equals("2");
+		code_v1("function h(a, b) { return a } function t() { var i = 1; return [h(i, ++i), i] } return t()").equals("[2, 2]");
+		code_v1("function h(a, b) { return a } function t() { var y = 2; var g = function() { y = 9; return 0 }; return [h(y, g()), y] } return t()").equals("[9, 9]");
+		// `r = @f()` sur une variable capturée reprend la Box rendue, sans écrire dans celle de `a`
+		code_v1("function f() { var x = 5; return x } function t() { var a = 1; var r = @a; var g = function() { return r }; r = @f(); return [a, g()] } return t()").equals("[1, 5]");
+		// Une Box rendue passe telle quelle à un paramètre @ : pas d'opération de plus
+		code_v1("function f() { var x = 3; return x } function h(@p) { p = 7; return p } var s = 0 for (var i = 0; i < 100; i++) { s += h(f()) } return [s, getOperations()]").equals("[700, 808]");
+		code_v1("function f() { var x = [1]; return x } function g(@p) { push(p, 2); return p } var k = @f() push(k, 3) var q = g(f()) var c = 0 var fn = function() { return c } c = @f() return [k, q, fn(), f()]").equals("[[1, 3], [1, 2], [1], [1]]");
+		code_v1("function fib(n) { if (n < 2) return n return fib(n - 1) + fib(n - 2) } return [fib(15), getOperations()]").equals("[610, 10855]");
 	}
 }

@@ -20,6 +20,7 @@ import leekscript.compiler.expression.Expression;
 import leekscript.compiler.expression.LeekExpressionException;
 import leekscript.compiler.expression.LeekExpression;
 import leekscript.compiler.expression.LeekFunctionCall;
+import leekscript.compiler.expression.LeekVariable;
 import leekscript.compiler.expression.LeekTernaire;
 import leekscript.compiler.expression.Operators;
 import leekscript.common.Error;
@@ -214,7 +215,10 @@ public class LeekReturnInstruction extends LeekInstruction {
 			} else {
 				writer.addCode("return ");
 				if (mainblock.getWordCompiler().getVersion() == 1 && !convertsV1Return(finalExpression)) {
+					boolean own = LeekVariable.hasPrivateBoxV1(finalExpression);
+					if (own) writer.addCode("returnV1(");
 					finalExpression.compileL(mainblock, writer, false);
+					if (own) writer.addCode(")");
 				} else if (returnsArrayElementAsObject(finalExpression)) {
 					writer.compileConvert(mainblock, 0, finalExpression, returnType, false);
 				} else {
@@ -255,7 +259,9 @@ public class LeekReturnInstruction extends LeekInstruction {
 			return;
 		}
 		if (mainblock.getWordCompiler().getVersion() == 1 && !convertsV1Return(finalExpression)) {
-			writer.emitReturn(finalExpression.bytecodeL(mainblock, writer), writer.returnType());
+			var value = finalExpression.bytecodeL(mainblock, writer);
+			if (LeekVariable.hasPrivateBoxV1(finalExpression)) value = JExpr.call("returnV1", value);
+			writer.emitReturn(value, writer.returnType());
 			return;
 		}
 		var value = returnsArrayElementAsObject(finalExpression)

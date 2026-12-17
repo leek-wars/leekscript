@@ -1223,6 +1223,10 @@ public abstract class AIModule {
 		AI.rethrowJvmError(a0);
 	}
 
+	public final java.lang.Object returnV1(java.lang.Object a0) throws leekscript.runner.LeekRunException {
+		return ai.returnV1(a0);
+	}
+
 	public final java.lang.Object runIA() throws leekscript.runner.LeekRunException {
 		return ai.runIA();
 	}

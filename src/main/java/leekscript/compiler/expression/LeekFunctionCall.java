@@ -315,6 +315,30 @@ public class LeekFunctionCall extends Expression {
 		}
 	}
 
+	/**
+	 * v1 : l'argument `i` part par valeur. Une fonction système reçoit toujours la valeur ; une fonction
+	 * utilisateur connue copie un paramètre non `@` (`new Box(ai, copy(p))`), qu'elle reçoive la Box ou
+	 * la valeur : elle ne garde donc pas la Box. Ailleurs
+	 * (appel dynamique, fonction redéfinie, paramètre `@`), l'appelé reçoit la Box elle-même.
+	 */
+	private boolean passesValueV1(MainLeekBlock main, int i) {
+		if (system_function != null) return true;
+		if (!(mExpression instanceof LeekVariable v) || v.getVariableType() != VariableType.FUNCTION || main.isRedefinedFunction(v.getName())) return false;
+		var function = resolvedOverload != null ? resolvedOverload : v.getResolvedFunction(main);
+		return function != null && i < function.countParameters() && !function.isReference(i);
+	}
+
+	/**
+	 * v1 : l'argument `i`, une variable locale, part par sa valeur vers un paramètre non `@` d'une fonction
+	 * utilisateur connue. L'appelé ne lit la Box qu'après l'évaluation de tous les arguments : la variable
+	 * ne doit donc pas pouvoir changer entre-temps, ni par un argument suivant (jamais réécrite), ni par
+	 * une closure ou une référence (Box privée).
+	 */
+	private boolean argumentByValueV1(MainLeekBlock main, int i) {
+		var argument = mParameters.get(i);
+		return passesValueV1(main, i) && LeekVariable.hasPrivateBoxV1(argument) && ((LeekVariable) argument.trim()).getDeclaration().keepsItsBox();
+	}
+
 	/** `f_<nom>(args)` : appel direct de la fonction utilisateur, arguments convertis vers ses paramètres. */
 	private JExpr bytecodeUserCall(MainLeekBlock mainblock, BytecodeWriter writer, LeekVariable variable) {
 		var user_function = variable.getResolvedFunction(mainblock);
@@ -330,7 +354,7 @@ public class LeekFunctionCall extends Expression {
 		for (int i = 0; i < mParameters.size(); i++) {
 			var argType = functionType.getArgument(mParameters.size(), i);
 			// v1 : un paramètre non typé reçoit la l-value (sa boîte)
-			if (mainblock.getVersion() < 2 && argType == Type.ANY) arguments.add(mParameters.get(i).bytecodeL(mainblock, writer));
+			if (mainblock.getVersion() < 2 && argType == Type.ANY) arguments.add(argumentByValueV1(mainblock, i) ? writer.expr(mainblock, mParameters.get(i)) : mParameters.get(i).bytecodeL(mainblock, writer));
 			else arguments.add(writer.compileConvertTyped(mainblock, i, mParameters.get(i), argType));
 		}
 		JExpr call = writer.self(user_function.getModule(), "f_" + target.getInternalName(), target.bytecodeParameters(writer, mParameters.size()),
@@ -1123,6 +1147,8 @@ public class LeekFunctionCall extends Expression {
 						var argType = functionType.getArgument(mParameters.size(), i);
 						if (argType != Type.ANY) {
 							writer.compileConvertTyped(mainblock, i, parameter, argType, false);
+						} else if (argumentByValueV1(mainblock, i)) {
+							parameter.writeJavaCode(mainblock, writer, false);
 						} else {
 							parameter.compileL(mainblock, writer, false);
 						}
@@ -1296,6 +1322,16 @@ public class LeekFunctionCall extends Expression {
 		mExpression.preAnalyze(compiler);
 		for (Expression parameter : mParameters) {
 			parameter.preAnalyze(compiler);
+		}
+		// v1 : une variable passée nue confie sa Box à l'appelé, sauf quand elle part par valeur (cf passesValueV1)
+		if (compiler.getVersion() == 1) {
+			var main = compiler.getMainBlock();
+			for (int i = 0; i < mParameters.size(); i++) {
+				if (mParameters.get(i).trim() instanceof LeekVariable v && v.getDeclaration() != null) {
+					int index = i;
+					v.getDeclaration().addBoxSink(() -> !passesValueV1(main, index));
+				}
+			}
 		}
 		if (compiler.getMainBlock().hasSafeFieldNarrowing()
 				&& mayRunUserCode(systemFunctionName() != null ? LeekFunctions.getValue(systemFunctionName(), compiler.getOptions().useExtra(), compiler.getVersion()) : null)) {

@@ -621,6 +621,12 @@ public class LeekVariable extends Expression {
 		return mainblock.getWordCompiler().getCurrentClassVariable() + ".getField(\"" + token.getWord() + "\")";
 	}
 
+	/** v1 : une variable locale ou un paramètre dont la Box n'est tenue que par elle (cf LeekVariableDeclarationInstruction.isPrivateBox). */
+	public static boolean hasPrivateBoxV1(Expression expression) {
+		return expression.trim() instanceof LeekVariable v && (v.type == VariableType.LOCAL || v.type == VariableType.ARGUMENT)
+			&& v.declaration != null && v.declaration.isPrivateBox();
+	}
+
 	public boolean isBox() {
 		return this.box || (declaration != null && declaration.isBox());
 	}

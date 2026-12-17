@@ -2458,6 +2458,20 @@ public abstract class AI {
 		throw DEFAULT_VALUE;
 	}
 
+	/**
+	 * v1 : `return x` d'une variable dont la Box n'est tenue que par elle (cf
+	 * LeekVariableDeclarationInstruction.isPrivateBox). Une Box neuve qui contient la même valeur,
+	 * sans opération : l'appelant reçoit toujours une Box, qu'il lit, copie ou garde en référence
+	 * comme celle de la variable (qui n'existe plus après le retour), et la Box de la variable ne
+	 * quitte pas la fonction.
+	 */
+	public Object returnV1(Object variable) throws LeekRunException {
+		if (!(variable instanceof Box)) return variable;
+		var copy = new Box<Object>(this);
+		copy.setRef(variable);
+		return copy;
+	}
+
 	public Object copy(Object value) throws LeekRunException {
 		return LeekOperations.clone(this, value);
 	}
