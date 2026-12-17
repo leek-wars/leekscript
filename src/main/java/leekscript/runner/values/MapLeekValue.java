@@ -121,12 +121,7 @@ public class MapLeekValue extends LinkedHashMap<Object, Object> implements Itera
 		// comme Map.put en Java. v1-4 (gelé) : renvoie la valeur insérée.
 		if (ai.getVersion() >= 5) {
 			ai.opsNoCheck(MapLeekValue.WRITE_OPERATIONS);
-			int sizeBefore = size();
-			Object previous = put(key, value);
-			if (size() > sizeBefore) {
-				ai.increaseRAM(ram, ENTRY_RAM);
-			}
-			return previous;
+			return store(key, value);
 		}
 		return set(key, value);
 	}

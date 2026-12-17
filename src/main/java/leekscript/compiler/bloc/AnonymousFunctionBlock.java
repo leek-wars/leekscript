@@ -1,6 +1,9 @@
 package leekscript.compiler.bloc;
 
 import java.util.ArrayList;
+import java.util.Set;
+import java.util.IdentityHashMap;
+import java.util.Collections;
 
 import leekscript.common.Type;
 import leekscript.common.Error;
@@ -32,8 +35,8 @@ public class AnonymousFunctionBlock extends AbstractLeekBlock {
 	private final Token token;
 	private Token endToken;
 	private FunctionType type = new FunctionType(Type.ANY);
-	// Variables d'une fonction englobante que la closure retient (cf LeekVariable, closureRAM)
-	private final java.util.Set<LeekVariableDeclarationInstruction> captures = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+	// Variables retenues par la closure (cf closureRAM)
+	private final Set<LeekVariableDeclarationInstruction> captures = Collections.newSetFromMap(new IdentityHashMap<>());
 
 	public AnonymousFunctionBlock(AbstractLeekBlock parent, MainLeekBlock main, Token token) {
 		super(parent, main);

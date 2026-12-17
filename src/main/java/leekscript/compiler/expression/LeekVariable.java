@@ -338,12 +338,12 @@ public class LeekVariable extends Expression {
 				compiler.addError(new AnalyzeError(token, AnalyzeErrorLevel.WARNING, Error.ANNOTATION_DEPRECATED_CALL, new String[] { v.getName() }));
 			}
 			// Lue dans sa propre valeur (`var f = function() { … f() … }`) : la closure la lit avant qu'elle soit posée
-			if (v.getDeclaration() != null && v.getDeclaration().isInitializing()) v.getDeclaration().setSharedBox();
-			if (v.getDeclaration() != null && v.getDeclaration().getFunction() != compiler.getCurrentFunction()) {
-				v.getDeclaration().setCaptured();
+			if (declaration != null && declaration.isInitializing()) declaration.setSharedBox();
+			if (declaration != null && declaration.getFunction() != compiler.getCurrentFunction()) {
+				declaration.setCaptured();
 				// Chaque fonction anonyme entre l'usage et la déclaration retient la variable
-				for (var block = compiler.getCurrentFunction(); block != null && block != v.getDeclaration().getFunction(); block = block.getParent()) {
-					if (block instanceof AnonymousFunctionBlock anonymous) anonymous.addCapture(v.getDeclaration());
+				for (var block = compiler.getCurrentFunction(); block != null && block != declaration.getFunction(); block = block.getParent()) {
+					if (block instanceof AnonymousFunctionBlock anonymous) anonymous.addCapture(declaration);
 				}
 				if (v.isReassigned()) v.trackNarrowing(compiler.getMainBlock());
 			}

@@ -836,10 +836,7 @@ public abstract class AI {
 		maxRAM = Long.MAX_VALUE;
 	}
 
-	/**
-	 * Closure créée par une fonction anonyme : compte sa RAM (cf AnonymousFunctionBlock#closureRAM), comme une
-	 * instance de classe (libération échantillonnée en v5, exacte avant), et la rend.
-	 */
+	/** Compte la RAM d'une closure (cf AnonymousFunctionBlock#closureRAM) comme une instance de classe, et la rend. */
 	public final FunctionLeekValue closureRAM(FunctionLeekValue closure, int ram) throws LeekRunException {
 		if (getVersion() >= 5) allocateInstanceRAM(closure, ram);
 		else allocateRAM(closure, ram);
