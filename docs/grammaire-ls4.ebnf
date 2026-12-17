@@ -1,0 +1,329 @@
+/* =========================================================================
+   Grammaire du LeekScript 4 (EBNF, notation W3C)
+
+   Tirée du compilateur, pas de la documentation : leekscript 15c3f57 (master),
+   avec la version 4 du langage (celle par défaut).
+     LexicalParser.java  lexique
+     WordCompiler.java   instructions, déclarations, types, expressions
+     Operators.java      priorités        LeekExpression.java  associativité
+
+   Notation : ::= définition, | alternative, ? optionnel, * zéro ou plus,
+   + un ou plus, 'x' terminal, [a-z] classe de caractères, A - B exclusion.
+   Se colle tel quel dans https://www.bottlecaps.de/rr/ui (diagrammes).
+
+   Le parseur est écrit à la main, à un token d'avance et avec retours
+   arrière : quelques choix dépendent des espaces, des fins de ligne ou des
+   tokens suivants. La grammaire en donne la forme ; le § 8 donne ces règles.
+   ========================================================================= */
+
+
+/* ---------- 1. Lexique ---------------------------------------------------- */
+
+/* Blancs ignorés : espace, tabulation, CR, LF, espace insécable (U+00A0).
+   Un BOM UTF-8 en tête de fichier est sauté. */
+
+LineComment   ::= '//' [^#x0A]*
+BlockComment  ::= '/*' ( [^*] | '*'+ [^*#x2F] )* '*'+ '/'
+/* Pragmas : un commentaire seul sur sa ligne, « // @version:4 », « // @strict ». */
+
+Identifier    ::= IdentStart IdentChar* - Keyword
+IdentStart    ::= [a-zA-Z_] | Latin
+IdentChar     ::= IdentStart | [0-9]
+Latin         ::= [#x00C0-#x00D6] | [#x00D8-#x00DD] | [#x00E0-#x00F6]
+                | [#x00F8-#x00FD] | [#x0152-#x0153] | #x00FF
+                /* À-Ö Ø-Ý à-ö ø-ý Œ œ ÿ */
+
+/* Lexème numérique : un chiffre puis [0-9a-zA-Z_], un seul '.', et '+'/'-'
+   juste après 'e' ou 'p'. Sa valeur est validée ensuite : */
+Number        ::= Integer 'L'? | Real                     /* 'L' : big_integer */
+Integer       ::= Digits | '0x' HexDigits | '0b' [01] [01_]*
+Real          ::= Digits ( '.' Digits? Exponent? | Exponent )
+                | '0x' HexDigits ( '.' HexDigits? )? [pP] [+-]? Digits
+Exponent      ::= [eE] [+-]? Digits
+Digits        ::= [0-9] [0-9_]*                           /* '__' interdit */
+HexDigits     ::= [0-9a-fA-F] [0-9a-fA-F_]*
+                /* un entier qui dépasse 64 bits est relu comme réel */
+Infinity      ::= '∞'
+Pi            ::= 'π'
+
+String        ::= '"' ( [^"\] | '\' . )* '"'
+                | "'" ( [^'\] | '\' . )* "'"
+                /* sur plusieurs lignes possible ; pas d'interpolation en v4 */
+
+Arrow         ::= '->' | '=>'                             /* un seul token, interchangeables */
+
+Keyword       ::= 'abstract' | 'and' | 'as' | 'await' | 'break' | 'byte' | 'case'
+                | 'catch' | 'char' | 'class' | 'const' | 'constructor' | 'continue'
+                | 'default' | 'do' | 'double' | 'else' | 'enum' | 'eval' | 'export'
+                | 'extends' | 'false' | 'final' | 'finally' | 'float' | 'for'
+                | 'function' | 'global' | 'goto' | 'if' | 'implements' | 'import'
+                | 'in' | 'include' | 'instanceof' | 'int' | 'interface' | 'let'
+                | 'long' | 'native' | 'new' | 'not' | 'null' | 'or' | 'package'
+                | 'private' | 'protected' | 'public' | 'return' | 'short' | 'static'
+                | 'super' | 'switch' | 'synchronized' | 'this' | 'throw' | 'throws'
+                | 'transient' | 'true' | 'try' | 'typeof' | 'var' | 'void'
+                | 'volatile' | 'while' | 'with' | 'xor' | 'yield'
+/* Sensibles à la casse. 'and' et 'or' sont lus comme '&&' et '||'.
+   Réservés sans usage en v4 : abstract await byte catch char const double
+   enum eval export finally float goto implements import int interface let
+   long native package short synchronized throw throws transient try typeof
+   volatile with yield.
+   Mots contextuels (restent des identifiants) : is, et les noms de types
+   integer, real, string, boolean, any, big_integer, Array, Map, Set,
+   Function, Class, Object. */
+
+
+/* ---------- 2. Programme --------------------------------------------------- */
+
+Program       ::= Statement*
+
+
+/* ---------- 3. Instructions ------------------------------------------------ */
+
+/* Le ';' est facultatif partout : une instruction s'arrête au premier token
+   qui ne peut pas la prolonger (§ 8.1). */
+
+Statement     ::= ';'
+                | VarDeclaration
+                | TypedDeclaration
+                | Annotation* Declaration
+                | IfStatement
+                | WhileStatement
+                | DoWhileStatement
+                | ForStatement
+                | SwitchStatement
+                | ReturnStatement
+                | 'break' ';'?
+                | 'continue' ';'?
+                | Include
+                | Expression ';'?
+                /* pas de bloc nu : un '{' en tête d'instruction ouvre un littéral objet */
+
+Block         ::= '{' Statement* '}'
+Body          ::= Block | Statement      /* corps d'un if, else, while, for, do */
+
+VarDeclaration   ::= 'var' VarItem ( ',' VarItem )* ';'?
+TypedDeclaration ::= Type VarItem ( ',' VarItem )* ';'?
+VarItem          ::= Identifier ( '=' Expression )?
+
+IfStatement      ::= 'if' '(' Expression ')' Body ( 'else' Body )?
+                   /* else if = else suivi d'un if ; 'if (c);' a un corps vide */
+WhileStatement   ::= 'while' '(' Expression ')' Body
+DoWhileStatement ::= 'do' Body 'while' '(' Expression ')' ';'?
+
+ForStatement  ::= 'for' '(' ForHead ')' Body
+ForHead       ::= LoopVariable 'in' Expression                     /* valeurs */
+                | LoopVariable ':' LoopVariable 'in' Expression    /* clé : valeur */
+                | LoopVariable '=' Expression ';' Expression ';' Expression
+LoopVariable  ::= ( Type | 'var' )? '@'? Identifier
+                /* Type ou 'var' : déclare la variable ; '@' : référence, dépréciée */
+
+SwitchStatement ::= 'switch' '(' Expression ')' '{' SwitchCase* '}'
+SwitchCase      ::= ( 'case' Expression ':' | 'default' ':' )+ Statement*
+
+ReturnStatement ::= 'return' '?'? Expression? ';'?
+                  /* 'return? e' ne renvoie e que s'il est vrai, sinon on continue.
+                     Sans ';' ni '}', la valeur peut être sur la ligne suivante (§ 8.12) */
+
+Include       ::= 'include' '(' String ')'             /* niveau principal seulement */
+
+
+/* ---------- 4. Déclarations ------------------------------------------------ */
+
+/* Fonctions, globales et classes : au niveau principal seulement. */
+
+Declaration   ::= FunctionDeclaration
+                | GlobalDeclaration
+                | ClassDeclaration
+                | VarDeclaration
+
+Annotation    ::= '@' Identifier
+/* Connues : @unused @deprecated @pure @nodiscard @override @tailrec @todo
+   (@tailrec n'a pas d'effet en v4). Une annotation inconnue donne un warning. */
+
+GlobalDeclaration ::= 'global' Type? VarItem ( ',' VarItem )* ';'?
+
+FunctionDeclaration ::= 'function' Identifier
+                        '(' ( Parameter ( ',' Parameter )* ','? )? ')'
+                        ( Arrow Type )? Block
+Parameter     ::= Type? '@'? Identifier ( '=' Expression )?
+
+ClassDeclaration ::= 'class' Identifier ( 'extends' Identifier )? '{' ClassMember* '}'
+ClassMember   ::= Annotation* AccessLevel? ( Constructor | 'static'? 'final'? Member )
+AccessLevel   ::= 'public' | 'private' | 'protected'
+Constructor   ::= 'constructor' MethodParameters Block
+Member        ::= Type? Identifier ( '=' Expression )? ';'?            /* champ */
+                | Type? Identifier MethodParameters Block ';'?
+                  /* méthode : le Type en tête est son type de retour */
+MethodParameters ::= '(' ( MethodParameter ( ',' MethodParameter )* ','? )? ')'
+MethodParameter  ::= '@'? Type? Identifier ( '=' Expression )?
+                 /* fonction : Type puis '@' ; méthode et fonction anonyme : '@' puis Type */
+
+
+/* ---------- 5. Types ------------------------------------------------------- */
+
+Type          ::= OptionalType ( '|' OptionalType )*
+OptionalType  ::= PrimaryType '?'?                      /* T? = T | null */
+PrimaryType   ::= 'void' | 'any' | 'null' | 'boolean' | 'integer' | 'real'
+                | 'string' | 'big_integer' | 'Class' | 'Object'
+                | ( 'Array' | 'Set' ) ( '<' Type '>' )?
+                | 'Map' ( '<' Type ',' Type '>' )?
+                | 'Function' ( '<' ( Type ( ',' Type )* )? ( Arrow Type )? '>' )?
+                | Identifier
+                /* Identifier : nom d'une classe.
+                   'null' ne peut pas ouvrir le type d'une déclaration (§ 8.10). */
+
+
+/* ---------- 6. Expressions : niveaux, du plus lâche au plus serré ---------- */
+
+Expression    ::= XorExpr
+
+XorExpr       ::= Assignment ( 'xor' Assignment )*
+                /* oui, SOUS l'affectation : y = a xor b se lit (y = a) xor b */
+
+Assignment    ::= Conditional ( AssignOp Assignment )?
+AssignOp      ::= '=' | '+=' | '-=' | '*=' | '/=' | '\=' | '%=' | '**='
+                | '<<=' | '>>=' | '>>>=' | '&=' | '|=' | '^=' | '??='
+
+Conditional   ::= OrExpr ( '?' Assignment ':' Assignment )?
+
+OrExpr        ::= AndExpr ( ( '||' | 'or' | '??' | '?:' ) AndExpr )*
+                /* '?:' (elvis) : '?' et ':' collés */
+AndExpr       ::= BitOr ( ( '&&' | 'and' ) BitOr )*
+BitOr         ::= BitXor ( '|' BitXor )*
+BitXor        ::= BitAnd ( '^' BitAnd )*
+BitAnd        ::= Equality ( '&' Equality )*
+                /* ordre du C : a & b == c vaut a & (b == c) */
+Equality      ::= Relational ( EqualityOp Relational )*
+EqualityOp    ::= '==' | '!=' | '===' | '!==' | 'is' | 'is' 'not'
+                /* 'is' = '==', 'is not' = '!=' */
+Relational    ::= Shift ( ( '<' | '<=' | '>' | '>=' | 'instanceof' | 'in' | 'not' 'in' ) Shift )*
+Shift         ::= Additive ( ( '<<' | '>>' | '>>>' ) Additive )*
+Additive      ::= Multiplicative ( ( '+' | '-' ) Multiplicative )*
+Multiplicative ::= Power ( ( '*' | '/' | '\' | '%' ) Power )*
+                /* '\' : division entière */
+Power         ::= Unary ( '**' Unary )*
+                /* associatif à GAUCHE : 2 ** 3 ** 2 = 64 */
+
+Unary         ::= PrefixOp Unary | Postfix
+PrefixOp      ::= '-' | '!' | 'not' | '~' | '++' | '--' | '@'
+                /* '@' : référence, dépréciée ; pas de '+' unaire */
+
+Postfix       ::= ( Primary | NewExpression ) PostfixPart*
+NewExpression ::= 'new' Primary Arguments?     /* new A().x = (new A()).x */
+PostfixPart   ::= Arguments
+                | Index
+                | '?' Index                    /* accès optionnel, '?' collé au '[' */
+                | '.' MemberName
+                | '?' '.' Identifier            /* chaînage optionnel */
+                | '++' | '--'
+                | '!'                          /* assertion non-null */
+                | 'as' Type                    /* conversion ; !x as T = !(x as T) */
+Arguments     ::= '(' ( Expression ( ',' Expression )* ','? )? ')'
+Index         ::= '[' ( Expression | Slice ) ']'
+Slice         ::= Expression? ':' Expression? ( ':' Expression? )?   /* début:fin:pas */
+MemberName    ::= Identifier | 'class' | 'super'
+
+
+/* ---------- 7. Primaires et littéraux -------------------------------------- */
+
+Primary       ::= Number | Infinity | Pi | String
+                | 'true' | 'false' | 'null'
+                | 'this' | 'super' | 'class'
+                | Identifier
+                | '(' Expression ')'
+                | ArrayLiteral | MapLiteral | IntervalLiteral | SetLiteral
+                | ObjectLiteral
+                | FunctionExpression
+                | Lambda
+
+ArrayLiteral  ::= '[' ( Expression ( ',' Expression )* ','? )? ']'
+MapLiteral    ::= '[' ':' ']'
+                | '[' MapEntry ( ',' MapEntry )* ','? ']'
+MapEntry      ::= Expression ':' Expression
+IntervalLiteral ::= ( '[' | ']' ) Expression? '..' Expression? ( ']' | '[' )
+                /* [ ] : borne incluse, ] [ : exclue. [1..10], ]0..1[, [..] */
+SetLiteral    ::= '<' ( SetElement ( ',' SetElement )* ','? )? '>'
+SetElement    ::= Expression ( '..' Expression )?    /* a..b : les entiers de a à b */
+ObjectLiteral ::= '{' ( ObjectEntry ( ',' ObjectEntry )* ','? )? '}'
+ObjectEntry   ::= Identifier ':' Expression
+
+FunctionExpression ::= 'function' '(' ( AnonParameter ( ',' AnonParameter )* ','? )? ')'
+                       ( Arrow Type )? Block
+AnonParameter ::= '@'? Type? Identifier                 /* pas de valeur par défaut */
+
+Lambda        ::= LambdaHead Arrow Type? LambdaBody
+                | '(' LambdaParams Arrow Type? LambdaBody ')'   /* (x, y => x + y) */
+LambdaHead    ::= '(' LambdaParams? ')' | LambdaParams?
+                /* x => e, x, y => e, (x) => e, () => e, et même => e */
+LambdaParams  ::= LambdaParam ( ',' LambdaParam )*
+LambdaParam   ::= Type? Identifier
+LambdaBody    ::= Block | Expression
+
+
+/* ---------- 8. Règles que la grammaire ne dit pas -------------------------- */
+
+/* 8.1  Fin d'instruction. Le ';' n'est jamais obligatoire. Une expression
+        s'arrête sur ')', '}', ';', et, là où un opérateur est attendu, sur
+        ',', ']', une flèche, un ':' sans '?' en attente, ou un opérande :
+        « a = 1 b = 2 » fait deux instructions.
+
+   8.2  Virgules. Entre arguments, paramètres et éléments de tableau, le
+        parseur les saute si elles sont là sans les exiger : f(1 2) appelle
+        f(1, 2). La grammaire les écrit, c'est la forme voulue.
+
+   8.3  Associativité. Tout est associatif à gauche, ** compris, sauf :
+        '=' en chaîne (a = b = c vaut a = (b = c)) ; '&&' et '||' (à droite,
+        sans effet visible) ; le ternaire (à droite). Une affectation composée
+        ne se chaîne pas : a = b += c se lit (a = b) += c, refusé.
+        '||' et '??' sont au même niveau : a || b ?? c = a || (b ?? c).
+
+   8.4  Lambda ou expression. En tête d'expression, le parseur essaie une
+        lambda (paramètres typés ou non, puis flèche) et revient en arrière
+        sinon. Dans une liste (arguments, éléments, var x = …, y), une lambda
+        à plusieurs paramètres sans parenthèses n'est reconnue que si la suite
+        mène bien à une flèche : var f = a, b => a + b est une lambda,
+        var x = a, y déclare deux variables.
+
+   8.5  Après la flèche d'une lambda, un type est pris pour type de retour,
+        sauf s'il est suivi d'un '.' (x => Array.size(x)).
+
+   8.6  a?[i] contre a ? [i] : [j]. '?[' est un accès optionnel seulement si
+        '?' et '[' sont collés ET qu'aucun ':' de ternaire ne suit au même
+        niveau. De même '?:' n'est l'elvis que collé ; 'a ? : b' est un
+        ternaire incomplet.
+
+   8.7  Intervalles et ensembles. Dans la borne de fin d'un intervalle, '['
+        ferme l'intervalle ([1..x[) sauf s'il est collé à un index et suivi
+        de ']' ou '[' ([t[0]..t[1]]). Dans un ensemble, un '>' au premier
+        niveau ferme l'ensemble : <(a > b)> pour comparer.
+
+   8.8  Décalages. Le lexer ne produit jamais '>>' : le parseur assemble
+        '>' '>' (et '>' '>=', '>' '>' '>') en '>>', '>>=', '>>>'. D'où
+        Map<K, Array<V>> sans espace, et « a > > b » qui vaut a >> b.
+
+   8.9  Moins devant un nombre. -5, -∞, -π sont un seul littéral (pas
+        d'opération), sauf si le nombre porte un accès : -5[0], -12.class,
+        -5() appliquent le moins à tout l'accès.
+
+   8.10 Déclaration ou expression. En tête d'instruction, un type suivi d'un
+        identifiant ouvre une déclaration (Array<integer> t = []) ; sinon on
+        relit comme expression (Array.size(t)). 'null' n'ouvre un type que
+        dans 'null | T x'. 'function' suivi de '<' est le type Function<…>.
+
+   8.11 '{' en tête d'instruction ouvre toujours un littéral objet : il n'y a
+        pas de bloc nu en v4.
+
+   8.12 'return' lit sa valeur même sur la ligne suivante : « if (x) return »
+        suivi de « 12 » à la ligne renvoie 12. Mettre un ';' après le return.
+
+   8.13 'else' se rattache au dernier 'if' ouvert du bloc courant ; un 'do'
+        sans accolades lit son 'while' dès que son instruction est finie.
+
+   8.14 Une méthode nommée 'string' (« string() { … } ») n'est pas lue
+        comme un champ de type string.
+
+   8.15 Une annotation n'est reconnue que devant 'var', 'function', 'global',
+        'class' ou une autre annotation (et devant un membre de classe) ;
+        sinon '@x' est l'opérateur de référence.
+*/
