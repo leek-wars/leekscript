@@ -216,7 +216,7 @@ public class LeekReturnInstruction extends LeekInstruction {
 				writer.addCode("return ");
 				if (mainblock.getWordCompiler().getVersion() == 1 && !convertsV1Return(finalExpression)) {
 					boolean own = LeekVariable.hasPrivateBoxV1(finalExpression);
-					if (own) writer.addCode("returnV1(");
+					if (own) writer.addCode(LeekVariable.isUnboxedV1(finalExpression) ? "returnValueV1(" : "returnV1(");
 					finalExpression.compileL(mainblock, writer, false);
 					if (own) writer.addCode(")");
 				} else if (returnsArrayElementAsObject(finalExpression)) {
@@ -260,7 +260,7 @@ public class LeekReturnInstruction extends LeekInstruction {
 		}
 		if (mainblock.getWordCompiler().getVersion() == 1 && !convertsV1Return(finalExpression)) {
 			var value = finalExpression.bytecodeL(mainblock, writer);
-			if (LeekVariable.hasPrivateBoxV1(finalExpression)) value = JExpr.call("returnV1", value);
+			if (LeekVariable.hasPrivateBoxV1(finalExpression)) value = JExpr.call(LeekVariable.isUnboxedV1(finalExpression) ? "returnValueV1" : "returnV1", value);
 			writer.emitReturn(value, writer.returnType());
 			return;
 		}

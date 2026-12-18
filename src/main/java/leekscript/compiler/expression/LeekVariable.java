@@ -631,6 +631,11 @@ public class LeekVariable extends Expression {
 			&& v.declaration != null && v.declaration.isPrivateBox();
 	}
 
+	/** v1 : une variable rangée sans Box (cf LeekVariableDeclarationInstruction.unboxIfPrivateV1). */
+	public static boolean isUnboxedV1(Expression expression) {
+		return expression.trim() instanceof LeekVariable v && v.declaration != null && v.declaration.isUnboxedV1();
+	}
+
 	public boolean isBox() {
 		return this.box || (declaration != null && declaration.isBox());
 	}

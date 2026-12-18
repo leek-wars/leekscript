@@ -1053,6 +1053,8 @@ public class MainLeekBlock extends AbstractLeekBlock {
 	 */
 	public void prepareEmission(String className) {
 		this.className = className;
+		// v1 : l'analyse finie, les variables typées à Box privée se rangent sans Box (cf VarInference.unboxPrivateV1)
+		if (varInference != null && getVersion() <= 1) varInference.unboxPrivateV1();
 		if (!mHasModules) return;
 		splitModules();
 		// Le type Java d'une classe utilisateur se lit d'un module à l'autre : `<classe du module>.u_X`

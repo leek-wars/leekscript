@@ -50,12 +50,16 @@ public class LeekVariableDeclarationInstruction extends LeekInstruction implemen
 	// v1 : endroits où la Box elle-même peut être confiée à autre chose (argument d'un appel, variable
 	// capturée qui la reprend), décidés une fois l'analyse finie (cf isPrivateBox)
 	private java.util.List<java.util.function.BooleanSupplier> boxSinks = null;
+	// v1 : appels où l'appelé lit la Box après l'évaluation de tous les arguments (cf unboxIfPrivateV1)
+	private java.util.List<java.util.function.BooleanSupplier> lateBoxReads = null;
 	private Boolean privateBox = null;
 	// Valeur en cours d'analyse, la variable déjà déclarée (cf preAnalyze) : une lecture y est une auto-référence
 	private boolean initializing = false;
 	private final boolean valueCapture;
 	private AbstractLeekBlock function;
 	private boolean box = false;
+	// v1 : typée par l'inférence (cf VarInference) et sa Box privée, rangée comme en v2 (cf unboxIfPrivateV1)
+	private boolean unboxedV1 = false;
 	private boolean iterator = false;
 	// Rangée dans un Box brut (`new Box(…)`, sans paramètre de type) par l'une au moins de ses
 	// émissions, dont les méthodes rendent donc un Object (cf LeekVariable.inUntypedBox)
@@ -132,7 +136,32 @@ public class LeekVariableDeclarationInstruction extends LeekInstruction implemen
 	}
 
 	public boolean isBox() {
-		return this.box || isCaptured();
+		return this.box && !unboxedV1 || isCaptured();
+	}
+
+	public boolean isUnboxedV1() {
+		return unboxedV1;
+	}
+
+	/**
+	 * v1, l'analyse finie : une variable que l'inférence a typée (integer, real, boolean) et dont la Box n'est
+	 * tenue que par elle est rangée comme en v2, sans Box. Elle ne tient qu'un nombre ou un booléen, que la
+	 * copie de la v1 laisse tel quel ; sa déclaration compte la même opération que le constructeur de la Box.
+	 */
+	public void unboxIfPrivateV1() {
+		var reads = lateBoxReads;
+		lateBoxReads = null;
+		if (!type.isPrimitive() || !isPrivateBox()) return;
+		// Passée nue (sa Box) à une fonction utilisateur qui la lit après les arguments suivants, qui peuvent la
+		// changer (`h(x, x++)`) : une valeur prise à sa place serait l'ancienne
+		if (reads != null && reads.stream().anyMatch(java.util.function.BooleanSupplier::getAsBoolean)) return;
+		unboxedV1 = true;
+	}
+
+	/** v1 : `lateRead` dira, l'analyse finie, si un appel où la variable passe nue lui donne sa Box, lue après les autres arguments. */
+	public void addLateBoxRead(java.util.function.BooleanSupplier lateRead) {
+		if (lateBoxReads == null) lateBoxReads = new java.util.ArrayList<>(2);
+		lateBoxReads.add(lateRead);
 	}
 
 	public boolean isWrapper() {
@@ -261,7 +290,7 @@ public class LeekVariableDeclarationInstruction extends LeekInstruction implemen
 				writer.addLine(");", getLocation());
 			}
 		} else {
-			if (mainblock.getWordCompiler().getVersion() <= 1) {
+			if (mainblock.getWordCompiler().getVersion() <= 1 && !unboxedV1) {
 				if (mValue instanceof LeekExpression && ((LeekExpression) mValue).getOperator() == Operators.REFERENCE) {
 					var e = ((LeekExpression) mValue).getExpression2();
 					if (e.isLeftValue()) {
@@ -381,7 +410,7 @@ public class LeekVariableDeclarationInstruction extends LeekInstruction implemen
 	@Override
 	public void writeBytecode(MainLeekBlock mainblock, BytecodeWriter writer) {
 		boolean counted = writer.isOperationsEnabled() && !writer.opsState.takeDefer();
-		if (mainblock.getWordCompiler().getVersion() <= 1) {
+		if (mainblock.getWordCompiler().getVersion() <= 1 && !unboxedV1) {
 			writeBytecodeV1(mainblock, writer);
 			return;
 		}

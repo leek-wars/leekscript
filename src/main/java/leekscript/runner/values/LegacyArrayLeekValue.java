@@ -378,6 +378,15 @@ public class LegacyArrayLeekValue implements Iterable<Entry<Object, Object>>, Ge
 		return value;
 	}
 
+	/** put(Long, …) sans emballer la clé tant qu'elle existe : mêmes opérations dans le même ordre (cf set). */
+	public Object putLong(long key, Object value) throws LeekRunException {
+		if (ai.getVersion() == 1) {
+			value = LeekOperations.clone(ai, value);
+		}
+		set(ai, key, value);
+		return value;
+	}
+
 	public Object put_inc(AI ai, Object key) throws LeekRunException {
 		return getOrCreate(ai, key).increment();
 	}
@@ -655,6 +664,12 @@ public class LegacyArrayLeekValue implements Iterable<Entry<Object, Object>>, Ge
 	 */
 	public Object get(Object keyValue) throws LeekRunException {
 		var key = transformKey(ai, keyValue);
+		Element e = getElement(ai, key);
+		return e == null ? null : e.value.get();
+	}
+
+	/** get(Long) sans emballer la clé : mêmes opérations, même parcours du seau (cf findElement). */
+	public Object getLong(long key) throws LeekRunException {
 		Element e = getElement(ai, key);
 		return e == null ? null : e.value.get();
 	}
@@ -1130,6 +1145,17 @@ public class LegacyArrayLeekValue implements Iterable<Entry<Object, Object>>, Ge
 	public void set(AI ai, Object key, Object value) throws LeekRunException {
 		Element e = getElement(ai, key);
 		// Si l'élément n'existe pas on le crée
+		if (e == null) {
+			e = createElement(ai, key, value);
+			pushElement(e);
+		} else {
+			e.value.set(value);
+		}
+	}
+
+	/** set(ai, Long, value) sans emballer la clé tant qu'elle existe. */
+	private void set(AI ai, long key, Object value) throws LeekRunException {
+		Element e = getElement(ai, key);
 		if (e == null) {
 			e = createElement(ai, key, value);
 			pushElement(e);
@@ -1634,6 +1660,34 @@ public class LegacyArrayLeekValue implements Iterable<Entry<Object, Object>>, Ge
 		int steps = 0;
 		while (f != null) {
 			if (f.hash == hash && (ai == null ? f.key.equals(key) : ai.valueEquals(f.key, key))) {
+				chargeChain(ai, steps);
+				return f;
+			}
+			f = f.hashNext;
+			steps++;
+		}
+		chargeChain(ai, steps);
+		return null;
+	}
+
+	private Element getElement(AI ai, long key) {
+		ai.opsNoCheck(LegacyArrayLeekValue.ARRAY_CELL_ACCESS_OPERATIONS);
+		return findElement(ai, key);
+	}
+
+	/**
+	 * findElement(ai, Long.valueOf(key)) sans l'emballer : ai.valueEquals d'une clé Long et d'une autre clé
+	 * se réduit à equals, vrai seulement pour une clé Long de même valeur, sans opération.
+	 */
+	private Element findElement(AI ai, long key) {
+		if (mTable == null) {
+			return null; // empty array
+		}
+		int hash = Long.hashCode(key);
+		Element f = mTable[getIndex(hash)];
+		int steps = 0;
+		while (f != null) {
+			if (f.hash == hash && f.key instanceof Long l && l == key) {
 				chargeChain(ai, steps);
 				return f;
 			}

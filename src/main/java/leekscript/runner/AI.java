@@ -2473,9 +2473,13 @@ public abstract class AI {
 	 * quitte pas la fonction.
 	 */
 	public Object returnV1(Object variable) throws LeekRunException {
-		if (!(variable instanceof Box)) return variable;
+		return variable instanceof Box ? returnValueV1(variable) : variable;
+	}
+
+	/** v1 : une Box neuve de la valeur (d'une Box, la valeur qu'elle tient), sans opération : `return x` d'une variable, avec ou sans Box (cf LeekVariableDeclarationInstruction.unboxIfPrivateV1). */
+	public Object returnValueV1(Object value) throws LeekRunException {
 		var copy = new Box<Object>(this);
-		copy.setRef(variable);
+		copy.setRef(value);
 		return copy;
 	}
 
@@ -3328,6 +3332,16 @@ public abstract class AI {
 		}
 		addSystemLog(AILog.ERROR, Error.VALUE_IS_NOT_AN_ARRAY, new Object[] { array });
 		return null;
+	}
+
+	/**
+	 * v1 : `t[i] = v` avec `i` une variable entière sans Box (cf LeekArrayAccess.indexed) : un tableau v1-v3
+	 * l'écrit sans emballer l'indice ; le reste comme put(Object, Object, …). Un nom à part : une surcharge de put
+	 * rendrait ambigus pour javac les appels où l'indice et la valeur demandent chacun une conversion.
+	 */
+	public Object putLong(Object array, long key, Object value, ClassLeekValue fromClass) throws LeekRunException {
+		if (array instanceof LegacyArrayLeekValue a) return a.putLong(key, value);
+		return put(array, (Object) key, value, fromClass);
 	}
 
 	public Object put(Object array, Object key, Object value, ClassLeekValue fromClass) throws LeekRunException {
@@ -4595,6 +4609,15 @@ public abstract class AI {
 			return ((Box) variable).set(value);
 		}
 		return null;
+	}
+
+	/**
+	 * v1 : `t[i]` avec `i` une variable entière sans Box (cf LeekArrayAccess.indexed) : un tableau v1-v3 la
+	 * cherche sans emballer l'indice ; le reste comme get(Object, Object, …). Un nom à part, comme putLong.
+	 */
+	public Object getLong(Object value, long index, ClassLeekValue fromClass) throws LeekRunException {
+		if (value instanceof LegacyArrayLeekValue array) return array.getLong(index);
+		return get(value, (Object) index, fromClass);
 	}
 
 	public Object get(Object value, Object index, ClassLeekValue fromClass) throws LeekRunException {

@@ -1330,6 +1330,8 @@ public class LeekFunctionCall extends Expression {
 				if (mParameters.get(i).trim() instanceof LeekVariable v && v.getDeclaration() != null) {
 					int index = i;
 					v.getDeclaration().addBoxSink(() -> !passesValueV1(main, index));
+					// Une fonction utilisateur qui reçoit la Box la lit après tous les arguments (cf argumentByValueV1)
+					v.getDeclaration().addLateBoxRead(() -> system_function == null && !argumentByValueV1(main, index));
 				}
 			}
 		}

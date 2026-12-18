@@ -651,6 +651,10 @@ public abstract class AIModule {
 		return ai.getLogs();
 	}
 
+	public final java.lang.Object getLong(java.lang.Object a0, long a1, leekscript.runner.values.ClassLeekValue a2) throws leekscript.runner.LeekRunException {
+		return ai.getLong(a0, a1, a2);
+	}
+
 	public final long getMaxOperations() {
 		return ai.getMaxOperations();
 	}
@@ -999,6 +1003,10 @@ public abstract class AIModule {
 		return ai.put(a0, a1, a2, a3);
 	}
 
+	public final java.lang.Object putLong(java.lang.Object a0, long a1, java.lang.Object a2, leekscript.runner.values.ClassLeekValue a3) throws leekscript.runner.LeekRunException {
+		return ai.putLong(a0, a1, a2, a3);
+	}
+
 	public final java.lang.Object put_add_eq(java.lang.Object a0, java.lang.Object a1, java.lang.Object a2, leekscript.runner.values.ClassLeekValue a3) throws leekscript.runner.LeekRunException {
 		return ai.put_add_eq(a0, a1, a2, a3);
 	}
@@ -1229,6 +1237,10 @@ public abstract class AIModule {
 
 	public final java.lang.Object returnV1(java.lang.Object a0) throws leekscript.runner.LeekRunException {
 		return ai.returnV1(a0);
+	}
+
+	public final java.lang.Object returnValueV1(java.lang.Object a0) throws leekscript.runner.LeekRunException {
+		return ai.returnValueV1(a0);
 	}
 
 	public final java.lang.Object runIA() throws leekscript.runner.LeekRunException {

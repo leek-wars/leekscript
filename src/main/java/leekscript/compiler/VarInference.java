@@ -129,6 +129,31 @@ public final class VarInference {
 		return main != null;
 	}
 
+	/** v1 : `/` et `%` y rendent null quand le diviseur vaut zéro : exacts seulement devant un diviseur non nul (cf nonZero). */
+	private boolean v1() {
+		return main.getVersion() <= 1;
+	}
+
+	/**
+	 * Un diviseur qui ne vaut jamais zéro : un nombre littéral non nul, ou une candidate typée dont la seule
+	 * écriture est sa valeur initiale, un tel nombre (`var H = 600`). Si elle redevient dynamique, ce qui la lit
+	 * se revérifie (cf readCandidates).
+	 */
+	private boolean nonZero(Expression divisor) {
+		var t = divisor == null ? null : divisor.trim();
+		if (t instanceof LeekNumber n) return nonZero(n);
+		if (t instanceof LeekVariable v) {
+			var c = candidate(v);
+			return c != null && c.type != null && c.writes.size() == 1 && c.writes.get(0) != null
+				&& c.writes.get(0).trim() instanceof LeekNumber n && nonZero(n);
+		}
+		return false;
+	}
+
+	private static boolean nonZero(LeekNumber n) {
+		return n.getType() == Type.INT ? n.getLongValue() != 0 : n.getType() == Type.REAL && n.getDoubleValue() != 0;
+	}
+
 	/* ---------- Relevé, pendant preAnalyze ---------- */
 
 	/** `var x = valeur` : locale, sans type écrit, avec une valeur. */
@@ -333,6 +358,11 @@ public final class VarInference {
 
 	/* ---------- Résolution, au début de l'analyse ---------- */
 
+	/** v1, l'analyse finie : les candidates typées dont la Box est privée se rangent sans Box (cf LeekVariableDeclarationInstruction.unboxIfPrivateV1). */
+	public void unboxPrivateV1() {
+		for (var c : candidates.values()) if (c.type != null) c.declaration.unboxIfPrivateV1();
+	}
+
 	/**
 	 * Plus grand point fixe sur les variables relevées depuis le dernier appel : chacune part du type
 	 * de sa valeur initiale (calculé dans l'ordre des déclarations, une valeur ne lisant que des variables
@@ -450,8 +480,10 @@ public final class VarInference {
 			case Operators.ASSIGN -> value == type;
 			case Operators.ADDASSIGN, Operators.MINUSASSIGN, Operators.MULTIPLIEASSIGN ->
 				type == Type.INT ? value == Type.INT : type == Type.REAL && isNumber(value);
-			case Operators.DIVIDEASSIGN -> type == Type.REAL && isNumber(value);
-			case Operators.MODULUSASSIGN, Operators.INTEGER_DIVISION_EQ, Operators.BITAND_ASSIGN, Operators.BITOR_ASSIGN,
+			// v1 : une division ou un modulo par zéro rend null (cf AI.div_v1, AI.mod)
+			case Operators.DIVIDEASSIGN -> !v1() && type == Type.REAL && isNumber(value);
+			case Operators.MODULUSASSIGN -> !v1() && type == Type.INT && value == Type.INT;
+			case Operators.INTEGER_DIVISION_EQ, Operators.BITAND_ASSIGN, Operators.BITOR_ASSIGN,
 				Operators.BITXOR_ASSIGN, Operators.SHIFT_LEFT_ASSIGN, Operators.SHIFT_RIGHT_ASSIGN, Operators.SHIFT_UNSIGNED_RIGHT_ASSIGN ->
 				type == Type.INT && value == Type.INT;
 			default -> false;
@@ -523,8 +555,9 @@ public final class VarInference {
 		return switch (x.getOperator()) {
 			case Operators.ADD, Operators.MINUS, Operators.MULTIPLIE ->
 				a == Type.INT && b == Type.INT ? Type.INT : isNumber(a) && isNumber(b) ? Type.REAL : null;
-			case Operators.DIVIDE -> isNumber(a) && isNumber(b) ? Type.REAL : null;
-			case Operators.MODULUS, Operators.INTEGER_DIVISION, Operators.BITAND, Operators.BITOR, Operators.BITXOR,
+			case Operators.DIVIDE -> (!v1() || nonZero(x.getExpression2())) && isNumber(a) && isNumber(b) ? Type.REAL : null;
+			case Operators.MODULUS -> (!v1() || nonZero(x.getExpression2())) && a == Type.INT && b == Type.INT ? Type.INT : null;
+			case Operators.INTEGER_DIVISION, Operators.BITAND, Operators.BITOR, Operators.BITXOR,
 				Operators.SHIFT_LEFT, Operators.SHIFT_RIGHT, Operators.SHIFT_UNSIGNED_RIGHT ->
 				a == Type.INT && b == Type.INT ? Type.INT : null;
 			default -> null;

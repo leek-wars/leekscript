@@ -283,14 +283,36 @@ public class TestInference extends TestCommon {
 
 	@Test
 	public void testVarInference_versions() throws Exception {
-		// Non strict dès la v2 ; pas en v1 (toute variable y est une Box), jamais en strict
+		// Non strict dès la v1 (sans Box quand elle est privée), jamais en strict
 		var code = "var n = 27 var steps = 0 while (n != 1) { if (n % 2 == 0) { n = n \\ 2 } else { n = 3 * n + 1 } steps++ } return steps";
 		for (int version = 2; version <= 4; version++) {
 			var java = javaOf(code, version);
 			assertTrue(java.contains("long u_n = ") && java.contains("long u_steps = "), java);
 		}
 		var v1 = javaOf(code, 1);
-		assertFalse(v1.contains("long u_n = ") || v1.contains("long u_steps = "), v1);
+		assertTrue(v1.contains("long u_n = ") && v1.contains("long u_steps = "), v1);
+		// v1 : `/` et `%` rendent null devant un diviseur nul, exacts seulement devant un diviseur non nul connu
+		var zero = javaOf("var y = 3 var z = 0 var q = y / z return q", 1);
+		assertTrue(!zero.contains("double u_q") && !zero.contains("long u_z"), zero);
+		var rewritten = javaOf("var y = 3 var h = 2 h = 0 var q = y / h return q", 1);
+		assertTrue(!rewritten.contains("double u_q"), rewritten);
+		var nonZero = javaOf("var y = 3 var h = 600 var q = y / h var r = y % 7 return q + r", 1);
+		assertTrue(nonZero.contains("double u_q") && nonZero.contains("long u_r"), nonZero);
+		section("Var inference — v1 : mêmes résultats et opérations qu'avec la Box");
+		code_v1(code).equals("111");
+		code_v1("var x = 7 var y = 0 return x / y").equals("null");
+		code_v1("var x = 7 var h = 2 h = 0 var q = x / h return q").equals("null");
+		code_v1("var x = 7 var y = 2 var q = x / y var r = x % y return [q, r]").equals("[3,5, 1]");
+		code_v1("var x = 7 var y = 0 return x % y").equals("null");
+		code_v1("var x = 7.5 x /= 0 return x").equals("null");
+		code_v1("function h(a, b) { return a } function t() { var x = 1; return h(x, x++) } return t()").equals("2");
+		code_v1("function incrRef(@x) { x++; return x } function n() { var k = 5; k += 2; return k } return incrRef(n())").equals("8");
+		code_v1("var s = 0 for (var i = 0; i < 10; i++) { s += i * 2 } return s").equals("90");
+		// Indice entier sans Box (AI.getLong, AI.putLong) : mêmes cases que la prod
+		code_v1("var t = [] for (var i = 0; i < 300; i++) { t[i] = i * 2 } var s = 0 for (var i = 0; i < 300; i++) { s += t[i] } return [s, count(t)]").equals("[89700, 300]");
+		code_v1("var t = [5: 1, \"a\": 2] for (var i = -3; i < 8; i++) { t[i] = i } return t").equals("[5 : 5, \"a\" : 2, -3 : -3, -2 : -2, -1 : -1, 0 : 0, 1 : 1, 2 : 2, 3 : 3, 4 : 4, 6 : 6, 7 : 7]");
+		code_v1("var t = [\"1\": 5] var i = 1 return [t[i], t[\"1\"]]").equals("[null, 5]");
+		code_v1("var t = [] var i = 3 t[i] = [1] t[i][0] = 9 var u = t[i] u[0] = 5 return [t, u]").equals("[[3 : [9]], [5]]");
 		section("Var inference — v2 à v4 : mêmes résultats et opérations");
 		code_v2_4(code).equals("111");
 		code_v2_4("var x = 9223372036854775807 x++ return x").equals("-9223372036854775808");
