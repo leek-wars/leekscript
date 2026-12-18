@@ -142,9 +142,7 @@ public class Operators {
 	 * sous les comparaisons. En v5 (bitwiseBeforeComparison), ordre de Rust : décalages, puis `&`,
 	 * `^`, `|`, puis les comparaisons. Échelle ×4 pour glisser les trois opérateurs entre les
 	 * décalages et les comparaisons sans changer l'ordre relatif des autres.
-	 * `xor` passe entre `&&` et `||`, comme `^` entre `&` et `|`. Il n'avait pas de priorité et passait
-	 * sous l'affectation (`y = a xor b` lu `(y = a) xor b`) : corrigé dans toutes les versions, aucune
-	 * IA en service n'en dépendait.
+	 * `xor` passe entre `&&` et `||`, comme `^` entre `&` et `|`.
 	 */
 	public static int getPriority(int operator, boolean bitwiseBeforeComparison) {
 		if (operator == XOR) return getPriority(AND) * 4 - 1;
@@ -214,6 +212,7 @@ public class Operators {
 			return 4;
 		case AND:
 			return 3;
+		// XOR : entre AND et OR, place qui n'existe qu'à l'échelle ×4 (cf getPriority(int, boolean))
 		case OR:
 			return 2;
 		case COALESCE:

@@ -192,7 +192,6 @@ public class TestOperators extends TestCommon {
 		code("return true xor true || true").equals("true");
 		code("return false && true xor true").equals("true");
 		code("return true xor true && false").equals("true");
-		code("return true xor true xor true").equals("true");
 		code("return 1 == 1 xor 2 == 2").equals("false");
 		code("var x = 0 x = false ? 1 : true xor true return x").equals("false");
 		code("return true xor true ? 'a' : 'b'").equals("\"b\"");

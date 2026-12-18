@@ -275,6 +275,8 @@ LambdaBody    ::= Block | Expression
         sans effet visible) ; le ternaire (à droite). Une affectation composée
         ne se chaîne pas : a = b += c se lit (a = b) += c, refusé.
         '||' et '??' sont au même niveau : a || b ?? c = a || (b ?? c).
+        Avant le 18/12/2026, 'xor' passait sous l'affectation : y = a xor b
+        se lisait (y = a) xor b.
 
    8.4  Lambda ou expression. En tête d'expression, le parseur essaie une
         lambda (paramètres typés ou non, puis flèche) et revient en arrière
