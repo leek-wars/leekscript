@@ -176,10 +176,7 @@ PrimaryType   ::= 'void' | 'any' | 'null' | 'boolean' | 'integer' | 'real'
 
 /* ---------- 6. Expressions : niveaux, du plus lâche au plus serré ---------- */
 
-Expression    ::= XorExpr
-
-XorExpr       ::= Assignment ( 'xor' Assignment )*
-                /* oui, SOUS l'affectation : y = a xor b se lit (y = a) xor b */
+Expression    ::= Assignment
 
 Assignment    ::= Conditional ( AssignOp Assignment )?
 AssignOp      ::= '=' | '+=' | '-=' | '*=' | '/=' | '\=' | '%=' | '**='
@@ -187,8 +184,9 @@ AssignOp      ::= '=' | '+=' | '-=' | '*=' | '/=' | '\=' | '%=' | '**='
 
 Conditional   ::= OrExpr ( '?' Assignment ':' Assignment )?
 
-OrExpr        ::= AndExpr ( ( '||' | 'or' | '??' | '?:' ) AndExpr )*
+OrExpr        ::= XorExpr ( ( '||' | 'or' | '??' | '?:' ) XorExpr )*
                 /* '?:' (elvis) : '?' et ':' collés */
+XorExpr       ::= AndExpr ( 'xor' AndExpr )*      /* comme ^ entre & et | */
 AndExpr       ::= BitOr ( ( '&&' | 'and' ) BitOr )*
 BitOr         ::= BitXor ( '|' BitXor )*
 BitXor        ::= BitAnd ( '^' BitAnd )*

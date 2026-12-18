@@ -185,6 +185,23 @@ public class TestOperators extends TestCommon {
 	}
 
 	@Test
+	public void xorBetweenAndOr() throws Exception {
+		// xor passe entre && et || ; il passait sous l'affectation : (y = a) xor b
+		code("var y = 0 y = true xor true return y").equals("false");
+		code("return true || true xor true").equals("true");
+		code("return true xor true || true").equals("true");
+		code("return false && true xor true").equals("true");
+		code("return true xor true && false").equals("true");
+		code("return true xor true xor true").equals("true");
+		code("return 1 == 1 xor 2 == 2").equals("false");
+		code("var x = 0 x = false ? 1 : true xor true return x").equals("false");
+		code("return true xor true ? 'a' : 'b'").equals("\"b\"");
+		code("var i = 0, j = 1 return !(i == 0 xor j == 0)").equals("false");
+		code_v4_("return false ?? true xor true").equals("false");
+		code_v4_("return true xor true ?: 5").equals("5");
+	}
+
+	@Test
 	public void testOther_operators() throws Exception {
 		section("Other operators");
 		code("var sum = 1, ops = 10 return sum < ops * 0.95 || sum > ops").equals("true");
