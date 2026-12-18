@@ -92,7 +92,7 @@ public class LeekValueManager {
 			if (ai.getVersion() <= 3) {
 				var array = new LegacyArrayLeekValue(ai);
 				for (var key : keys) {
-					array.getOrCreate(ai, key).set(parseJSON(a.get(key), ai));
+					array.setForSet(array.getOrCreateForSet(ai, key), parseJSON(a.get(key), ai));
 				}
 				return array;
 			}

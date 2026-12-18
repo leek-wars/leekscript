@@ -29,13 +29,24 @@ public class Box<T> {
 	public Box(AI ai, Object value) throws LeekRunException {
 		mUAI = ai;
 		ai.ops(1);
-		if (ai.getVersion() >= 2) {
-			mValue = value;
-		} else if (value instanceof Box) {
-			mValue = LeekOperations.clone(ai, ((Box) value).get());
-		} else {
-			mValue = value;
+		mValue = initialValue(ai, value);
+	}
+
+	/** Valeur rangée par le constructeur, après son opération : en v1, une Box est déballée et clonée. */
+	static Object initialValue(AI ai, Object value) throws LeekRunException {
+		if (ai.getVersion() < 2 && value instanceof Box<?> box) {
+			return LeekOperations.clone(ai, box.get());
 		}
+		return value;
+	}
+
+	/** Valeur rangée par set() : une Box est déballée (et clonée en v1). */
+	static Object setValue(AI ai, Object value) throws LeekRunException {
+		if (value instanceof Box<?> box) {
+			Object inner = box.get();
+			return ai.getVersion() >= 2 ? inner : LeekOperations.clone(ai, inner);
+		}
+		return value;
 	}
 
 	public Box(AI ai, Object value, int ops) throws LeekRunException {
@@ -52,19 +63,16 @@ public class Box<T> {
 		// mUAI.ops(1);
 		// Cas commun (v2+, valeur non-Box) : assignation directe.
 		// Le check de version ne se fait que si la valeur est une Box (rare).
-		if (value instanceof Box<?> box) {
-			Object inner = box.get();
-			return mValue = (mUAI.getVersion() >= 2) ? inner : LeekOperations.clone(mUAI, inner);
-		}
-		return mValue = value;
+		return mValue = setValue(mUAI, value);
 	}
 
 	public Object setRef(Object value) throws LeekRunException {
-		if (value instanceof Box box) {
-			return mValue = box.get();
-		} else {
-			return mValue = value;
-		}
+		return mValue = refValue(value);
+	}
+
+	/** Valeur rangée par setRef() : une Box est déballée, sans clone. */
+	static Object refValue(Object value) {
+		return value instanceof Box<?> box ? box.get() : value;
 	}
 
 	public void initGlobal(Object value) throws LeekRunException {

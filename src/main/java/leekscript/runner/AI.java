@@ -1455,7 +1455,7 @@ public abstract class AI {
 		if (x instanceof LegacyArrayLeekValue) {
 			var array = (LegacyArrayLeekValue) x;
 			if (y instanceof String) {
-				if (((String) y).length() == 0) return array.size() == 0 || eq(array.iterator().next().getValue(), y);
+				if (((String) y).length() == 0) return array.size() == 0 || eq(array.firstValue(), y);
 			}
 			return ((LegacyArrayLeekValue) x).equals(this, y);
 		}
@@ -1499,7 +1499,7 @@ public abstract class AI {
 			if (y instanceof LegacyArrayLeekValue) {
 				var array = (LegacyArrayLeekValue) y;
 				if (array.size() == 0) return s.length() == 0 || s.equals("false");
-				if (array.size() == 1 || s.equals("true")) return eq(((LegacyArrayLeekValue) y).iterator().next().getValue(), x);
+				if (array.size() == 1 || s.equals("true")) return eq(((LegacyArrayLeekValue) y).firstValue(), x);
 				return false;
 			}
 		}
@@ -2112,7 +2112,7 @@ public abstract class AI {
 		var iterator = source.iterator();
 		while (iterator.hasNext()) {
 			if (iterator.key() instanceof String) {
-				dest.getOrCreate(this, iterator.getKey(this)).set(iterator.getValue(this));
+				dest.setForSet(dest.getOrCreateForSet(this, iterator.getKey(this)), iterator.getValue(this));
 			} else {
 				dest.push(this, iterator.getValue(this));
 			}
