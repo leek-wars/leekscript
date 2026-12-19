@@ -23,6 +23,7 @@ import leekscript.compiler.instruction.LeekContinueInstruction;
 import leekscript.compiler.instruction.LeekExpressionInstruction;
 import leekscript.compiler.instruction.LeekInstruction;
 import leekscript.compiler.instruction.LeekReturnInstruction;
+import leekscript.compiler.instruction.LeekVariableDeclarationInstruction;
 import leekscript.common.Annotation;
 import leekscript.common.Error;
 import leekscript.common.Type;
@@ -55,6 +56,10 @@ public abstract class AbstractLeekBlock extends LeekInstruction {
 	/** Nombre de blocs englobants (cf WordCompiler.checkDepth). */
 	private final int mDepth;
 
+	// v1, boucle la plus externe de sa fonction : les déclarations de ses passages dont la Box peut être
+	// reprise d'un passage à l'autre (cf LeekVariableDeclarationInstruction.reusesBoxV1)
+	private ArrayList<LeekVariableDeclarationInstruction> reusedBoxes = null;
+
 	// v5 : fonction ou méthode, type de retour écrit (`-> integer`, `Color f()`), pour son enum
 	private LeekType declaredReturn = null;
 
@@ -74,6 +79,51 @@ public abstract class AbstractLeekBlock extends LeekInstruction {
 		mParent = parent;
 		mMain = main;
 		mDepth = parent != null ? parent.mDepth + 1 : 0;
+	}
+
+	private boolean isLoop() {
+		return this instanceof WhileBlock || this instanceof DoWhileBlock || this instanceof ForBlock || this instanceof ForeachBlock || this instanceof ForeachKeyBlock;
+	}
+
+	/** v1 : `declaration`, déclarée dans `block` de `function`, relevée par la boucle la plus externe de `function` qui l'englobe ; vrai s'il y en a une. */
+	public static boolean registerReusedBox(AbstractLeekBlock block, AbstractLeekBlock function, LeekVariableDeclarationInstruction declaration) {
+		AbstractLeekBlock outer = null;
+		// (arrêt aussi à tout bloc-fonction : la Box d'une fonction anonyme ne doit pas sortir de sa lambda)
+		for (var b = block; b != null && b != function && !(b instanceof FunctionBlock || b instanceof AnonymousFunctionBlock || b instanceof ClassMethodBlock || b instanceof MainLeekBlock); b = b.mParent) {
+			if (b.isLoop()) outer = b;
+		}
+		if (outer == null) return false;
+		if (outer.reusedBoxes == null) outer.reusedBoxes = new ArrayList<>(4);
+		outer.reusedBoxes.add(declaration);
+		return true;
+	}
+
+	/** v1 : les déclarations dont la boucle `instruction` reprend la Box d'un passage à l'autre (cf registerReusedBox), null s'il n'y en a pas. */
+	private static List<LeekVariableDeclarationInstruction> reusedBoxes(MainLeekBlock mainblock, LeekInstruction instruction) {
+		if (!(instruction instanceof AbstractLeekBlock block) || block.reusedBoxes == null) return null;
+		var reused = new ArrayList<LeekVariableDeclarationInstruction>(block.reusedBoxes.size());
+		for (var d : block.reusedBoxes) if (d.reusesBoxV1(mainblock)) reused.add(d);
+		return reused.isEmpty() ? null : reused;
+	}
+
+	/**
+	 * Une instruction du bloc. Une boucle qui reprend des Box s'écrit dans un bloc Java à elle, `{ <Box> <boucle> }` :
+	 * ses Box ne vivent pas après elle, comme les Box d'avant, que l'on créait dans la boucle.
+	 */
+	private static void writeJavaInstruction(MainLeekBlock mainblock, JavaWriter writer, LeekInstruction instruction) {
+		var reused = reusedBoxes(mainblock, instruction);
+		if (reused == null) {
+			instruction.writeJavaCode(mainblock, writer, false);
+			return;
+		}
+		writer.addCode("{ ");
+		try {
+			for (var d : reused) d.openReusedBox(mainblock, writer);
+			instruction.writeJavaCode(mainblock, writer, false);
+		} finally {
+			for (var d : reused) d.closeReusedBox();
+		}
+		writer.addLine("}");
 	}
 
 	public AbstractLeekBlock getParent() {
@@ -469,14 +519,14 @@ public abstract class AbstractLeekBlock extends LeekInstruction {
 					writer.lastInstruction = true;
 					instruction.writeJavaCode(mainblock, writer, false);
 				} else {
-					instruction.writeJavaCode(mainblock, writer, false);
+					writeJavaInstruction(mainblock, writer, instruction);
 					if (mEndInstruction == 0) {
 						mainblock.writeBeforeReturn(writer);
 						writer.addLine("return null;");
 					}
 				}
 			} else {
-				instruction.writeJavaCode(mainblock, writer, false);
+				writeJavaInstruction(mainblock, writer, instruction);
 			}
 			if (writer.opsState.defer) throw new IllegalStateException("comptage différé non pris : " + instruction.getClass().getSimpleName());
 		}
@@ -576,6 +626,16 @@ public abstract class AbstractLeekBlock extends LeekInstruction {
 				writer.line(expression.getLocation());
 				writer.emitReturn(expression.bytecodeValue(mainblock, writer), writer.returnType());
 				continue;
+			} else if (reusedBoxes(mainblock, instruction) instanceof List<LeekVariableDeclarationInstruction> reused) {
+				// La boucle dans sa propre portée, avec les Box qu'elle reprend (cf writeJavaInstruction)
+				writer.openScope();
+				try {
+					for (var d : reused) d.openReusedBox(mainblock, writer);
+					instruction.writeBytecode(mainblock, writer);
+				} finally {
+					for (var d : reused) d.closeReusedBox();
+				}
+				writer.closeScope();
 			} else {
 				instruction.writeBytecode(mainblock, writer);
 			}

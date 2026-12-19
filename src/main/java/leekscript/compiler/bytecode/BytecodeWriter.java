@@ -1086,6 +1086,7 @@ public class BytecodeWriter {
 	 * (cf {@link Retry}).
 	 */
 	public FieldVar functionValue(leekscript.compiler.bloc.FunctionBlock function, java.util.function.Function<BytecodeWriter, JExpr> value) {
+		markBoxedReturnV1(function);
 		var owner = writerOf(function.getModule());
 		var name = "ufunction_" + function.getInternalName();
 		var existing = owner.functionValues.get(name);
@@ -3081,10 +3082,29 @@ public class BytecodeWriter {
 		return true;
 	}
 
+	// v1 : cf JavaWriter.rawReturnFlagV1 ; les drapeaux rr_, posés par le <clinit>
+	private final java.util.LinkedHashMap<leekscript.compiler.bloc.FunctionBlock, StaticVar> rawReturnFlags = new java.util.LinkedHashMap<>();
+
+	/** v1 : cf JavaWriter.markBoxedReturnV1. */
+	public void markBoxedReturnV1(leekscript.compiler.bloc.FunctionBlock function) {
+		if (function != null && function.markBoxedReturnV1() && staticInitWritten && rawReturnFlags.containsKey(function)) {
+			throw new IllegalStateException("appel de " + function.getName() + " écrit après son drapeau rr_");
+		}
+	}
+
+	/** v1 : cf JavaWriter.rawReturnFlagV1 ; le champ statique `rr_<nom>`. */
+	public StaticVar rawReturnFlagV1(leekscript.compiler.bloc.FunctionBlock function) {
+		return rawReturnFlags.computeIfAbsent(function, f -> {
+			var name = "rr_" + f.getInternalName();
+			declareField(aiContext, builder -> builder.withField(name, JTypes.desc(boolean.class), java.lang.classfile.ClassFile.ACC_PRIVATE | java.lang.classfile.ClassFile.ACC_STATIC | java.lang.classfile.ClassFile.ACC_FINAL));
+			return new StaticVar(aiContext.desc, name, boolean.class);
+		});
+	}
+
 	/** `<clinit>` de la classe racine : ses champs statiques (cf staticField, loadBoxedConstant). Rien sans eux. */
 	public void writeStaticInit(java.lang.classfile.ClassBuilder builder) {
 		staticInitWritten = true;
-		if (staticInitializers.isEmpty() && boxedConstants.isEmpty()) return;
+		if (staticInitializers.isEmpty() && boxedConstants.isEmpty() && rawReturnFlags.isEmpty()) return;
 		builder.withMethodBody(ConstantDescs.CLASS_INIT_NAME, MethodTypeDesc.of(ConstantDescs.CD_void), java.lang.classfile.ClassFile.ACC_STATIC, code -> {
 			var saved = method;
 			var savedCb = cb;
@@ -3100,6 +3120,11 @@ public class BytecodeWriter {
 				for (var e : staticInitializers.entrySet()) {
 					var field = e.getKey();
 					emitAs(e.getValue(), field.type());
+					code.putstatic(field.owner(), field.name(), JTypes.desc(field.type()));
+				}
+				for (var e : rawReturnFlags.entrySet()) {
+					var field = e.getValue();
+					code.loadConstant(e.getKey().hasBoxedReturnV1() ? 0 : 1);
 					code.putstatic(field.owner(), field.name(), JTypes.desc(field.type()));
 				}
 				code.return_();

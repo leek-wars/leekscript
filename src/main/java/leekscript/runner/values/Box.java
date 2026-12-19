@@ -54,6 +54,33 @@ public class Box<T> {
 		ai.ops(ops);
 	}
 
+	/**
+	 * v1 : la Box d'une variable déclarée dans une boucle, reprise à chaque passage (cf
+	 * LeekVariableDeclarationInstruction.reusesBoxV1) : fait ce que fait `new Box(ai, value)`, opération comprise.
+	 */
+	public Box<T> init(Object value) throws LeekRunException {
+		mUAI.ops(1);
+		mValue = initialValue(mUAI, value);
+		return this;
+	}
+
+	/**
+	 * v1 : la Box reprise d'une variable déclarée dans une boucle (cf init) : neuve la première fois, sans opération,
+	 * puis vidée avant le calcul de sa nouvelle valeur, que la précédente n'y soit plus tenue.
+	 */
+	public static <T> Box<T> reuse(Box<T> box, AI ai) {
+		if (box == null) return new Box<>(ai);
+		box.mValue = null;
+		return box;
+	}
+
+	/** init(value), puis `ops` opérations, comme `new Box(ai, value, ops)`. */
+	public Box<T> init(Object value, int ops) throws LeekRunException {
+		init(value);
+		mUAI.ops(ops);
+		return this;
+	}
+
 	@SuppressWarnings("unchecked")
 	public T get() {
 		return (T) mValue;

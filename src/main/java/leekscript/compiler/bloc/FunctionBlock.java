@@ -125,6 +125,24 @@ public class FunctionBlock extends AbstractLeekBlock implements Annotatable, Tes
 		return module;
 	}
 
+	/**
+	 * v1 : un appel au moins garde son résultat tel quel (ailleurs que dans `load(f(…))`, ou la fonction en valeur) :
+	 * ses `return x` rendent une Box neuve (AI.returnV1) ; sinon la valeur suffit (cf LeekReturnInstruction). Posé
+	 * par les deux backends sur le même arbre : en mode compare, le bytecode voit aussi les appels écrits par javac
+	 * (code mort compris), et les drapeaux rr_ sont les mêmes des deux côtés. Vrai s'il ne l'était pas encore.
+	 */
+	private boolean boxedReturnV1 = false;
+
+	public boolean markBoxedReturnV1() {
+		if (boxedReturnV1) return false;
+		boxedReturnV1 = true;
+		return true;
+	}
+
+	public boolean hasBoxedReturnV1() {
+		return boxedReturnV1;
+	}
+
 	/** Nom utilisé dans le code Java généré (`f_`, `ufunction_`), dans la classe de son module.
 	 * Suffixé par le profil pour une variante monomorphisée (#43 T3 ; vide pour la générique). */
 	public String getInternalName() {
@@ -181,6 +199,11 @@ public class FunctionBlock extends AbstractLeekBlock implements Annotatable, Tes
 
 	public java.util.Collection<FunctionBlock> getVariants() {
 		return variants == null ? java.util.Collections.emptyList() : variants.values();
+	}
+
+	/** v1 : des paramètres ont reçu leur type de l'inférence (cf VarInference.parameter, setParameterType), avant l'analyse des appels. */
+	public void parameterTypesInferred() {
+		buildVersions();
 	}
 
 	/** #43 T3 : spécialise le type du paramètre {@code i} (variante monomorphisée). Met à jour
@@ -587,6 +610,13 @@ public class FunctionBlock extends AbstractLeekBlock implements Annotatable, Tes
 				value.preAnalyze(compiler);
 			}
 		}
+		// v1 : un paramètre sans type écrit, ni `@`, ni valeur par défaut peut être typé par ses arguments (cf VarInference.parameter)
+		if (compiler.getVersion() == 1) {
+			var inference = compiler.getMainBlock().varInference(compiler);
+			for (int i = 0; i < mParameters.size(); i++) {
+				if (!mReferences.get(i) && mParametersTypes.get(i) == null && defaultValues.get(i) == null) inference.parameter(mParameterDeclarations.get(i), this, i);
+			}
+		}
 		super.preAnalyze(compiler);
 		compiler.setCurrentFunction(initialFunction);
 		compiler.setModule(initialModule);
@@ -713,7 +743,11 @@ public class FunctionBlock extends AbstractLeekBlock implements Annotatable, Tes
 						sb.append(", copy(p_").append(parameter).append("));");
 					}
 				} else {
-					if (v1) {
+					if (v1 && declaration.isUnboxedV1()) {
+						// Typé par ses arguments, sans Box : l'opération du constructeur de la Box, à sa place
+						sb.append("p_").append(parameter).append(";");
+						if (writer.isOperationsEnabled()) sb.append("ops(1);");
+					} else if (v1) {
 						// Box typée (`Box<Type>`) et non brute : sinon `u_x.get()` est typé
 						// Object et un accès indexé sur un paramètre `Array x` (`x[i]`)
 						// génère `u_x.get().get(i)` = « cannot find symbol method get(long)
@@ -862,6 +896,10 @@ public class FunctionBlock extends AbstractLeekBlock implements Annotatable, Tes
 				} else if (byReference != null) {
 					var box = writer.declare(declaration, Box, mParameters.get(i), null);
 					writer.emitStatement(new JExpr.Assign(box, byReference));
+				} else if (v1 && declaration.isUnboxedV1()) {
+					// Typé par ses arguments, sans Box (cf writeJavaCodeForArity)
+					writer.alias(declaration, BytecodeWriter.parameterSlot(parameters, i), parameters.get(i), mParameters.get(i), writer.genericNamed(declaration.getType().getJavaPrimitiveName(mainblock.getVersion())));
+					writer.counter(1);
 				} else if (v1) {
 					// `var u_x = new Box<T>(ai, copy(p_x));`
 					var box = writer.declare(declaration, Box, mParameters.get(i), writer.boxGeneric(Box, javaName));

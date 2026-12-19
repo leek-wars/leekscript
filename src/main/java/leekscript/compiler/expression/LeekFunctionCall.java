@@ -91,6 +91,8 @@ public class LeekFunctionCall extends Expression {
 	private Type arrayElementTarget;
 	private Type functionType = Type.ANY;
 	private FunctionBlock resolvedFunction = null;
+	// v1 : l'appel s'écrit dans `load(…)`, qui lit aussitôt son résultat (cf FunctionBlock.markBoxedReturnV1)
+	private boolean valueContextV1 = false;
 	// @tailrec sur méthode : bloc de la méthode courante quand CET appel est une
 	// récursion directe (this.m() / m() / Class.m()). Pour les fonctions ce rôle est
 	// tenu par resolvedFunction ; les méthodes ne sont pas des FunctionBlock.
@@ -308,7 +310,12 @@ public class LeekFunctionCall extends Expression {
 		}
 		if (mainblock.getVersion() == 1 && type == Type.ANY) {
 			writer.addCode("load(");
-			compileL(mainblock, writer, false);
+			valueContextV1 = true;
+			try {
+				compileL(mainblock, writer, false);
+			} finally {
+				valueContextV1 = false;
+			}
 			writer.addCode(")");
 		} else {
 			compileL(mainblock, writer, parenthesis);
@@ -339,6 +346,15 @@ public class LeekFunctionCall extends Expression {
 		return passesValueV1(main, i) && LeekVariable.hasPrivateBoxV1(argument) && ((LeekVariable) argument.trim()).getDeclaration().keepsItsBox();
 	}
 
+	/**
+	 * v1 : l'argument `i` part vers un paramètre typé (écrit, ou par l'inférence, cf VarInference.parameter) d'une
+	 * fonction utilisateur connue : il est converti à sa place dans l'ordre des arguments, sa Box n'est pas confiée.
+	 */
+	private boolean convertedArgumentV1(MainLeekBlock main, int i) {
+		// Le même critère que l'écriture des arguments (cf bytecodeUserCall)
+		return system_function == null && passesValueV1(main, i) && functionType.getArgument(mParameters.size(), i) != Type.ANY;
+	}
+
 	/** `f_<nom>(args)` : appel direct de la fonction utilisateur, arguments convertis vers ses paramètres. */
 	private JExpr bytecodeUserCall(MainLeekBlock mainblock, BytecodeWriter writer, LeekVariable variable) {
 		var user_function = variable.getResolvedFunction(mainblock);
@@ -357,6 +373,10 @@ public class LeekFunctionCall extends Expression {
 			if (mainblock.getVersion() < 2 && argType == Type.ANY) arguments.add(argumentByValueV1(mainblock, i) ? writer.expr(mainblock, mParameters.get(i)) : mParameters.get(i).bytecodeL(mainblock, writer));
 			else arguments.add(writer.compileConvertTyped(mainblock, i, mParameters.get(i), argType));
 		}
+		if (mainblock.getVersion() == 1 && !valueContextV1) {
+			writer.markBoxedReturnV1(user_function);
+			writer.markBoxedReturnV1(target);
+		}
 		JExpr call = writer.self(user_function.getModule(), "f_" + target.getInternalName(), target.bytecodeParameters(writer, mParameters.size()),
 			writer.primitiveClass(target.getType().returnType()), arguments);
 		if (user_function.getType().returnType().containsTypeVariable() && this.type != Type.ANY && this.type != Type.VOID) {
@@ -371,7 +391,14 @@ public class LeekFunctionCall extends Expression {
 	public JExpr toBytecode(MainLeekBlock mainblock, BytecodeWriter writer) {
 		if (arraySize) return bytecodeArraySizeConstructor(mainblock, writer);
 		// v1 : un résultat any est chargé (sa boîte éventuelle déréférencée)
-		if (mainblock.getVersion() == 1 && type == Type.ANY) return JExpr.call("load", bytecodeL(mainblock, writer));
+		if (mainblock.getVersion() == 1 && type == Type.ANY) {
+			valueContextV1 = true;
+			try {
+				return JExpr.call("load", bytecodeL(mainblock, writer));
+			} finally {
+				valueContextV1 = false;
+			}
+		}
 		return bytecodeL(mainblock, writer);
 	}
 
@@ -1044,6 +1071,10 @@ public class LeekFunctionCall extends Expression {
 				writer.addCode(writer.overloadFunction(overloadDispatch));
 			} else {
 				if (user_function != null) writer.addCode(writer.ref(user_function.getModule()));
+				if (mainblock.getVersion() == 1 && !valueContextV1) {
+					writer.markBoxedReturnV1(user_function);
+					writer.markBoxedReturnV1(resolvedVariant);
+				}
 				writer.addCode("f_");
 				// #43 T3 : dispatch statique vers la variante monomorphisée si ce site en a résolu
 				// une (sinon nom générique). La variante a son propre nom Java suffixé par le profil.
@@ -1331,7 +1362,7 @@ public class LeekFunctionCall extends Expression {
 					int index = i;
 					v.getDeclaration().addBoxSink(() -> !passesValueV1(main, index));
 					// Une fonction utilisateur qui reçoit la Box la lit après tous les arguments (cf argumentByValueV1)
-					v.getDeclaration().addLateBoxRead(() -> system_function == null && !argumentByValueV1(main, index));
+					v.getDeclaration().addLateBoxRead(() -> system_function == null && !argumentByValueV1(main, index) && !convertedArgumentV1(main, index));
 				}
 			}
 		}
@@ -1343,6 +1374,7 @@ public class LeekFunctionCall extends Expression {
 			var name = systemFunctionName();
 			if (name != null && MAP_READERS.contains(name)) LeekVariable.addEntryPreservingUse(mParameters.get(0));
 		}
+		compiler.getMainBlock().varInference(compiler).call(this);
 	}
 
 	/** `new Array(n)` / `new Array(n, valeur)` (v5) : la classe Array interne avec 1 ou 2 arguments. */

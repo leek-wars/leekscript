@@ -10,6 +10,7 @@ import leekscript.compiler.WordCompiler;
 import leekscript.compiler.AnalyzeError.AnalyzeErrorLevel;
 import leekscript.compiler.bloc.AbstractLeekBlock;
 import leekscript.compiler.bloc.MainLeekBlock;
+import leekscript.compiler.bloc.ForBlock;
 import leekscript.compiler.exceptions.LeekCompilerException;
 import leekscript.compiler.expression.Expression;
 import leekscript.compiler.expression.LeekAnonymousFunction;
@@ -60,6 +61,10 @@ public class LeekVariableDeclarationInstruction extends LeekInstruction implemen
 	private boolean box = false;
 	// v1 : typée par l'inférence (cf VarInference) et sa Box privée, rangée comme en v2 (cf unboxIfPrivateV1)
 	private boolean unboxedV1 = false;
+	// v1 : la Box reprise à chaque passage de la boucle qui l'englobe, le temps que la boucle s'écrit (cf reusesBoxV1) :
+	// son nom Java, ou sa locale du backend bytecode
+	private Object reusedBox = null;
+	private boolean reuseRegistered = false;
 	private boolean iterator = false;
 	// Rangée dans un Box brut (`new Box(…)`, sans paramètre de type) par l'une au moins de ses
 	// émissions, dont les méthodes rendent donc un Object (cf LeekVariable.inUntypedBox)
@@ -156,6 +161,35 @@ public class LeekVariableDeclarationInstruction extends LeekInstruction implemen
 		// changer (`h(x, x++)`) : une valeur prise à sa place serait l'ancienne
 		if (reads != null && reads.stream().anyMatch(java.util.function.BooleanSupplier::getAsBoolean)) return;
 		unboxedV1 = true;
+	}
+
+	/**
+	 * v1 : déclarée dans une boucle avec une Box privée (cf isPrivateBox), la variable reprend à chaque passage la Box
+	 * du passage précédent : rien d'autre ne la tient. Sa place est posée avant la boucle (cf AbstractLeekBlock.registerReusedBox) ;
+	 * la déclaration crée la Box la première fois, la vide ensuite (Box.reuse), puis la remplit avec les opérations
+	 * du constructeur (Box.init). Une boucle qui ne passe pas par la déclaration ne crée rien.
+	 */
+	public boolean reusesBoxV1(MainLeekBlock mainblock) {
+		return mainblock.getVersion() == 1 && !unboxedV1 && isPrivateBox();
+	}
+
+	/** Backend javac : `Box<T> b_x_N = null;` avant la boucle. */
+	public void openReusedBox(MainLeekBlock mainblock, JavaWriter writer) {
+		var name = "b_" + token.getWord() + "_" + writer.nextId(mainblock);
+		writer.addCode("Box<" + type.getJavaName(mainblock.getVersion()) + "> " + name + " = null; ");
+		reusedBox = name;
+	}
+
+	/** Backend bytecode : idem, dans une locale. */
+	public void openReusedBox(MainLeekBlock mainblock, BytecodeWriter writer) {
+		var holder = writer.declare(new Object(), leekscript.runner.values.Box.class, "b_" + token.getWord(), writer.boxGeneric(leekscript.runner.values.Box.class, type.getJavaName(mainblock.getVersion())));
+		writer.emitStatement(new JExpr.Assign(holder, JExpr.nul()));
+		reusedBox = holder;
+	}
+
+	/** La boucle écrite, sa Box n'est plus en portée. */
+	public void closeReusedBox() {
+		reusedBox = null;
 	}
 
 	/** v1 : `lateRead` dira, l'analyse finie, si un appel où la variable passe nue lui donne sa Box, lue après les autres arguments. */
@@ -311,7 +345,9 @@ public class LeekVariableDeclarationInstruction extends LeekInstruction implemen
 					}
 					writer.addLine(";", getLocation());
 				} else {
-					writer.addCode("var u_" + token.getWord() + " = new Box<" + type.getJavaName(mainblock.getVersion()) + ">(" + writer.getAIThis() + ", ");
+					// (une expression : la déclaration peut être l'initialisation d'un `for`)
+					if (reusedBox != null) writer.addCode("var u_" + token.getWord() + " = (" + reusedBox + " = Box.reuse(" + reusedBox + ", " + writer.getAIThis() + ")).init(");
+					else writer.addCode("var u_" + token.getWord() + " = new Box<" + type.getJavaName(mainblock.getVersion()) + ">(" + writer.getAIThis() + ", ");
 					if (mValue != null) {
 						if (mValue.isLeftValue()) {
 							writer.compileClone(mainblock, mValue, false);
@@ -402,8 +438,14 @@ public class LeekVariableDeclarationInstruction extends LeekInstruction implemen
 			value = mValue == null ? JExpr.nul() : mValue.isLeftValue() ? writer.compileClone(mainblock, mValue) : mValue.bytecodeL(mainblock, writer);
 			ops = mValue == null ? 0 : mValue.getOperations();
 		}
-		var args = ops > 0 ? java.util.List.<JExpr>of(aiThis, value, JExpr.of(ops)) : java.util.List.<JExpr>of(aiThis, value);
 		var box = writer.declare(this, leekscript.runner.values.Box.class, token.getWord(), boxGeneric);
+		if (reusedBox instanceof BytecodeWriter.Slot holder) {
+			var args = ops > 0 ? java.util.List.<JExpr>of(value, JExpr.of(ops)) : java.util.List.<JExpr>of(value);
+			writer.emitStatement(new JExpr.Assign(holder, new JExpr.StaticCall(leekscript.runner.values.Box.class, "reuse", java.util.List.of(new JExpr.Read(holder), aiThis))));
+			writer.emitStatement(new JExpr.Assign(box, new JExpr.Call(new JExpr.Read(holder), "init", args)));
+			return;
+		}
+		var args = ops > 0 ? java.util.List.<JExpr>of(aiThis, value, JExpr.of(ops)) : java.util.List.<JExpr>of(aiThis, value);
 		writer.emitStatement(new JExpr.Assign(box, new JExpr.New(leekscript.runner.values.Box.class, args)));
 	}
 
@@ -529,6 +571,12 @@ public class LeekVariableDeclarationInstruction extends LeekInstruction implemen
 		// System.out.println("VD preAnalyze " + token.getWord());
 		this.function = compiler.getCurrentFunction();
 		if (mValue instanceof LeekExpression e && e.getOperator() == Operators.REFERENCE) setAliased();
+		if (box) {
+			// L'initialisation d'un `for` s'exécute à chaque entrée dans la boucle, pas à chaque passage
+			var block = compiler.getCurrentBlock();
+			if (block instanceof ForBlock f && f.isInitialisation(this)) block = block.getParent();
+			if (!reuseRegistered) reuseRegistered = AbstractLeekBlock.registerReusedBox(block, this.function, this);
+		}
 		if (mValue != null && mValue.getType() instanceof FunctionType) {
 			// Déclarée avant sa valeur : une closure de la valeur qui la lit (fonction récursive) la lirait
 			// avant qu'elle ne soit posée, cf LeekVariable.preAnalyze

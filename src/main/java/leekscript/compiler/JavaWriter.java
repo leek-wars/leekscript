@@ -1122,7 +1122,40 @@ public class JavaWriter {
 	}
 
 	public void generateAnonymousUserFunction(FunctionBlock function) {
+		markBoxedReturnV1(function);
 		of(function.getModule()).anonymousUserFunctions.add(function);
+	}
+
+	// v1 : les fonctions dont un `return` lit son drapeau `rr_<nom>` (cf LeekReturnInstruction, writeRawReturnFlags)
+	private final LinkedHashSet<FunctionBlock> rawReturnFlags = new LinkedHashSet<>();
+	private boolean rawReturnFlagsWritten = false;
+
+	/** v1 : un appel de `function` garde son résultat tel quel (cf FunctionBlock.markBoxedReturnV1). */
+	public void markBoxedReturnV1(FunctionBlock function) {
+		if (function != null && function.markBoxedReturnV1() && rawReturnFlagsWritten && rawReturnFlags.contains(function)) {
+			throw new IllegalStateException("appel de " + function.getName() + " écrit après son drapeau rr_");
+		}
+	}
+
+	/** v1 : le drapeau qui dit si les `return x` de `function` peuvent rendre la valeur sans Box. */
+	public String rawReturnFlagV1(FunctionBlock function) {
+		rawReturnFlags.add(function);
+		return "rr_" + function.getInternalName();
+	}
+
+	/** Les drapeaux rr_, une fois tous les appels écrits. */
+	public void writeRawReturnFlags() {
+		rawReturnFlagsWritten = true;
+		if (rawReturnFlags.isEmpty()) return;
+		// Posés par le bloc static et non en constantes : javac lit le champ comme le backend bytecode, qui
+		// l'écrit dans son <clinit> (le mode compare compare les deux)
+		var init = new StringBuilder("static {");
+		for (var function : rawReturnFlags) {
+			var name = "rr_" + function.getInternalName();
+			addLine("private static final boolean " + name + ";");
+			init.append(' ').append(name).append(" = ").append(!function.hasBoxedReturnV1()).append(";");
+		}
+		addLine(init.append(" }").toString());
 	}
 
 	/**

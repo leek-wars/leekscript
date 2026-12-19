@@ -88,6 +88,11 @@ public final class VarInference {
 		final List<Candidate> dependents = new ArrayList<>(2);
 		boolean queued;
 
+		// v1 : paramètre `parameter` (≥ 0) de `function`, typé par les arguments de tous ses appels (cf parameter)
+		FunctionBlock function;
+		int parameter = -1;
+		List<Expression> arguments;
+
 		Candidate(LeekVariableDeclarationInstruction declaration) {
 			this.declaration = declaration;
 		}
@@ -120,6 +125,10 @@ public final class VarInference {
 	private final IdentityHashMap<LeekVariable, Claim> claims = new IdentityHashMap<>();
 	// Cibles d'une affectation dont la valeur est jetée (instruction seule, `for`)
 	private final Set<LeekVariable> statementTargets = Collections.newSetFromMap(new IdentityHashMap<>());
+	// v1 : les appels directs de chaque fonction utilisateur, et le nombre de fois où son nom est lu (appels
+	// compris) : une fonction lue ailleurs que pour l'appeler est une valeur, ses paramètres restent dynamiques
+	private final IdentityHashMap<FunctionBlock, List<LeekFunctionCall>> calls = new IdentityHashMap<>();
+	private final IdentityHashMap<FunctionBlock, Integer> functionReads = new IdentityHashMap<>();
 
 	public VarInference(MainLeekBlock main) {
 		this.main = main;
@@ -164,6 +173,45 @@ public final class VarInference {
 		candidates.put(declaration, c);
 		pending.add(c);
 		claim(Need.VALUE, value);
+	}
+
+	/**
+	 * v1 : le paramètre `index` de la fonction nommée `function`, sans type écrit, ni `@`, ni valeur par défaut.
+	 * Il prend un type si chaque appel lui passe une valeur exacte de ce type (cf parameterType) : comme une
+	 * `var` dont chaque argument serait une écriture initiale. Sa fonction l'écrit alors comme un paramètre typé
+	 * (cf FunctionBlock.setParameterType) et ses appels lui passent la valeur convertie.
+	 */
+	public void parameter(LeekVariableDeclarationInstruction declaration, FunctionBlock function, int index) {
+		if (!active() || !v1() || candidates.containsKey(declaration)) return;
+		var c = new Candidate(declaration);
+		c.function = function;
+		c.parameter = index;
+		candidates.put(declaration, c);
+		pending.add(c);
+	}
+
+	/** v1 : le nom d'une fonction utilisateur lu (pour l'appeler ou comme valeur). */
+	public void functionRead(FunctionBlock function) {
+		if (active() && v1() && function != null) functionReads.merge(function, 1, Integer::sum);
+	}
+
+	/**
+	 * v1 : un appel direct de fonction utilisateur. Ses arguments sont relevés : un argument part dans un
+	 * paramètre non typé (comme pour un appel en instruction, cf claimValue) ou dans un paramètre typé par
+	 * l'inférence, qui reçoit la même valeur.
+	 */
+	public void call(LeekFunctionCall call) {
+		if (!active() || !v1()) return;
+		var f = userFunction(call);
+		if (f == null) return;
+		calls.computeIfAbsent(f, k -> new ArrayList<>()).add(call);
+		for (int i = 0; i < call.getParameterCount(); i++) {
+			var claim = claim(Need.VALUE, call.getParameter(i));
+			if (claim != null) {
+				claim.call = call;
+				claim.argument = i;
+			}
+		}
 	}
 
 	/** Lecture ou cible d'écriture résolue vers une variable locale. */
@@ -376,13 +424,31 @@ public final class VarInference {
 		if (pending.isEmpty()) return;
 		var batch = new ArrayList<>(pending);
 		pending.clear();
+		boolean parameters = false;
 		for (var c : batch) {
-			c.type = exactType(c.writes.get(0));
+			if (c.parameter >= 0) {
+				c.type = parameterType(c);
+				parameters = true;
+			} else {
+				c.type = exactType(c.writes.get(0));
+			}
+		}
+		// v1 : un paramètre prend le type de son premier argument, qui peut lire une variable ou un paramètre
+		// relevé après lui, et une variable la valeur d'un paramètre : jusqu'à stabilité (un type ne fait que
+		// passer de null à connu, exactType rendant null dès qu'il lit un null)
+		for (boolean changed = parameters; changed; ) {
+			changed = false;
+			for (var c : batch) {
+				if (c.type != null || c.parameter >= 0 && c.arguments == null) continue;
+				c.type = c.parameter >= 0 ? argumentsType(c) : exactType(c.writes.get(0));
+				changed |= c.type != null;
+			}
 		}
 		for (var c : batch) {
 			// Ajouts groupés par c : un doublon ne peut être que le dernier ajouté
 			Consumer<Candidate> dependsOn = d -> { if (d.dependents.isEmpty() || d.dependents.get(d.dependents.size() - 1) != c) d.dependents.add(c); };
 			for (var w : c.writes) readCandidates(w, dependsOn);
+			if (c.arguments != null) for (var a : c.arguments) readCandidates(a, dependsOn);
 			for (var r : c.references) {
 				var claim = claims.get(r);
 				if (claim == null) {
@@ -412,6 +478,15 @@ public final class VarInference {
 				}
 			}
 		}
+		// v1 : les paramètres typés le sont dans leur fonction, avant l'analyse des appels
+		var typed = new java.util.LinkedHashSet<FunctionBlock>();
+		for (var c : batch) {
+			if (c.parameter >= 0 && c.type != null) {
+				c.function.setParameterType(c.parameter, c.type);
+				typed.add(c.function);
+			}
+		}
+		for (var f : typed) f.parameterTypesInferred();
 		// Reste ce que lit l'analyse : le type de chaque candidate (cf typeOf, baselineType)
 		for (var c : batch) {
 			for (var r : c.references) {
@@ -420,6 +495,7 @@ public final class VarInference {
 			}
 			c.references.clear();
 			c.writes.clear();
+			c.arguments = null;
 			c.readClaims.clear();
 			c.dependents.clear();
 		}
@@ -455,12 +531,19 @@ public final class VarInference {
 	}
 
 	private boolean holds(Candidate c) {
+		// Les écritures du corps, après la valeur initiale d'une variable (pas un paramètre : ses arguments)
+		int first = c.parameter >= 0 ? 0 : 1;
 		// Réécrite (cf LeekVariable.setReassigned) sans qu'aucune écriture n'ait été relevée : une forme
 		// d'écriture que le relevé ne connaît pas
-		if (c.writes.size() == 1 && c.declaration.getVariable() != null && c.declaration.getVariable().isReassigned()) return false;
-		// La valeur initiale, quelle que soit sa forme (`var y = x++` : la valeur de x++), puis les écritures
-		if (exactType(c.writes.get(0)) != c.type) return false;
-		for (int i = 1; i < c.writes.size(); i++) {
+		if (c.writes.size() == first && c.declaration.getVariable() != null && c.declaration.getVariable().isReassigned()) return false;
+		if (c.parameter >= 0) {
+			// Chaque argument, une valeur exacte du type : sans conversion (un integer passé à un real changerait la valeur reçue)
+			for (var a : c.arguments) if (exactType(a) != c.type) return false;
+		} else if (exactType(c.writes.get(0)) != c.type) {
+			// La valeur initiale, quelle que soit sa forme (`var y = x++` : la valeur de x++)
+			return false;
+		}
+		for (int i = first; i < c.writes.size(); i++) {
 			if (!writeHolds(c.type, c.writes.get(i))) return false;
 		}
 		if (c.uncovered) return false;
@@ -571,6 +654,74 @@ public final class VarInference {
 		if (declaration == null || declaration.isIterator() || v.isBox()) return null;
 		var type = declaration.getType();
 		return type == Type.INT || type == Type.REAL || type == Type.BOOL ? type : null;
+	}
+
+	/**
+	 * v1 : le type de départ du paramètre `c` (cf argumentsType), null s'il ne peut pas être typé : la fonction doit
+	 * n'être lue que pour être appelée directement, avec tous ses arguments, et l'argument ne pas pouvoir être lu en
+	 * retard (cf argumentReadLate). Remplit c.arguments.
+	 */
+	private Type parameterType(Candidate c) {
+		var f = c.function;
+		var fcalls = calls.get(f);
+		if (fcalls == null || functionReads.getOrDefault(f, 0) != fcalls.size()) return null;
+		// (au-delà, des paramètres long ou double, deux emplacements chacun, approcheraient la limite de 255 de la JVM)
+		if (f.countParameters() > 60) return null;
+		if (f.getMinParameters() != f.getMaxParameters() || f.isVariant() || f.hasTypeParameters() || main.isOverloaded(f)) return null;
+		if (main.isRedefinedFunction(f.getName()) || leekscript.runner.LeekFunctions.getValue(f.getName(), true) != null) return null;
+		if (c.declaration.isCaptured()) return null;
+		c.arguments = new ArrayList<>(fcalls.size());
+		for (var call : fcalls) {
+			if (call.getParameterCount() != f.countParameters() || argumentReadLate(call, c.parameter)) {
+				c.arguments = null;
+				return null;
+			}
+			c.arguments.add(call.getParameter(c.parameter));
+		}
+		return argumentsType(c);
+	}
+
+	/** Le type du premier argument de `c` qui en a un (un appel récursif, `f(n - 1)`, peut précéder `f(10)`) : holds les vérifie tous. */
+	private Type argumentsType(Candidate c) {
+		for (var a : c.arguments) {
+			var type = exactType(a);
+			if (type != null) return type;
+		}
+		return null;
+	}
+
+	/**
+	 * v1 : une variable passée nue à un paramètre non typé y part par sa Box, que l'appelé lit après tous les
+	 * arguments (cf LeekFunctionCall.argumentByValueV1) ; un paramètre typé reçoit sa valeur à sa place dans
+	 * l'ordre. Les deux ne diffèrent que si un argument suivant peut la changer : par une écriture, ou par un
+	 * appel, une fonction anonyme ou une référence `@`, qui peuvent toucher à la variable autrement.
+	 */
+	private static boolean argumentReadLate(LeekFunctionCall call, int index) {
+		if (!(call.getParameter(index).trim() instanceof LeekVariable v) || v.getDeclaration() == null) return false;
+		for (int i = index + 1; i < call.getParameterCount(); i++) {
+			if (mayChange(call.getParameter(i), v.getDeclaration())) return true;
+		}
+		return false;
+	}
+
+	private static boolean mayChange(Expression e, LeekVariableDeclarationInstruction variable) {
+		if (e == null) return false;
+		var t = e.trim();
+		if (t instanceof LeekVariable || t instanceof LeekNumber || t instanceof LeekBoolean) return false;
+		// (un ternaire est une LeekExpression dont la condition n'est pas lisible ici)
+		if (t instanceof LeekTernaire) return true;
+		if (t instanceof LeekExpression x) {
+			int op = x.getOperator();
+			if (op == Operators.REFERENCE) return true;
+			if (Operators.isAssign(op) || Operators.isIncrement(op)) {
+				var target = (Operators.isIncrement(op) ? x.getExpression2() : x.getExpression1());
+				if (target != null && target.trim() instanceof LeekVariable w && w.getDeclaration() == variable) return true;
+			}
+			return mayChange(x.getExpression1(), variable) || mayChange(x.getExpression2(), variable);
+		}
+		if (t instanceof LeekArrayAccess a) return mayChange(a.getTabular(), variable) || mayChange(a.getCase(), variable);
+		// Appel, fonction anonyme, tout le reste : peut-être
+		return true;
 	}
 
 	/* ---------- Lectures par le reste du compilateur ---------- */

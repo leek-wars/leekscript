@@ -1467,6 +1467,7 @@ public class MainLeekBlock extends AbstractLeekBlock {
 		writer.writeMatchTempFields();
 		writer.writeSharedFunctions();
 		writer.writeModuleEnd(this);
+		writer.writeRawReturnFlags();
 		writer.addLine("}");
 	}
 

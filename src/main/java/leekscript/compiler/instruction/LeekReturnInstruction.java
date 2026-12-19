@@ -15,6 +15,8 @@ import leekscript.compiler.WordCompiler;
 import leekscript.compiler.AnalyzeError.AnalyzeErrorLevel;
 import leekscript.compiler.bloc.AnonymousFunctionBlock;
 import leekscript.compiler.bloc.MainLeekBlock;
+import leekscript.compiler.bloc.FunctionBlock;
+import leekscript.compiler.bloc.AbstractLeekBlock;
 import leekscript.compiler.exceptions.LeekCompilerException;
 import leekscript.compiler.expression.Expression;
 import leekscript.compiler.expression.LeekExpressionException;
@@ -40,6 +42,8 @@ public class LeekReturnInstruction extends LeekInstruction {
 	private Type returnType;
 	// Le Java de la fonction renvoie son type de retour déclaré (une fonction anonyme rend un Object)
 	private boolean typedJavaReturn = false;
+	// La fonction qui contient le return (cf rawReturnFunctionV1)
+	private AbstractLeekBlock function = null;
 
 	public LeekReturnInstruction(Token token, Expression exp, boolean optional) {
 		this.token = token;
@@ -63,6 +67,7 @@ public class LeekReturnInstruction extends LeekInstruction {
 
 	@Override
 	public void preAnalyze(WordCompiler compiler) throws LeekCompilerException {
+		function = compiler.getCurrentFunction();
 		if (expression != null) {
 			expression.preAnalyze(compiler);
 			compiler.getMainBlock().varInference(compiler).returned(expression, compiler.getCurrentFunction(), compiler.getVersion());
@@ -214,8 +219,16 @@ public class LeekReturnInstruction extends LeekInstruction {
 				writer.addLine("; if (bool(" + r + ")) return " + r + ";", getLocation());
 			} else {
 				writer.addCode("return ");
-				if (mainblock.getWordCompiler().getVersion() == 1 && !convertsV1Return(finalExpression)) {
+				if (returnsCallValueFromMainV1(mainblock, finalExpression)) {
+					finalExpression.writeJavaCode(mainblock, writer, false);
+				} else if (mainblock.getWordCompiler().getVersion() == 1 && !convertsV1Return(finalExpression)) {
 					boolean own = LeekVariable.hasPrivateBoxV1(finalExpression);
+					if (own && rawReturnFunctionV1(mainblock) instanceof FunctionBlock f) {
+						// Si chaque appel lit aussitôt le résultat, la valeur suffit (cf FunctionBlock.markBoxedReturnV1)
+						writer.addCode(writer.rawReturnFlagV1(f) + " ? load(");
+						finalExpression.compileL(mainblock, writer, false);
+						writer.addCode(") : ");
+					}
 					if (own) writer.addCode(LeekVariable.isUnboxedV1(finalExpression) ? "returnValueV1(" : "returnV1(");
 					finalExpression.compileL(mainblock, writer, false);
 					if (own) writer.addCode(")");
@@ -258,9 +271,17 @@ public class LeekReturnInstruction extends LeekInstruction {
 			writer.bind(skip);
 			return;
 		}
+		if (returnsCallValueFromMainV1(mainblock, finalExpression)) {
+			writer.emitReturn(writer.expr(mainblock, finalExpression), writer.returnType());
+			return;
+		}
 		if (mainblock.getWordCompiler().getVersion() == 1 && !convertsV1Return(finalExpression)) {
 			var value = finalExpression.bytecodeL(mainblock, writer);
-			if (LeekVariable.hasPrivateBoxV1(finalExpression)) value = JExpr.call(LeekVariable.isUnboxedV1(finalExpression) ? "returnValueV1" : "returnV1", value);
+			if (LeekVariable.hasPrivateBoxV1(finalExpression)) {
+				var boxed = JExpr.call(LeekVariable.isUnboxedV1(finalExpression) ? "returnValueV1" : "returnV1", value);
+				// Cf writeJavaCode : `rr_f ? load(x) : returnV1(x)`
+				value = rawReturnFunctionV1(mainblock) instanceof FunctionBlock f ? new JExpr.Cond(new JExpr.Read(writer.rawReturnFlagV1(f)), JExpr.call("load", value), boxed) : boxed;
+			}
 			writer.emitReturn(value, writer.returnType());
 			return;
 		}
@@ -268,6 +289,20 @@ public class LeekReturnInstruction extends LeekInstruction {
 			? writer.compileConvert(mainblock, 0, finalExpression, returnType)
 			: writer.compileConvertTyped(mainblock, 0, finalExpression, returnType);
 		writer.emitReturn(value, writer.returnType());
+	}
+
+	/** v1 : la fonction nommée dont ce `return` peut rendre la valeur sans Box ; pas une fonction redéfinie, appelée par sa valeur. */
+	private FunctionBlock rawReturnFunctionV1(MainLeekBlock mainblock) {
+		return function instanceof FunctionBlock f && !mainblock.isRedefinedFunction(f.getName()) ? f : null;
+	}
+
+	/**
+	 * v1 : `return f(…)` du code principal rend la valeur de l'appel (`load(f(…))`) plutôt que ce que l'appel
+	 * rend, une Box éventuelle : le résultat de runIA ne se lit que par sa valeur (AI.string, AI.export, ignoré en
+	 * combat). L'appel lit donc aussitôt son résultat (cf FunctionBlock.markBoxedReturnV1).
+	 */
+	private boolean returnsCallValueFromMainV1(MainLeekBlock mainblock, Expression finalExpression) {
+		return mainblock.getVersion() == 1 && function instanceof MainLeekBlock && finalExpression instanceof LeekFunctionCall && finalExpression.getType() == Type.ANY;
 	}
 
 	/** Fonction anonyme : son Java rend un Object, `t[i](x)` s'y renvoie tel quel (cf JavaWriter.convertsForTypedDestination). */

@@ -50,6 +50,10 @@ public class ForBlock extends AbstractLeekBlock {
 		}
 	}
 
+	public boolean isInitialisation(LeekInstruction instruction) {
+		return mInitialisation == instruction;
+	}
+
 	public void setCondition(Expression value) {
 		mCondition = value;
 	}

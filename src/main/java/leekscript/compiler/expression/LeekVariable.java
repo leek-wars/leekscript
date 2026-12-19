@@ -333,7 +333,9 @@ public class LeekVariable extends Expression {
 			this.box = v.box;
 			this.variable = v;
 			v.addUsage();
-			compiler.getMainBlock().varInference(compiler).reference(this);
+			var inference = compiler.getMainBlock().varInference(compiler);
+			inference.reference(this);
+			if (this.type == VariableType.FUNCTION && functionDeclaration instanceof FunctionBlock f) inference.functionRead(f);
 			if (v.hasAnnotation(Annotation.DEPRECATED)) {
 				compiler.addError(new AnalyzeError(token, AnalyzeErrorLevel.WARNING, Error.ANNOTATION_DEPRECATED_CALL, new String[] { v.getName() }));
 			}
