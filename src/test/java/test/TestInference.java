@@ -426,4 +426,38 @@ public class TestInference extends TestCommon {
 		// Les deux formes d'appel coexistent dans le même programme.
 		code_v5("function f(x, y = 5) { return x + y } return f(3, 7) + f(3)").equals("18");
 	}
+
+	@Test
+	public void testConstantGlobalsV1() throws Exception {
+		// v1 : une globale initialisée par un littéral, jamais réécrite et dont la Box ne sort pas, se lit comme sa
+		// valeur ; chaque cas où elle peut changer (ou être lue avant) doit rendre ce que rend la lecture de sa Box
+		// Box confiée à un paramètre @ : réécrite
+		code_v1("global K = 200 function setter(@x) { x = 99 } setter(K) var s = 0 for (var i = 0; i < 1; i++) { s = K % 3 } return s").equals("0");
+		// réécrite dans une fonction
+		code_v1("global W = 5 function f() { W = 7 } f() var s = W * 2 return s").equals("14");
+		// appel dynamique
+		code_v1("global W = 5 function s(@x) { x = 1 } var g = s g(W) var r = W + 1 return r").equals("2");
+		// lue avant son initialisation
+		code_v1("function f() { return W * 2 } var a = f() global W = 5 return [a, f()]").equals("[0, 10]");
+		// branche de ternaire passée à un paramètre @
+		code_v1("global W = 5 function s(@x) { x = 1 } s(true ? W : 0) var r = W + 1 return r").equals("6");
+		// tableau littéral
+		code_v1("global W = 5 var t = [W] t[0] = 9 return W + 0").equals("5");
+		// itérateur d'un foreach
+		code_v1("global W = 5 for (W in [1, 2]) {} return W * 1").equals("2");
+		// fonction système redéfinie
+		code_v1("global W = 5 function setter(@x) { x = 1000 return 0 } count = setter count(W) return W * 2").equals("2000");
+		// constantes
+		code_v1("global W = 50 global H = 50 var s = 0 for (var i = 0; i < W * H; i++) { s += 1 } return s").equals("2500");
+		// après un tableau vide
+		code_v1("global g = [] global W = 3 var s = 0 for (var i = 0; i < W; i++) { push(g, i) } return [g, W * 2]").equals("[[0, 1, 2], 6]");
+		// négatives
+		code_v1("global A = -1 global B = -0.5 var s = 0 var r = 0.0 for (var i = 0; i < 2; i++) { s = i - -A r = -B * i } return [s, r]").equals("[0, 0,5]");
+		// rendue par une fonction
+		code_v1("global W = 5 function f() { return W } var r = f() + 1 return r").equals("6");
+		// référence @
+		code_v1("global W = 5 function f() { var y = @W y = 8 } f() return W + 1").equals("6");
+		// booléen
+		code_v1("global B = true var n = 0 for (var i = 0; i < 3; i++) { if (B && i > 0) n++ } return n").equals("2");
+	}
 }

@@ -1605,6 +1605,7 @@ public class MainLeekBlock extends AbstractLeekBlock {
 		for (var global : mGlobalesDeclarations) {
 			global.declare(compiler);
 		}
+		if (compiler.getVersion() == 1) registerConstantGlobalsV1(compiler);
 		for (var clazz : mUserClassesList) {
 			clazz.preAnalyze(compiler);
 		}
@@ -1612,6 +1613,23 @@ public class MainLeekBlock extends AbstractLeekBlock {
 			function.preAnalyze(compiler);
 		}
 		super.preAnalyze(compiler);
+	}
+
+	/**
+	 * v1 : les globales `global X = <littéral>` qui ouvrent le code principal, précédées seulement de globales dont
+	 * l'initialisation n'exécute aucun code (cf initializesWithoutCodeV1), et dont le nom n'est déclaré qu'une fois :
+	 * rien ne peut les lire avant leur initialisation, et
+	 * l'inférence dira si rien ne les réécrit (cf VarInference.global). Relevées avant le preAnalyze des fonctions,
+	 * qui relève leurs lectures.
+	 */
+	private void registerConstantGlobalsV1(WordCompiler compiler) {
+		var inference = varInference(compiler);
+		var names = new HashMap<String, Integer>();
+		for (var global : mGlobalesDeclarations) names.merge(global.getName(), 1, Integer::sum);
+		for (var instruction : mInstructions) {
+			if (!(instruction instanceof LeekGlobalDeclarationInstruction global) || !global.initializesWithoutCodeV1()) break;
+			if (global.literalV1() != null && global.isPersistent() && (global.getModule() == null || global.getModule().isMain()) && !global.isTyped() && names.get(global.getName()) == 1) inference.global(global);
+		}
 	}
 
 	// Une fonction @pure dans le programme, includes et modules compris (ils partagent ce bloc) :

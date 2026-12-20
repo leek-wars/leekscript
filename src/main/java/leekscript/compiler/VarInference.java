@@ -26,6 +26,7 @@ import leekscript.compiler.expression.LeekTernaire;
 import leekscript.compiler.expression.LeekVariable;
 import leekscript.compiler.expression.LeekVariable.VariableType;
 import leekscript.compiler.expression.Operators;
+import leekscript.compiler.instruction.LeekGlobalDeclarationInstruction;
 import leekscript.compiler.instruction.LeekVariableDeclarationInstruction;
 
 /**
@@ -88,6 +89,8 @@ public final class VarInference {
 		final List<Candidate> dependents = new ArrayList<>(2);
 		boolean queued;
 
+		// v1 : globale jamais réécrite, ses lectures écrites comme sa valeur (cf global) ; declaration est alors null
+		LeekGlobalDeclarationInstruction global;
 		// v1 : paramètre `parameter` (≥ 0) de `function`, typé par les arguments de tous ses appels (cf parameter)
 		FunctionBlock function;
 		int parameter = -1;
@@ -118,6 +121,13 @@ public final class VarInference {
 
 	private final MainLeekBlock main;
 	private final IdentityHashMap<LeekVariableDeclarationInstruction, Candidate> candidates = new IdentityHashMap<>();
+	// v1 : une globale candidate au moins (rangée sur sa déclaration, cf global), et les lectures de globales candidates qui
+	// ne livrent que leur valeur (cf globalValueUse)
+	private boolean globals = false;
+	private final Set<LeekVariable> globalValueUses = Collections.newSetFromMap(new IdentityHashMap<>());
+	// v1 : globale candidate passée nue à une fonction système, et le nom de celle-ci : sûre si elle n'est pas redéfinie,
+	// ce qui ne se sait qu'à la fin du preAnalyze (cf globalBoxStaysHome)
+	private final IdentityHashMap<LeekVariable, String> globalSystemArguments = new IdentityHashMap<>();
 	private final List<Candidate> pending = new ArrayList<>();
 	// Lecture ou cible d'incrément → l'arbre qui la couvre. preAnalyze relève les enfants avant les parents,
 	// et un arbre s'arrête aux opérateurs qui relèvent eux-mêmes leurs opérandes : chaque lecture n'est
@@ -190,6 +200,59 @@ public final class VarInference {
 		pending.add(c);
 	}
 
+	/**
+	 * v1 : une globale initialisée par un littéral avant tout autre code (cf MainLeekBlock.registerConstantGlobalsV1).
+	 * Si rien ne la réécrit (ni écriture, ni `@`, ni foreach), elle vaut toujours ce littéral : chacune de ses lectures
+	 * qui sert là où le type exact ne change rien, comme pour une `var` (cf Need), prend son type et s'écrit comme sa
+	 * valeur (cf LeekVariable.setConstantV1) ; les autres restent des lectures de sa Box. Une globale se lit sans
+	 * opération : le littéral rend ce que rendait la lecture.
+	 */
+	public void global(LeekGlobalDeclarationInstruction global) {
+		if (!active() || !v1() || global.getInferenceCandidate() != null) return;
+		var c = new Candidate(null);
+		c.global = global;
+		c.writes.add(global.getValue());
+		// (rangée sur la déclaration, sans table d'identité : cf candidate)
+		global.setInferenceCandidate(c);
+		globals = true;
+		pending.add(c);
+	}
+
+	/**
+	 * v1 : `e`, une globale candidate lue nue là où seule sa valeur sert (opérande d'un opérateur, condition, indice) : sa
+	 * Box n'en sort pas (cf globalBoxStaysHome).
+	 */
+	private void globalValueUse(Expression e) {
+		var v = candidateGlobal(e);
+		if (v != null) globalValueUses.add(v);
+	}
+
+	/** `e`, une globale candidate lue nue, null sinon. */
+	private LeekVariable candidateGlobal(Expression e) {
+		return globals && e != null && e.trim() instanceof LeekVariable v && v.getVariableType() == VariableType.GLOBAL && candidate(v) != null ? v : null;
+	}
+
+	/**
+	 * v1 : la Box d'une globale candidate ne sort par aucune de ses lectures : une fonction qui la recevrait (paramètre
+	 * `@`, appel dynamique, Box rendue par `return`) pourrait la réécrire. Une lecture est sûre si elle ne livre que sa
+	 * valeur (cf globalValueUse, systemArgument), ou si elle devient la constante (son arbre tient, cf solve) : il n'y a
+	 * plus de Box à livrer.
+	 */
+	private boolean globalBoxStaysHome(Candidate c) {
+		for (var r : c.references) {
+			if (globalValueUses.contains(r) || systemArgument(r)) continue;
+			var claim = claims.get(r);
+			if (claim == null || claim.root.trim() != r || !evaluate(claim)) return false;
+		}
+		return true;
+	}
+
+	/** Argument nu d'une fonction système (cf call), ni redéfinie (appelée alors par sa valeur), ni masquée par une fonction utilisateur. */
+	private boolean systemArgument(LeekVariable r) {
+		var name = globalSystemArguments.get(r);
+		return name != null && main.getUserFunction(name) == null && !main.isRedefinedFunction(name);
+	}
+
 	/** v1 : le nom d'une fonction utilisateur lu (pour l'appeler ou comme valeur). */
 	public void functionRead(FunctionBlock function) {
 		if (active() && v1() && function != null) functionReads.merge(function, 1, Integer::sum);
@@ -203,7 +266,17 @@ public final class VarInference {
 	public void call(LeekFunctionCall call) {
 		if (!active() || !v1()) return;
 		var f = userFunction(call);
-		if (f == null) return;
+		if (f == null) {
+			// Une fonction système reçoit la valeur de ses arguments (cf LeekFunctionCall.passesValueV1)
+			var name = globals ? call.systemFunctionName() : null;
+			if (name != null) {
+				for (int i = 0; i < call.getParameterCount(); i++) {
+					var a = candidateGlobal(call.getParameter(i));
+					if (a != null) globalSystemArguments.put(a, name);
+				}
+			}
+			return;
+		}
 		calls.computeIfAbsent(f, k -> new ArrayList<>()).add(call);
 		for (int i = 0; i < call.getParameterCount(); i++) {
 			var claim = claim(Need.VALUE, call.getParameter(i));
@@ -265,7 +338,9 @@ public final class VarInference {
 	}
 
 	public void condition(Expression e) {
-		if (active()) claim(Need.BOOL, e);
+		if (!active()) return;
+		globalValueUse(e);
+		claim(Need.BOOL, e);
 	}
 
 	/**
@@ -276,6 +351,7 @@ public final class VarInference {
 	 */
 	public void index(Expression tabular, Expression index) {
 		if (!active() || index == null) return;
+		globalValueUse(index);
 		if (tabular.trim() instanceof LeekVariable v) {
 			// Une candidate (`var a = [1, 2]`) n'est un tableau non typé que si elle reste dynamique (cf evaluate)
 			var c = candidate(v);
@@ -326,6 +402,8 @@ public final class VarInference {
 		if (!active()) return;
 		var e1 = e.getExpression1();
 		var e2 = e.getExpression2();
+		globalValueUse(e1);
+		globalValueUse(e2);
 		switch (e.getOperator()) {
 			case Operators.LESS, Operators.LESSEQUALS, Operators.MORE, Operators.MOREEQUALS -> {
 				comparisonSide(e1, e2);
@@ -487,11 +565,24 @@ public final class VarInference {
 			}
 		}
 		for (var f : typed) f.parameterTypesInferred();
+		// v1 : les lectures d'une globale constante dont l'arbre tient sous les types finaux
+		for (var c : batch) {
+			if (c.global == null || c.type == null) continue;
+			var literal = c.global.literalV1();
+			for (var r : c.references) {
+				var claim = claims.get(r);
+				if (claim != null && evaluate(claim)) r.setConstantV1(literal);
+			}
+		}
 		// Reste ce que lit l'analyse : le type de chaque candidate (cf typeOf, baselineType)
 		for (var c : batch) {
 			for (var r : c.references) {
 				claims.remove(r);
 				statementTargets.remove(r);
+				if (c.global != null) {
+					globalValueUses.remove(r);
+					globalSystemArguments.remove(r);
+				}
 			}
 			c.references.clear();
 			c.writes.clear();
@@ -531,6 +622,11 @@ public final class VarInference {
 	}
 
 	private boolean holds(Candidate c) {
+		if (c.global != null) {
+			// Rien ne la réécrit (isReassigned : affectation, incrément, foreach ; une écriture relevée en plus de sa valeur :
+			// `@x`) et sa Box ne sort pas ; ses lectures typées se décident une à une (cf solve)
+			return c.writes.size() == 1 && !c.global.getGlobalVariable().isReassigned() && globalBoxStaysHome(c);
+		}
 		// Les écritures du corps, après la valeur initiale d'une variable (pas un paramètre : ses arguments)
 		int first = c.parameter >= 0 ? 0 : 1;
 		// Réécrite (cf LeekVariable.setReassigned) sans qu'aucune écriture n'ait été relevée : une forme
@@ -779,6 +875,7 @@ public final class VarInference {
 	private Candidate candidate(LeekVariable v) {
 		// Sans candidate, pas de recherche : elle donnerait un hash d'identité à la déclaration, ce qui décale
 		// ceux des objets suivants (et l'ordre des tables qui en dépendent) même là où l'inférence ne sert pas
+		if (v.getVariableType() == VariableType.GLOBAL) return !globals || v.getGlobalDeclaration() == null ? null : (Candidate) v.getGlobalDeclaration().getInferenceCandidate();
 		if (candidates.isEmpty()) return null;
 		var declaration = v.getDeclaration();
 		return declaration == null ? null : candidates.get(declaration);

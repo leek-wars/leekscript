@@ -440,7 +440,7 @@ public class LeekVariable extends Expression {
 	@Override
 	public void analyze(WordCompiler compiler) {
 		if (this.variable != null) {
-			this.variableType = this.variable.getType();
+			this.variableType = constantV1 != null ? constantV1.getType() : this.variable.getType();
 		}
 		// Court-circuit pour les variables THIS/THIS_CLASS/SUPER : check par type
 		// avant d'appeler getCurrentClass() qui n'a de sens que pour ces variantes.
@@ -479,6 +479,13 @@ public class LeekVariable extends Expression {
 
 	// v5 : `this` dans une méthode d'enum, qui désigne la valeur de la constante
 	private ClassDeclarationInstruction enumThis = null;
+
+	// v1 : lecture d'une globale jamais réécrite, écrite comme son littéral et de son type (cf VarInference.global)
+	private Expression constantV1 = null;
+
+	public void setConstantV1(Expression literal) {
+		constantV1 = literal;
+	}
 
 	/** La déclaration de la globale que désigne cette variable, null sinon. */
 	public LeekGlobalDeclarationInstruction getGlobalDeclaration() {
@@ -795,6 +802,10 @@ public class LeekVariable extends Expression {
 
 	@Override
 	public void writeJavaCode(MainLeekBlock mainblock, JavaWriter writer, boolean parenthesis) {
+		if (constantV1 != null) {
+			constantV1.writeJavaCode(mainblock, writer, parenthesis);
+			return;
+		}
 		if (type == VariableType.THIS && enumThis != null) {
 			// La valeur de la constante, receveur de la méthode (cf AI.EnumObject)
 			var value = mainblock.getWordCompiler().getCurrentClassVariable() + ".this.$v";
@@ -957,6 +968,7 @@ public class LeekVariable extends Expression {
 	/** compileL d'une variable : sa boîte (getVariable d'un Wrapper), la valeur d'une variable directe. */
 	@Override
 	public JExpr bytecodeL(MainLeekBlock mainblock, BytecodeWriter writer) {
+		if (constantV1 != null) return writer.expr(mainblock, constantV1);
 		var redefined = bytecodeRedefinedBox(mainblock, writer);
 		if (redefined != null) return new JExpr.Read(redefined);
 		var box = bytecodeBox(mainblock, writer);
@@ -1057,6 +1069,7 @@ public class LeekVariable extends Expression {
 
 	@Override
 	public JExpr toBytecode(MainLeekBlock mainblock, BytecodeWriter writer) {
+		if (constantV1 != null) return writer.expr(mainblock, constantV1);
 		if (type == VariableType.SYSTEM_CONSTANT) {
 			var constant = LeekConstants.get(token.getWord());
 			if (constant.getType() == Type.INT) return JExpr.of((long) constant.getIntValue());
@@ -1523,6 +1536,11 @@ public class LeekVariable extends Expression {
 
 	@Override
 	public void compileL(MainLeekBlock mainblock, JavaWriter writer, boolean parenthesis) {
+		// Une globale constante : son littéral, en l-value aussi (la lecture de sa Box rendait la même valeur)
+		if (constantV1 != null) {
+			constantV1.writeJavaCode(mainblock, writer, parenthesis);
+			return;
+		}
 		if (type == VariableType.THIS) {
 			writer.addCode(mainblock.getWordCompiler().getCurrentClassVariable() + ".this");
 		} else if (type == VariableType.THIS_CLASS) {
