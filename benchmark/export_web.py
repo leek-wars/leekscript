@@ -86,7 +86,7 @@ def main():
 		return [None if t is None else round(t, 1) if t < 10 else round(t) for t in times]
 
 	cpp_warm, cpp_first = execution_ms('C++', 'warm_median_s'), execution_ms('C++', 'first_run_s')
-	ruby_yjit = data['meta'].get('ruby_yjit')
+	ruby_yjit, php_jit = data['meta'].get('ruby_yjit'), data['meta'].get('php_jit')
 	languages = []
 	for l in LANGUAGES:
 		warm, first = execution_ms(l['key'], 'warm_median_s'), execution_ms(l['key'], 'first_run_s')
@@ -94,7 +94,7 @@ def main():
 		if f is None and f_first is None:  # pas mesuré
 			continue
 		entry = {
-			'id': l['id'], 'name': 'Ruby (YJIT)' if l['id'] == 'ruby' and ruby_yjit else l['name'],
+			'id': l['id'], 'name': 'Ruby (YJIT)' if l['id'] == 'ruby' and ruby_yjit else 'PHP (JIT)' if l['id'] == 'php' and php_jit else l['name'],
 			'leekscript': l.get('leekscript', False), 'counters': 'base' not in l,
 			'factor': f, 'factor_first': f_first, 'times': rounded(warm), 'times_first': rounded(first),
 		}

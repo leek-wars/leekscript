@@ -125,6 +125,19 @@ def ruby_yjit():
 		return False
 
 
+# Options de PHP pour son compilateur à la volée : en ligne de commande, l'opcache (et donc le JIT) est
+# éteint par défaut (opcache.enable_cli=0)
+PHP_JIT_ARGS = ['-d', 'opcache.enable_cli=1', '-d', 'opcache.jit=tracing', '-d', 'opcache.jit_buffer_size=128M']
+
+
+def php_jit():
+	"""Vrai si le PHP installé a l'opcache, dont le JIT s'allume avec PHP_JIT_ARGS (PHP 8.0 et plus)."""
+	try:
+		return subprocess.run([TOOLS['php'], *PHP_JIT_ARGS, '-r', 'exit((opcache_get_status()["jit"]["on"] ?? false) ? 0 : 1);'], capture_output=True, timeout=30).returncode == 0
+	except Exception:
+		return False
+
+
 JAVA_RELEASE = TOOLS['java'] and TOOLS['kotlinc'] and java_release()
 # Bibliothèque standard de Kotlin, livrée avec le compilateur (lib/ à côté de bin/kotlinc)
 KOTLIN_STDLIB = TOOLS['kotlinc'] and os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(TOOLS['kotlinc']))), 'lib', 'kotlin-stdlib.jar')
@@ -132,6 +145,8 @@ if KOTLIN_STDLIB and not os.path.exists(KOTLIN_STDLIB):
 	KOTLIN_STDLIB = None
 # Ruby est lancé avec YJIT quand il l'a (noté dans les méta-données des résultats)
 RUBY_YJIT = bool(TOOLS['ruby']) and ruby_yjit()
+# PHP de même avec son JIT
+PHP_JIT = bool(TOOLS['php']) and php_jit()
 # Compilateur C# (csc du SDK .NET, lancé dans un processus neuf comme javac) et ses références, ou None ;
 # version du runtime .NET qui exécute les programmes
 CSC = None
@@ -196,7 +211,7 @@ def languages(name, d):
 	if TOOLS['pypy']:
 		langs['Python (PyPy)'] = Lang(f'{name}.py', None, [TOOLS['pypy'], f'{d}/{name}.py'])
 	if TOOLS['php']:
-		langs['PHP'] = Lang(f'{name}.php', None, [TOOLS['php'], f'{d}/{name}.php'])
+		langs['PHP'] = Lang(f'{name}.php', None, [TOOLS['php'], *(PHP_JIT_ARGS if PHP_JIT else []), f'{d}/{name}.php'])
 	if TOOLS['lua']:
 		langs['Lua'] = Lang(f'{name}.lua', None, [TOOLS['lua'], f'{d}/{name}.lua'])
 	if TOOLS['ruby']:
@@ -533,6 +548,7 @@ def main():
 		'versions': {k: version_of([v, *VERSION_ARGS.get(k, ['--version'])]) for k, v in TOOLS.items() if v and k != 'javac'},
 		'dotnet_runtime': DOTNET_RUNTIME,
 		'ruby_yjit': RUBY_YJIT,
+		'php_jit': PHP_JIT,
 	}
 	os.makedirs(os.path.join(HERE, 'results'), exist_ok=True)
 	path = os.path.join(HERE, 'results', f"{meta['machine']}-{meta['date'][:16].replace(':', '')}.json")

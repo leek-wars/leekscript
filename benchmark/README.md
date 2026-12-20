@@ -180,4 +180,6 @@ version stricte est dans `<nom>.strict.leek`, à ces seules lignes près.
   les cœurs (`taskset -c 0-3 python3 benchmark/bench.py`).
 - C++ est compilé en `-O2` et Rust en `-C opt-level=2`, sans option propre au processeur ; Go et C#
   gardent les réglages par défaut de leur compilateur et de leur runtime. Ruby est lancé avec son
-  compilateur à la volée YJIT (`ruby --yjit`) quand il l'a : il est alors nommé « Ruby (YJIT) ».
+  compilateur à la volée YJIT (`ruby --yjit`) quand il l'a : il est alors nommé « Ruby (YJIT) ». PHP est lancé
+  avec l'opcache et son JIT (`-d opcache.enable_cli=1 -d opcache.jit=tracing`), éteints par défaut en ligne de
+  commande : il est alors nommé « PHP (JIT) ».
