@@ -501,7 +501,7 @@ public class LegacyArrayLeekValue implements Iterable<Entry<Object, Object>>, Ge
 			if (b != null) return b.mValue;
 		}
 		var v = dVals[i];
-		return dLazy && v instanceof Snap s ? realize(i, s) : v;
+		return dSnaps != 0 && v instanceof Snap s ? realize(i, s) : v;
 	}
 
 	/*
@@ -516,8 +516,11 @@ public class LegacyArrayLeekValue implements Iterable<Entry<Object, Object>>, Ge
 	/** Au-delà, la copie d'origine (un cycle par référence la fait déborder de la pile : on la laisse faire). */
 	private static final int FREEZE_MAX_DEPTH = 256;
 
-	/** Né d'un instantané : seules ses cases peuvent être des Snap (les autres tableaux ne testent pas leurs valeurs). */
-	private boolean dLazy;
+	/**
+	 * Cases encore virtuelles (Snap) : 0 pour tout tableau qui n'est pas né d'un instantané, ou dont tous les
+	 * sous-tableaux ont été lus ou écrasés. Les lectures ne testent leur valeur que tant qu'il en reste.
+	 */
+	private int dSnaps;
 
 	/** Instantané immuable d'un tableau dense v1 : valeurs, sous-tableaux en Snap, coût de sa copie d'origine. */
 	static final class Snap {
@@ -640,7 +643,7 @@ public class LegacyArrayLeekValue implements Iterable<Entry<Object, Object>>, Ge
 		if (n > 0) {
 			capacity = tableCapacity(n);
 			dVals = vals;
-			dLazy = true;
+			for (var v : vals) if (v instanceof Snap) dSnaps++;
 		}
 		dLen = n;
 		mSize = n;
@@ -657,6 +660,7 @@ public class LegacyArrayLeekValue implements Iterable<Entry<Object, Object>>, Ge
 			}
 			var child = new LegacyArrayLeekValue(ai, vals, (int) s.ram, ram);
 			dVals[i] = child;
+			dSnaps--;
 			return child;
 		} catch (LeekRunException e) {
 			throw new IllegalStateException(e); // transferRAM ne lève rien
@@ -665,7 +669,7 @@ public class LegacyArrayLeekValue implements Iterable<Entry<Object, Object>>, Ge
 
 	/** Toutes les cases virtuelles réalisées (avant un code qui lit dVals directement). */
 	private void realizeAll() {
-		if (!dLazy) return;
+		if (dSnaps == 0) return;
 		for (int i = 0; i < dLen; i++) {
 			if (dVals[i] instanceof Snap s) realize(i, s);
 		}
@@ -676,7 +680,10 @@ public class LegacyArrayLeekValue implements Iterable<Entry<Object, Object>>, Ge
 	 * prochain GC, comme celle de la copie d'origine qui ne serait plus référencée.
 	 */
 	private void dropCell(int i) {
-		if (dLazy && dVals[i] instanceof Snap s) ai.transferRAM(ram, new Object(), (int) s.ram);
+		if (dSnaps != 0 && dVals[i] instanceof Snap s) {
+			dSnaps--;
+			ai.transferRAM(ram, new Object(), (int) s.ram);
+		}
 	}
 
 	/** Element.value.set(value) d'une case existante. */
