@@ -112,10 +112,10 @@ public class LeekGlobalDeclarationInstruction extends LeekInstruction implements
 	}
 
 	/**
-	 * v1 : son initialisation n'exécute aucun code du joueur et ne lit rien : sans valeur, un littéral, un tableau vide
-	 * (cf MainLeekBlock.registerConstantGlobalsV1).
+	 * Son initialisation n'exécute aucun code du joueur et ne lit rien : sans valeur, un littéral, un tableau vide
+	 * (cf MainLeekBlock.registerConstantGlobals).
 	 */
-	public boolean initializesWithoutCodeV1() {
+	public boolean initializesWithoutCode() {
 		var e = mValue == null ? null : mValue.trim();
 		if (e == null || ConstantFolder.directLiteral(e) != null) return true;
 		return e instanceof LeekArray a && a.isEmpty() || e instanceof LegacyLeekArray l && l.isEmpty();
@@ -127,17 +127,17 @@ public class LeekGlobalDeclarationInstruction extends LeekInstruction implements
 	}
 
 	/**
-	 * v1 : le littéral numérique ou booléen (`50`, `-1`, `2.5`, `true`) qui l'initialise, null sinon : une globale ainsi
+	 * Le littéral numérique ou booléen (`50`, `-1`, `2.5`, `true`) qui l'initialise, null sinon : une globale ainsi
 	 * initialisée peut devenir une constante (cf VarInference.global).
 	 */
-	public Expression literalV1() {
+	public Expression constantLiteral() {
 		var e = mValue == null ? null : ConstantFolder.directLiteral(mValue.trim());
 		if (e instanceof LeekBoolean) return e;
 		if (e instanceof LeekNumber n && (n.getType() == Type.INT || n.getType() == Type.REAL && Double.isFinite(n.getDoubleValue()))) return e;
 		return null;
 	}
 
-	// v1 : sa candidate de l'inférence (cf VarInference.global)
+	// Sa candidate de l'inférence (cf VarInference.global)
 	private Object inferenceCandidate = null;
 
 	public Object getInferenceCandidate() {

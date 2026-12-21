@@ -440,7 +440,7 @@ public class LeekVariable extends Expression {
 	@Override
 	public void analyze(WordCompiler compiler) {
 		if (this.variable != null) {
-			this.variableType = constantV1 != null ? constantV1.getType() : this.variable.getType();
+			this.variableType = constantValue != null ? constantValue.getType() : this.variable.getType();
 		}
 		// Court-circuit pour les variables THIS/THIS_CLASS/SUPER : check par type
 		// avant d'appeler getCurrentClass() qui n'a de sens que pour ces variantes.
@@ -480,11 +480,14 @@ public class LeekVariable extends Expression {
 	// v5 : `this` dans une méthode d'enum, qui désigne la valeur de la constante
 	private ClassDeclarationInstruction enumThis = null;
 
-	// v1 : lecture d'une globale jamais réécrite, écrite comme son littéral et de son type (cf VarInference.global)
-	private Expression constantV1 = null;
+	// v1-v4 : lecture d'une globale jamais réécrite, écrite comme son littéral et de son type (cf VarInference.global)
+	private Expression constantValue = null;
+	// v2-v4 : la lecture constante se déclare primitive (cf hasObjectJavaResult) ; la v1 garde son Java d'avant
+	private boolean constantPrimitive = false;
 
-	public void setConstantV1(Expression literal) {
-		constantV1 = literal;
+	public void setConstantValue(Expression literal, boolean primitive) {
+		constantValue = literal;
+		constantPrimitive = primitive;
 	}
 
 	/** La déclaration de la globale que désigne cette variable, null sinon. */
@@ -700,6 +703,8 @@ public class LeekVariable extends Expression {
 	 */
 	@Override
 	public boolean hasBoxedJavaResult() {
+		// Une globale constante s'écrit comme son littéral, primitif
+		if (constantPrimitive) return constantValue.hasBoxedJavaResult();
 		if (this.variable != null) {
 			var slot = slotType();
 			if (slot != this.variableType) return readsNarrowedRaw() && slot.boxedPrimitive() == this.variableType;
@@ -714,6 +719,7 @@ public class LeekVariable extends Expression {
 	 */
 	@Override
 	public boolean hasObjectJavaResult() {
+		if (constantPrimitive) return constantValue.hasObjectJavaResult();
 		return this.variable != null && readsNarrowedRaw() && !slotType().assertNotNull().isPrimitive();
 	}
 
@@ -802,8 +808,8 @@ public class LeekVariable extends Expression {
 
 	@Override
 	public void writeJavaCode(MainLeekBlock mainblock, JavaWriter writer, boolean parenthesis) {
-		if (constantV1 != null) {
-			constantV1.writeJavaCode(mainblock, writer, parenthesis);
+		if (constantValue != null) {
+			constantValue.writeJavaCode(mainblock, writer, parenthesis);
 			return;
 		}
 		if (type == VariableType.THIS && enumThis != null) {
@@ -968,7 +974,7 @@ public class LeekVariable extends Expression {
 	/** compileL d'une variable : sa boîte (getVariable d'un Wrapper), la valeur d'une variable directe. */
 	@Override
 	public JExpr bytecodeL(MainLeekBlock mainblock, BytecodeWriter writer) {
-		if (constantV1 != null) return writer.expr(mainblock, constantV1);
+		if (constantValue != null) return writer.expr(mainblock, constantValue);
 		var redefined = bytecodeRedefinedBox(mainblock, writer);
 		if (redefined != null) return new JExpr.Read(redefined);
 		var box = bytecodeBox(mainblock, writer);
@@ -1069,7 +1075,7 @@ public class LeekVariable extends Expression {
 
 	@Override
 	public JExpr toBytecode(MainLeekBlock mainblock, BytecodeWriter writer) {
-		if (constantV1 != null) return writer.expr(mainblock, constantV1);
+		if (constantValue != null) return writer.expr(mainblock, constantValue);
 		if (type == VariableType.SYSTEM_CONSTANT) {
 			var constant = LeekConstants.get(token.getWord());
 			if (constant.getType() == Type.INT) return JExpr.of((long) constant.getIntValue());
@@ -1537,8 +1543,8 @@ public class LeekVariable extends Expression {
 	@Override
 	public void compileL(MainLeekBlock mainblock, JavaWriter writer, boolean parenthesis) {
 		// Une globale constante : son littéral, en l-value aussi (la lecture de sa Box rendait la même valeur)
-		if (constantV1 != null) {
-			constantV1.writeJavaCode(mainblock, writer, parenthesis);
+		if (constantValue != null) {
+			constantValue.writeJavaCode(mainblock, writer, parenthesis);
 			return;
 		}
 		if (type == VariableType.THIS) {

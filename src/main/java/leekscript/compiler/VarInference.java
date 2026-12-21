@@ -89,7 +89,7 @@ public final class VarInference {
 		final List<Candidate> dependents = new ArrayList<>(2);
 		boolean queued;
 
-		// v1 : globale jamais réécrite, ses lectures écrites comme sa valeur (cf global) ; declaration est alors null
+		// v1-v4 : globale jamais réécrite, ses lectures écrites comme sa valeur (cf global) ; declaration est alors null
 		LeekGlobalDeclarationInstruction global;
 		// v1-v4 : paramètre `parameter` (≥ 0) de `function`, typé par les arguments de tous ses appels (cf parameter)
 		FunctionBlock function;
@@ -121,8 +121,8 @@ public final class VarInference {
 
 	private final MainLeekBlock main;
 	private final IdentityHashMap<LeekVariableDeclarationInstruction, Candidate> candidates = new IdentityHashMap<>();
-	// v1 : une globale candidate au moins (rangée sur sa déclaration, cf global), et les lectures de globales candidates qui
-	// ne livrent que leur valeur (cf globalValueUse)
+	// v1-v4 : une globale candidate au moins (rangée sur sa déclaration, cf global) ; v1 : les lectures de globales candidates
+	// qui ne livrent que leur valeur (cf globalValueUse)
 	private boolean globals = false;
 	private final Set<LeekVariable> globalValueUses = Collections.newSetFromMap(new IdentityHashMap<>());
 	// v1 : globale candidate passée nue à une fonction système, et le nom de celle-ci : sûre si elle n'est pas redéfinie,
@@ -161,6 +161,11 @@ public final class VarInference {
 	/** Versions où l'inférence type les paramètres par leurs arguments et où un indice entier part sans être emballé (cf LeekArrayAccess.indexed). */
 	public static boolean beforeV5(int version) {
 		return !LanguageFeature.PARAMETER_TYPE_INFERENCE.enabledIn(version);
+	}
+
+	/** Versions où une globale littérale jamais réécrite se lit comme sa valeur (cf global, MainLeekBlock.registerConstantGlobals). */
+	public static boolean constantGlobals(int version) {
+		return version <= 4;
 	}
 
 	/**
@@ -211,14 +216,14 @@ public final class VarInference {
 	}
 
 	/**
-	 * v1 : une globale initialisée par un littéral avant tout autre code (cf MainLeekBlock.registerConstantGlobalsV1).
+	 * v1-v4 : une globale initialisée par un littéral avant tout autre code (cf MainLeekBlock.registerConstantGlobals).
 	 * Si rien ne la réécrit (ni écriture, ni `@`, ni foreach), elle vaut toujours ce littéral : chacune de ses lectures
 	 * qui sert là où le type exact ne change rien, comme pour une `var` (cf Need), prend son type et s'écrit comme sa
-	 * valeur (cf LeekVariable.setConstantV1) ; les autres restent des lectures de sa Box. Une globale se lit sans
+	 * valeur (cf LeekVariable.setConstantValue) ; les autres restent des lectures de sa Box (v1) ou de son champ. Une globale se lit sans
 	 * opération : le littéral rend ce que rendait la lecture.
 	 */
 	public void global(LeekGlobalDeclarationInstruction global) {
-		if (!active() || !v1() || global.getInferenceCandidate() != null) return;
+		if (!active() || global.getInferenceCandidate() != null) return;
 		var c = new Candidate(null);
 		c.global = global;
 		c.writes.add(global.getValue());
@@ -233,7 +238,7 @@ public final class VarInference {
 	 * Box n'en sort pas (cf globalBoxStaysHome).
 	 */
 	private void globalValueUse(Expression e) {
-		var v = candidateGlobal(e);
+		var v = v1() ? candidateGlobal(e) : null;
 		if (v != null) globalValueUses.add(v);
 	}
 
@@ -246,7 +251,8 @@ public final class VarInference {
 	 * v1 : la Box d'une globale candidate ne sort par aucune de ses lectures : une fonction qui la recevrait (paramètre
 	 * `@`, appel dynamique, Box rendue par `return`) pourrait la réécrire. Une lecture est sûre si elle ne livre que sa
 	 * valeur (cf globalValueUse, systemArgument), ou si elle devient la constante (son arbre tient, cf solve) : il n'y a
-	 * plus de Box à livrer.
+	 * plus de Box à livrer. v1 seulement : v2-v4 rangent la globale dans un champ, sans Box, et `@` n'y passe plus par
+	 * référence ; une lecture qui n'est pas la constante y lit le champ, qui vaut le littéral.
 	 */
 	private boolean globalBoxStaysHome(Candidate c) {
 		for (var r : c.references) {
@@ -278,7 +284,7 @@ public final class VarInference {
 		var f = userFunction(call);
 		if (f == null) {
 			// Une fonction système reçoit la valeur de ses arguments (cf LeekFunctionCall.passesValueV1)
-			var name = globals ? call.systemFunctionName() : null;
+			var name = globals && v1() ? call.systemFunctionName() : null;
 			if (name != null) {
 				for (int i = 0; i < call.getParameterCount(); i++) {
 					var a = candidateGlobal(call.getParameter(i));
@@ -575,13 +581,13 @@ public final class VarInference {
 			}
 		}
 		for (var f : typed) f.parameterTypesInferred();
-		// v1 : les lectures d'une globale constante dont l'arbre tient sous les types finaux
+		// v1-v4 : les lectures d'une globale constante dont l'arbre tient sous les types finaux
 		for (var c : batch) {
 			if (c.global == null || c.type == null) continue;
-			var literal = c.global.literalV1();
+			var literal = c.global.constantLiteral();
 			for (var r : c.references) {
 				var claim = claims.get(r);
-				if (claim != null && evaluate(claim)) r.setConstantV1(literal);
+				if (claim != null && evaluate(claim)) r.setConstantValue(literal, !v1());
 			}
 		}
 		// Reste ce que lit l'analyse : le type de chaque candidate (cf typeOf, baselineType)
@@ -634,8 +640,8 @@ public final class VarInference {
 	private boolean holds(Candidate c) {
 		if (c.global != null) {
 			// Rien ne la réécrit (isReassigned : affectation, incrément, foreach ; une écriture relevée en plus de sa valeur :
-			// `@x`) et sa Box ne sort pas ; ses lectures typées se décident une à une (cf solve)
-			return c.writes.size() == 1 && !c.global.getGlobalVariable().isReassigned() && globalBoxStaysHome(c);
+			// `@x`) et, en v1, sa Box ne sort pas ; ses lectures typées se décident une à une (cf solve)
+			return c.writes.size() == 1 && !c.global.getGlobalVariable().isReassigned() && (!v1() || globalBoxStaysHome(c));
 		}
 		// Les écritures du corps, après la valeur initiale d'une variable (pas un paramètre : ses arguments)
 		int first = c.parameter >= 0 ? 0 : 1;

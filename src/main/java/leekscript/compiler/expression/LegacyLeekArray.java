@@ -38,6 +38,11 @@ public class LegacyLeekArray extends Expression {
 		return mValues.isEmpty();
 	}
 
+	/** Les valeurs, et pour un tableau clé-valeur les clés et valeurs alternées. */
+	public java.util.List<Expression> getValues() {
+		return mValues;
+	}
+
 	public void setClosingBracket(Token closingBracket) {
 		this.closingBracket = closingBracket;
 		closingBracket.setExpression(this);

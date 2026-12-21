@@ -32,15 +32,20 @@ import leekscript.compiler.Options;
 import leekscript.compiler.VarInference;
 import leekscript.compiler.WordCompiler;
 import leekscript.compiler.exceptions.LeekCompilerException;
+import leekscript.compiler.expression.ConstantFolder;
 import leekscript.compiler.expression.Expression;
+import leekscript.compiler.expression.LeekAnonymousFunction;
+import leekscript.compiler.expression.LeekArray;
 import leekscript.compiler.expression.LeekArrayAccess;
 import leekscript.compiler.expression.LeekExpressionException;
 import leekscript.compiler.expression.LeekFileContent;
+import leekscript.compiler.expression.LeekMap;
 import leekscript.compiler.expression.LeekNumber;
 import leekscript.compiler.expression.LeekObjectAccess;
 import leekscript.compiler.expression.LeekString;
 import leekscript.compiler.expression.LeekVariable;
 import leekscript.compiler.expression.LeekVariable.VariableType;
+import leekscript.compiler.expression.LegacyLeekArray;
 import leekscript.compiler.instruction.ClassDeclarationInstruction;
 import leekscript.compiler.instruction.LeekInstruction;
 import leekscript.compiler.instruction.ModuleScopeInstruction;
@@ -1605,7 +1610,7 @@ public class MainLeekBlock extends AbstractLeekBlock {
 		for (var global : mGlobalesDeclarations) {
 			global.declare(compiler);
 		}
-		if (compiler.getVersion() == 1) registerConstantGlobalsV1(compiler);
+		if (VarInference.constantGlobals(compiler.getVersion())) registerConstantGlobals(compiler);
 		for (var clazz : mUserClassesList) {
 			clazz.preAnalyze(compiler);
 		}
@@ -1616,20 +1621,54 @@ public class MainLeekBlock extends AbstractLeekBlock {
 	}
 
 	/**
-	 * v1 : les globales `global X = <littéral>` qui ouvrent le code principal, précédées seulement de globales dont
-	 * l'initialisation n'exécute aucun code (cf initializesWithoutCodeV1), et dont le nom n'est déclaré qu'une fois :
+	 * v1-v4 : les globales `global X = <littéral>` qui ouvrent le code principal, précédées seulement de globales dont
+	 * l'initialisation n'exécute aucun code (cf initializesWithoutCode), et dont le nom n'est déclaré qu'une fois :
 	 * rien ne peut les lire avant leur initialisation, et
 	 * l'inférence dira si rien ne les réécrit (cf VarInference.global). Relevées avant le preAnalyze des fonctions,
 	 * qui relève leurs lectures.
 	 */
-	private void registerConstantGlobalsV1(WordCompiler compiler) {
+	private void registerConstantGlobals(WordCompiler compiler) {
 		var inference = varInference(compiler);
 		var names = new HashMap<String, Integer>();
 		for (var global : mGlobalesDeclarations) names.merge(global.getName(), 1, Integer::sum);
+		boolean checked = false;
 		for (var instruction : mInstructions) {
-			if (!(instruction instanceof LeekGlobalDeclarationInstruction global) || !global.initializesWithoutCodeV1()) break;
-			if (global.literalV1() != null && global.isPersistent() && (global.getModule() == null || global.getModule().isMain()) && !global.isTyped() && names.get(global.getName()) == 1) inference.global(global);
+			if (!(instruction instanceof LeekGlobalDeclarationInstruction global) || !global.initializesWithoutCode()) break;
+			if (global.constantLiteral() != null && global.isPersistent() && (global.getModule() == null || global.getModule().isMain()) && !global.isTyped() && names.get(global.getName()) == 1) {
+				// Une fois, à la première candidate
+				if (!checked && !staticFieldsRunNoCode()) return;
+				checked = true;
+				inference.global(global);
+			}
 		}
+	}
+
+	/**
+	 * v2-v4 : les champs statiques des classes s'initialisent dans staticInit, avant le code principal ; un initialiseur
+	 * qui exécute du code (`static s = f()`) pourrait lire une globale encore à null. Vrai si aucun n'en exécute.
+	 */
+	private boolean staticFieldsRunNoCode() {
+		for (var clazz : mUserClassesList) {
+			if (clazz.internal) continue;
+			for (var field : clazz.getStaticFields().values()) {
+				if (!buildsWithoutCode(field.getExpression())) return false;
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * Une valeur que l'on construit sans exécuter de code du joueur ni lire de variable : littéral, tableau ou map de telles
+	 * valeurs, fonction anonyme (son corps ne s'exécute pas à la création).
+	 */
+	private static boolean buildsWithoutCode(Expression value) {
+		var e = value == null ? null : value.trim();
+		if (e == null || ConstantFolder.directLiteral(e) != null || e instanceof LeekAnonymousFunction) return true;
+		if (e instanceof LeekMap map) return map.isEmpty();
+		var elements = e instanceof LeekArray a ? a.getValues() : e instanceof LegacyLeekArray l ? l.getValues() : null;
+		if (elements == null) return false;
+		for (var element : elements) if (!buildsWithoutCode(element)) return false;
+		return true;
 	}
 
 	// Une fonction @pure dans le programme, includes et modules compris (ils partagent ce bloc) :

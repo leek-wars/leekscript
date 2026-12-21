@@ -358,6 +358,35 @@ public class TestInference extends TestCommon {
 	}
 
 	@Test
+	public void testConstantGlobals_v2_4() throws Exception {
+		// v2-v4 : une globale littérale jamais réécrite se lit comme sa valeur, sauf si un champ statique exécute du code
+		// avant le code principal (il lirait la globale encore à null)
+		for (int version = 2; version <= 4; version++) {
+			// La condition de la boucle lit la constante (`u_i < (50l * 2l)`), ou le champ de la globale si un champ statique
+			// exécute du code avant le code principal
+			var loop = javaOf("global W = 50 global H = 2 var s = 0 var a = [W] for (var i = 0; i < W * H; i++) { s += i } return [s, a]", version);
+			assertTrue(loop.contains("u_i < (50l * 2l)"), loop);
+			var arrays = javaOf("global W = 50 class C { static D = [1, -1, [2]] static f = x -> x + W } var s = 0 for (var i = 0; i < W * 2; i++) { s += i } return [C.D, s]", version);
+			assertTrue(arrays.contains("u_i < (50l * 2l)"), arrays);
+			var guarded = javaOf("global W = 50 function f(x) { return x + W } class C { static s = f(1) } var s = 0 for (var i = 0; i < W * 2; i++) { s += i } return [C.s, s]", version);
+			assertTrue(!guarded.contains("50l * 2l") && guarded.contains("g_W"), guarded);
+		}
+		section("Globales constantes v2-v4 : mêmes résultats et opérations");
+		code_v2_4("global W = 50 function f(x) { return x + W } class C { static s = f(1) } return [C.s, f(1)]").equals("[1, 51]");
+		code_v2_4("global W = 5 var g = () -> { W = 7 } g() return W * 2").equals("14");
+		code_v2_4("global W = 5 class C { m() { return W * 2 } static sm() { return W + 1 } } return [new C().m(), C.sm()]").equals("[10, 6]");
+		code_v2_4("global W = 50 global H = 2 var s = 0 for (var i = 0; i < W * H; i++) { s += i } return s").equals("4950");
+		code_v2_4("global W = 3 class C { static s = 4 f = W } var a = arrayMap([1, 2], x -> x * W) return [a, new C().f, C.s]").equals("[[3, 6], 3, 4]");
+		code_v2_4("function f() { return W * 2 } var a = f() global W = 5 return [a, f()]").equals("[0, 10]");
+		// Écrite depuis une méthode, un constructeur, une méthode statique, un champ d'instance ; passée à un paramètre `@`
+		code_v2_4("global W = 5 class C { m() { W = 7 } } new C().m() return W * 2").equals("14");
+		code_v2_4("global W = 5 class C { constructor() { W++ } } new C() return W * 2").equals("12");
+		code_v2_4("global W = 5 class C { static sm() { W += 2 } } C.sm() return W * 2").equals("14");
+		code_v2_4("global W = 5 class C { f = W++ } new C() return W * 2").equals("12");
+		code_v2_4("global W = 5 function s(@x) { x = 1 } s(W) var a = [W] return [W * 2, a]").equals("[10, [5]]");
+	}
+
+	@Test
 	public void testVarInference_session() throws Exception {
 		// Console : une variable de session reçoit ses écritures dans les extraits suivants, pas d'inférence
 		for (int version = 4; version <= 5; version++) {
