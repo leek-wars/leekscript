@@ -59,16 +59,20 @@ test {
 }
 
 // Répartition sur plusieurs runners en CI (-PtestShard=<index>/<total>), cf gradle/test-shards.gradle.
-// Poids : secondes d'une classe mesurées sur une exécution complète, pour équilibrer les parts.
+// Poids : secondes d'une classe, suite lancée en série (junit parallel désactivé) le 21/12, pour équilibrer
+// les parts. Une classe absente compte 0,5 s : une nouvelle classe lourde (plusieurs secondes) doit y entrer.
 ext.testShardClasses = 'test.Test*'
 ext.testShardWeights = [
-	'test.TestArray': 87, 'test.TestMap': 78, 'test.TestFunction': 74, 'test.TestObject': 54, 'test.TestInterval': 52,
-	'test.TestOperators': 51, 'test.TestGeneral': 48, 'test.TestClass': 44, 'test.TestBigInt': 43, 'test.TestEdgeCases': 43,
-	'test.TestNumber': 43, 'test.TestNarrowing': 42, 'test.TestLoops': 29, 'test.TestGlobals': 25, 'test.TestString': 23,
-	'test.TestSwitch': 22, 'test.TestConstantFolding': 21, 'test.TestMapStress': 21, 'test.TestMethods': 19,
-	'test.TestNumberSyntax': 17, 'test.TestV5Types': 16, 'test.TestRamInvariantCoverage': 15, 'test.TestOperations': 13,
-	'test.TestFiles': 13, 'test.TestAnnotations': 13, 'test.TestElvis': 12, 'test.TestSet': 12, 'test.TestSystem': 12,
-	'test.TestJSON': 12, 'test.TestSwitchOpt': 11, 'test.TestIf': 11, 'test.TestEuler': 10,
-	'test.TestRegressionOperatorsMath': 10, 'test.TestBoolean': 10, 'test.TestFieldTypeRepro': 10,
+	'test.TestLazyCopy': 71, 'test.TestLegacyArrayDense': 46, 'test.TestOperators': 27, 'test.TestObject': 12,
+	'test.TestArray': 12, 'test.TestNumber': 11, 'test.TestArrayStress': 9, 'test.TestFunction': 8,
+	'test.TestInterval': 6, 'test.TestMap': 6, 'test.TestNarrowing': 5, 'test.TestBigInt': 5,
+	'test.TestClass': 5, 'test.TestSet': 5, 'test.TestOpsGroups': 5, 'test.TestLoops': 5,
+	'test.TestEdgeCases': 5, 'test.TestMapStress': 4, 'test.TestGeneral': 3, 'test.TestConstantFolding': 3,
+	'test.TestAnnotations': 3, 'test.TestFiles': 2, 'test.TestNonStrictTypedArrays': 2, 'test.TestGlobals': 2,
+	'test.TestString': 2, 'test.TestJavaLimits': 2, 'test.TestObjectStress': 2,
+	'test.TestRamInvariantCoverage': 1, 'test.TestNumberSyntax': 1, 'test.TestV5Types': 1,
+	'test.TestSharedFunctions': 1, 'test.TestFastPaths': 1, 'test.TestInference': 1, 'test.TestJSON': 1,
+	'test.TestPrimitiveArray': 1, 'test.TestIf': 1, 'test.TestRegressionOperatorsMath': 1,
+	'test.TestMethods': 1, 'test.TestOperations': 1, 'test.TestIncludeCache': 1, 'test.TestRamCost': 1,
 ]
 apply from: 'gradle/test-shards.gradle'
