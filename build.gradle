@@ -61,11 +61,11 @@ test {
 // Répartition sur plusieurs runners en CI (-PtestShard=<index>/<total>), cf gradle/test-shards.gradle.
 // Poids : secondes d'une classe, suite lancée en série (junit parallel désactivé) le 21/12, pour équilibrer
 // les parts. Une classe absente compte 0,5 s : une nouvelle classe lourde (plusieurs secondes) doit y entrer.
-// TestLegacyArrayDense : un seul test de ~200 s en CI (46 s en série ici), indivisible, gonflé pour avoir sa part
-// presque à lui seul.
+// TestLegacyArrayDense : un seul test, indivisible, ~85 s en CI quand sa part est légère, ~200 s à côté de classes
+// lourdes : poids gonflé (70) pour qu'il ne partage sa part qu'avec des petites classes, TestLazyCopy ailleurs.
 ext.testShardClasses = 'test.Test*'
 ext.testShardWeights = [
-	'test.TestLazyCopy': 71, 'test.TestLegacyArrayDense': 150, 'test.TestOperators': 27, 'test.TestObject': 12,
+	'test.TestLazyCopy': 71, 'test.TestLegacyArrayDense': 70, 'test.TestOperators': 27, 'test.TestObject': 12,
 	'test.TestArray': 12, 'test.TestNumber': 11, 'test.TestArrayStress': 9, 'test.TestFunction': 8,
 	'test.TestInterval': 6, 'test.TestMap': 6, 'test.TestNarrowing': 5, 'test.TestBigInt': 5,
 	'test.TestClass': 5, 'test.TestSet': 5, 'test.TestOpsGroups': 5, 'test.TestLoops': 5,
