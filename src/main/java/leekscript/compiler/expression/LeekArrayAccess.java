@@ -9,6 +9,7 @@ import leekscript.compiler.JavaWriter;
 import leekscript.compiler.Location;
 import leekscript.compiler.NarrowingInfo;
 import leekscript.compiler.Token;
+import leekscript.compiler.VarInference;
 import leekscript.compiler.WordCompiler;
 import leekscript.compiler.AnalyzeError.AnalyzeErrorLevel;
 import leekscript.compiler.bloc.MainLeekBlock;
@@ -350,7 +351,7 @@ public class LeekArrayAccess extends Expression {
 			writer.addCode(LeekVariable.qualifiedField(mainblock, declaredThisField()));
 		} else if (mTabular.getType() instanceof LegacyArrayType) {
 			writer.writeCastReceiver(mainblock, mTabular);
-			writer.addCode("." + indexed("get") + "(");
+			writer.addCode("." + indexed(mainblock, "get") + "(");
 			mCase.writeJavaCode(mainblock, writer, false);
 			writer.addCode(")");
 		} else if (mTabular.getType() instanceof ArrayType || mTabular.getType() instanceof MapType) {
@@ -374,7 +375,7 @@ public class LeekArrayAccess extends Expression {
 				if (parenthesis) writer.addCode("(");
 				writer.addCode("(" + this.type.getJavaName(mainblock.getVersion()) + ") ");
 			}
-			writer.addCode(indexed("get") + "(");
+			writer.addCode(indexed(mainblock, "get") + "(");
 			mTabular.writeJavaCode(mainblock, writer, false);
 			writer.addCode(", ");
 			mCase.writeJavaCode(mainblock, writer, false);
@@ -408,7 +409,7 @@ public class LeekArrayAccess extends Expression {
 		var thisField = declaredThisField();
 		if (thisField != null) return new JExpr.Read(LeekVariable.bytecodeField(mainblock, writer, thisField));
 		if (mTabular.getType() instanceof LegacyArrayType) {
-			return new JExpr.Call(writer.castReceiver(mainblock, mTabular), indexed("get"), List.of(writer.expr(mainblock, mCase)));
+			return new JExpr.Call(writer.castReceiver(mainblock, mTabular), indexed(mainblock, "get"), List.of(writer.expr(mainblock, mCase)));
 		}
 		if (mTabular.getType() instanceof ArrayType || mTabular.getType() instanceof MapType) {
 			JExpr e = new JExpr.Call(writer.castReceiver(mainblock, mTabular), "get", List.of(writer.expr(mainblock, mCase)));
@@ -418,7 +419,7 @@ public class LeekArrayAccess extends Expression {
 			}
 			return e;
 		}
-		JExpr e = JExpr.call(indexed("get"), writer.expr(mainblock, mTabular), writer.expr(mainblock, mCase), writer.classVariable(mainblock));
+		JExpr e = JExpr.call(indexed(mainblock, "get"), writer.expr(mainblock, mTabular), writer.expr(mainblock, mCase), writer.classVariable(mainblock));
 		if (this.type != Type.ANY) e = new JExpr.Cast(writer.javaClass(this.type), e);
 		return e;
 	}
@@ -483,7 +484,7 @@ public class LeekArrayAccess extends Expression {
 			if (mainblock.isStrict()) {
 				writer.addCode("put(");
 			} else {
-				writer.addCode("putv4(");
+				writer.addCode(indexed(mainblock, "putv4") + "(");
 			}
 			mTabular.writeJavaCode(mainblock, writer, false);
 			writer.addCode(", ");
@@ -527,11 +528,16 @@ public class LeekArrayAccess extends Expression {
 	}
 
 	/**
-	 * `get` ou `put`, `getLong` ou `putLong` (AI, LegacyArrayLeekValue) quand l'indice est une variable v1 entière
-	 * rangée sans Box (un `long` Java) : ils s'en servent sans l'emballer.
+	 * `get`, `put` ou `putv4`, suffixé de `Long` (AI, LegacyArrayLeekValue) quand l'indice est un `long` Java : ils s'en
+	 * servent sans l'emballer. v1 : une variable entière rangée sans Box ; v2-v4 non strict : toute expression entière
+	 * dont le Java est primitif (coupé avec l'inférence, cf VarInference.enabledIn).
 	 */
-	private String indexed(String method) {
-		return LeekVariable.isUnboxedV1(mCase) && mCase.getType() == Type.INT ? method + "Long" : method;
+	private String indexed(MainLeekBlock mainblock, String method) {
+		if (mCase.getType() != Type.INT) return method;
+		int version = mainblock.getVersion();
+		boolean primitive = version == 1 ? LeekVariable.isUnboxedV1(mCase)
+			: VarInference.beforeV5(version) && VarInference.enabledIn(version, mainblock.isStrict()) && JavaWriter.writesPrimitive(mCase);
+		return primitive ? method + "Long" : method;
 	}
 
 	@Override
@@ -547,7 +553,7 @@ public class LeekArrayAccess extends Expression {
 		} else if (mTabular.getType() instanceof MapType mt) {
 			e = new JExpr.Call(writer.castReceiver(mainblock, mTabular), "set", List.of(writer.expr(mainblock, mCase), writer.coercedElement(mainblock, mt.element(), expr)));
 		} else {
-			e = JExpr.call(indexed("put"), writer.expr(mainblock, mTabular), writer.expr(mainblock, mCase), writer.expr(mainblock, expr), writer.classVariable(mainblock));
+			e = JExpr.call(indexed(mainblock, "put"), writer.expr(mainblock, mTabular), writer.expr(mainblock, mCase), writer.expr(mainblock, expr), writer.classVariable(mainblock));
 		}
 		if (expr.getType() != Type.ANY) e = new JExpr.Cast(writer.javaClass(expr.getType()), e);
 		return e;
@@ -565,7 +571,7 @@ public class LeekArrayAccess extends Expression {
 		} else if (mTabular.getType() instanceof MapType mt) {
 			e = new JExpr.Call(writer.castReceiver(mainblock, mTabular), "set", List.of(writer.element(mainblock, mt.key(), mCase), writer.coercedElement(mainblock, mt.element(), expr)));
 		} else {
-			e = JExpr.call(mainblock.isStrict() ? "put" : "putv4", writer.expr(mainblock, mTabular), writer.expr(mainblock, mCase), writer.expr(mainblock, expr), writer.classVariable(mainblock));
+			e = JExpr.call(mainblock.isStrict() ? "put" : indexed(mainblock, "putv4"), writer.expr(mainblock, mTabular), writer.expr(mainblock, mCase), writer.expr(mainblock, expr), writer.classVariable(mainblock));
 		}
 		if (castType != Type.ANY && mainblock.isStrict()) {
 			e = new JExpr.Cast(writer.javaClass(castType), e);
@@ -676,7 +682,7 @@ public class LeekArrayAccess extends Expression {
 			writer.writeCoercedElement(mainblock, mt.element(), expr);
 			writer.addCode(")");
 		} else {
-			writer.addCode(indexed("put") + "(");
+			writer.addCode(indexed(mainblock, "put") + "(");
 			mTabular.writeJavaCode(mainblock, writer, false);
 			writer.addCode(", ");
 			mCase.writeJavaCode(mainblock, writer, false);

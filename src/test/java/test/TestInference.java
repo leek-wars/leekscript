@@ -325,6 +325,39 @@ public class TestInference extends TestCommon {
 	}
 
 	@Test
+	public void testVarInference_parametersAndIndices_v2_4() throws Exception {
+		// v2-v4 : un paramètre que tous les appels remplissent d'un entier exact est typé, comme en v1 ; un indice entier
+		// primitif part sans être emballé (AI.getLong, AI.putv4Long)
+		for (int version = 2; version <= 4; version++) {
+			var sieve = javaOf("function f(n) { var t = [] for (var k = 0; k <= n; k++) { push(t, true) } for (var i = 2; i * i <= n; i++) { if (t[i]) { for (var j = i * i; j <= n; j += i) { t[j] = false } } } return t } return f(100)", version);
+			assertTrue(sieve.contains("f_f(long p_n)") && sieve.contains("long u_j = ") && sieve.contains("getLong(") && sieve.contains("putv4Long("), sieve);
+			// Fonction lue comme valeur, arguments de genres différents : paramètre dynamique
+			var value = javaOf("function g(a) { return a + 1 } var h = g return [g(1), h(2)]", version);
+			assertTrue(value.contains("f_g(Object p_a)"), value);
+			var mixed = javaOf("function g(a) { return a + 1 } return [g(1), g(1.5)]", version);
+			assertTrue(mixed.contains("f_g(Object p_a)"), mixed);
+		}
+		// Strict v4, v5 non strict : ni paramètre typé ni indice non emballé
+		var code = "function f(n) { var t = [0, 1] var i = 1 t[i] = n return t[i] + n } return f(1)";
+		var file = new leekscript.compiler.AIFile("<inference>", code, 0, 4, -1, true);
+		file.setRootClass("AI");
+		file.setJavaClass("AI_inference");
+		var strict = new leekscript.compiler.IACompiler().compile(file, new leekscript.compiler.Options(4, true, false, true, null, true), true).getJavaCode();
+		assertTrue(!strict.contains("Long(") && !strict.contains("long p_n"), strict);
+		var v5 = javaOf(code, 5);
+		assertTrue(!v5.contains("Long(") && v5.contains("f_f(Object p_n)"), v5);
+		section("Paramètres typés et indices non emballés v2-v4 : mêmes résultats, opérations et erreurs");
+		code_v2_3("var t = [1, 2, 3] var i = 4294967297 t[i] = 9 return [t, t[i], t[i - 4294967296]]").equals("[[0 : 1, 1 : 2, 2 : 3, 4294967297 : 9], 9, 2]");
+		code_v4("var t = [1, 2, 3] var i = 4294967297 t[i] = 9 return [t, t[i], t[i - 4294967296]]").equals("[[1, 9, 3], null, 9]");
+		code_v2_3("var t = [1, 2, 3] var r = [] for (var i = -4; i < 5; i++) { push(r, t[i]) t[i] = i * 10 } return [r, t]").equals("[[null, null, null, null, 1, 2, 3, null, null], [0 : 0, 1 : 10, 2 : 20, -4 : -40, -3 : -30, -2 : -20, -1 : -10, 3 : 30, 4 : 40]]");
+		code_v4("var t = [1, 2, 3] var r = [] for (var i = -4; i < 5; i++) { push(r, t[i]) t[i] = i * 10 } return [r, t]").equals("[[null, 1, 2, 3, -30, -20, -10, null, null], [0, 10, 20]]");
+		code_v2_4("function f(n, p) { var t = [] for (var k = 0; k <= n; k++) { push(t, k * p) } var s = 0 for (var i = 0; i * i <= n; i++) { s += t[i] } return [s, t[n], t[n + 1]] } return [f(10, 2), f(0, 3)]").equals("[[12, 20, null], [0, 0, null]]");
+		code_v2_4("function q(lo, hi) { if (lo >= hi) return lo return q(lo + 1, hi) + (lo + hi) \\ 2 } return [q(0, 10), q(5, 5)]").equals("[80, 5]");
+		code_v2_4("var m = [1: 'a', 5: 'b'] var s = 'xyz' var r = [] for (var i = 0; i < 6; i++) { push(r, m[i]) push(r, s[i % 3]) } m[7] = 'c' return [r, m]").equals("[[null, \"x\", \"a\", \"y\", null, \"z\", null, \"x\", null, \"y\", \"b\", \"z\"], [1 : \"a\", 5 : \"b\", 7 : \"c\"]]");
+		code_v2_4("function f(x) { x = x * 2 x++ return x } return [f(3), f(-1), f(9223372036854775807)]").equals("[7, -1, -1]");
+	}
+
+	@Test
 	public void testVarInference_session() throws Exception {
 		// Console : une variable de session reçoit ses écritures dans les extraits suivants, pas d'inférence
 		for (int version = 4; version <= 5; version++) {

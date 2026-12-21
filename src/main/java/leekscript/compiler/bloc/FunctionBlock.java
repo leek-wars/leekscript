@@ -201,7 +201,7 @@ public class FunctionBlock extends AbstractLeekBlock implements Annotatable, Tes
 		return variants == null ? java.util.Collections.emptyList() : variants.values();
 	}
 
-	/** v1 : des paramètres ont reçu leur type de l'inférence (cf VarInference.parameter, setParameterType), avant l'analyse des appels. */
+	/** v1-v4 : des paramètres ont reçu leur type de l'inférence (cf VarInference.parameter, setParameterType), avant l'analyse des appels. */
 	public void parameterTypesInferred() {
 		buildVersions();
 	}
@@ -610,12 +610,10 @@ public class FunctionBlock extends AbstractLeekBlock implements Annotatable, Tes
 				value.preAnalyze(compiler);
 			}
 		}
-		// v1 : un paramètre sans type écrit, ni `@`, ni valeur par défaut peut être typé par ses arguments (cf VarInference.parameter)
-		if (compiler.getVersion() == 1) {
-			var inference = compiler.getMainBlock().varInference(compiler);
-			for (int i = 0; i < mParameters.size(); i++) {
-				if (!mReferences.get(i) && mParametersTypes.get(i) == null && defaultValues.get(i) == null) inference.parameter(mParameterDeclarations.get(i), this, i);
-			}
+		// v1-v4 : un paramètre sans type écrit, ni `@`, ni valeur par défaut peut être typé par ses arguments (cf VarInference.parameter)
+		var inference = compiler.getMainBlock().varInference(compiler);
+		for (int i = 0; i < mParameters.size(); i++) {
+			if (!mReferences.get(i) && mParametersTypes.get(i) == null && defaultValues.get(i) == null) inference.parameter(mParameterDeclarations.get(i), this, i);
 		}
 		super.preAnalyze(compiler);
 		compiler.setCurrentFunction(initialFunction);

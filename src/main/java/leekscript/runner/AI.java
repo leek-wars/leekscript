@@ -3296,6 +3296,16 @@ public abstract class AI {
 		addSystemLog(AILog.ERROR, Error.UNKNOWN_FIELD, new Object[] { object, field });
 		return null;
 	}
+	/**
+	 * v2-v4 : `t[i] = v` avec un indice entier Java (cf LeekArrayAccess.indexed) : écrit sans emballer l'indice ;
+	 * le reste comme putv4(Object, Object, …). Un nom à part, comme putLong.
+	 */
+	public Object putv4Long(Object array, long key, Object value, ClassLeekValue fromClass) throws LeekRunException {
+		if (array instanceof ArrayLeekValue a) return a.putv4At(key, value);
+		if (array instanceof LegacyArrayLeekValue a) return a.putLong(key, value);
+		return putv4(array, (Object) key, value, fromClass);
+	}
+
 	public Object putv4(Object array, Object key, Object value, ClassLeekValue fromClass) throws LeekRunException {
 		if (array instanceof ArrayLeekValue a) return a.putv4(key, value);
 		if (array instanceof LegacyArrayLeekValue a) return a.put(key, value);
@@ -4612,10 +4622,11 @@ public abstract class AI {
 	}
 
 	/**
-	 * v1 : `t[i]` avec `i` une variable entière sans Box (cf LeekArrayAccess.indexed) : un tableau v1-v3 la
-	 * cherche sans emballer l'indice ; le reste comme get(Object, Object, …). Un nom à part, comme putLong.
+	 * `t[i]` avec un indice entier Java (cf LeekArrayAccess.indexed) : un tableau le cherche sans l'emballer ; le
+	 * reste comme get(Object, Object, …). Un nom à part, comme putLong.
 	 */
 	public Object getLong(Object value, long index, ClassLeekValue fromClass) throws LeekRunException {
+		if (value instanceof ArrayLeekValue array) return array.getAt(this, index);
 		if (value instanceof LegacyArrayLeekValue array) return array.getLong(index);
 		return get(value, (Object) index, fromClass);
 	}

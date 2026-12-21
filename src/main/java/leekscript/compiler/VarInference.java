@@ -91,7 +91,7 @@ public final class VarInference {
 
 		// v1 : globale jamais réécrite, ses lectures écrites comme sa valeur (cf global) ; declaration est alors null
 		LeekGlobalDeclarationInstruction global;
-		// v1 : paramètre `parameter` (≥ 0) de `function`, typé par les arguments de tous ses appels (cf parameter)
+		// v1-v4 : paramètre `parameter` (≥ 0) de `function`, typé par les arguments de tous ses appels (cf parameter)
 		FunctionBlock function;
 		int parameter = -1;
 		List<Expression> arguments;
@@ -135,7 +135,7 @@ public final class VarInference {
 	private final IdentityHashMap<LeekVariable, Claim> claims = new IdentityHashMap<>();
 	// Cibles d'une affectation dont la valeur est jetée (instruction seule, `for`)
 	private final Set<LeekVariable> statementTargets = Collections.newSetFromMap(new IdentityHashMap<>());
-	// v1 : les appels directs de chaque fonction utilisateur, et le nombre de fois où son nom est lu (appels
+	// v1-v4 : les appels directs de chaque fonction utilisateur, et le nombre de fois où son nom est lu (appels
 	// compris) : une fonction lue ailleurs que pour l'appeler est une valeur, ses paramètres restent dynamiques
 	private final IdentityHashMap<FunctionBlock, List<LeekFunctionCall>> calls = new IdentityHashMap<>();
 	private final IdentityHashMap<FunctionBlock, Integer> functionReads = new IdentityHashMap<>();
@@ -151,6 +151,16 @@ public final class VarInference {
 	/** v1 : `/` et `%` y rendent null quand le diviseur vaut zéro : exacts seulement devant un diviseur non nul (cf nonZero). */
 	private boolean v1() {
 		return main.getVersion() <= 1;
+	}
+
+	/** v1 à v4 : paramètres typés par leurs arguments (cf parameter). La v5 infère le type de retour et crée des variantes. */
+	private boolean parameters() {
+		return beforeV5(main.getVersion());
+	}
+
+	/** Versions où l'inférence type les paramètres par leurs arguments et où un indice entier part sans être emballé (cf LeekArrayAccess.indexed). */
+	public static boolean beforeV5(int version) {
+		return !LanguageFeature.PARAMETER_TYPE_INFERENCE.enabledIn(version);
 	}
 
 	/**
@@ -186,13 +196,13 @@ public final class VarInference {
 	}
 
 	/**
-	 * v1 : le paramètre `index` de la fonction nommée `function`, sans type écrit, ni `@`, ni valeur par défaut.
+	 * v1-v4 : le paramètre `index` de la fonction nommée `function`, sans type écrit, ni `@`, ni valeur par défaut.
 	 * Il prend un type si chaque appel lui passe une valeur exacte de ce type (cf parameterType) : comme une
 	 * `var` dont chaque argument serait une écriture initiale. Sa fonction l'écrit alors comme un paramètre typé
 	 * (cf FunctionBlock.setParameterType) et ses appels lui passent la valeur convertie.
 	 */
 	public void parameter(LeekVariableDeclarationInstruction declaration, FunctionBlock function, int index) {
-		if (!active() || !v1() || candidates.containsKey(declaration)) return;
+		if (!active() || !parameters() || candidates.containsKey(declaration)) return;
 		var c = new Candidate(declaration);
 		c.function = function;
 		c.parameter = index;
@@ -253,18 +263,18 @@ public final class VarInference {
 		return name != null && main.getUserFunction(name) == null && !main.isRedefinedFunction(name);
 	}
 
-	/** v1 : le nom d'une fonction utilisateur lu (pour l'appeler ou comme valeur). */
+	/** v1-v4 : le nom d'une fonction utilisateur lu (pour l'appeler ou comme valeur). */
 	public void functionRead(FunctionBlock function) {
-		if (active() && v1() && function != null) functionReads.merge(function, 1, Integer::sum);
+		if (active() && parameters() && function != null) functionReads.merge(function, 1, Integer::sum);
 	}
 
 	/**
-	 * v1 : un appel direct de fonction utilisateur. Ses arguments sont relevés : un argument part dans un
+	 * v1-v4 : un appel direct de fonction utilisateur. Ses arguments sont relevés : un argument part dans un
 	 * paramètre non typé (comme pour un appel en instruction, cf claimValue) ou dans un paramètre typé par
 	 * l'inférence, qui reçoit la même valeur.
 	 */
 	public void call(LeekFunctionCall call) {
-		if (!active() || !v1()) return;
+		if (!active() || !parameters()) return;
 		var f = userFunction(call);
 		if (f == null) {
 			// Une fonction système reçoit la valeur de ses arguments (cf LeekFunctionCall.passesValueV1)
@@ -511,7 +521,7 @@ public final class VarInference {
 				c.type = exactType(c.writes.get(0));
 			}
 		}
-		// v1 : un paramètre prend le type de son premier argument, qui peut lire une variable ou un paramètre
+		// v1-v4 : un paramètre prend le type de son premier argument, qui peut lire une variable ou un paramètre
 		// relevé après lui, et une variable la valeur d'un paramètre : jusqu'à stabilité (un type ne fait que
 		// passer de null à connu, exactType rendant null dès qu'il lit un null)
 		for (boolean changed = parameters; changed; ) {
@@ -556,7 +566,7 @@ public final class VarInference {
 				}
 			}
 		}
-		// v1 : les paramètres typés le sont dans leur fonction, avant l'analyse des appels
+		// v1-v4 : les paramètres typés le sont dans leur fonction, avant l'analyse des appels
 		var typed = new java.util.LinkedHashSet<FunctionBlock>();
 		for (var c : batch) {
 			if (c.parameter >= 0 && c.type != null) {
@@ -753,7 +763,7 @@ public final class VarInference {
 	}
 
 	/**
-	 * v1 : le type de départ du paramètre `c` (cf argumentsType), null s'il ne peut pas être typé : la fonction doit
+	 * v1-v4 : le type de départ du paramètre `c` (cf argumentsType), null s'il ne peut pas être typé : la fonction doit
 	 * n'être lue que pour être appelée directement, avec tous ses arguments, et l'argument ne pas pouvoir être lu en
 	 * retard (cf argumentReadLate). Remplit c.arguments.
 	 */
@@ -790,7 +800,8 @@ public final class VarInference {
 	 * v1 : une variable passée nue à un paramètre non typé y part par sa Box, que l'appelé lit après tous les
 	 * arguments (cf LeekFunctionCall.argumentByValueV1) ; un paramètre typé reçoit sa valeur à sa place dans
 	 * l'ordre. Les deux ne diffèrent que si un argument suivant peut la changer : par une écriture, ou par un
-	 * appel, une fonction anonyme ou une référence `@`, qui peuvent toucher à la variable autrement.
+	 * appel, une fonction anonyme ou une référence `@`, qui peuvent toucher à la variable autrement. (v2-v4 passent
+	 * la valeur dans l'ordre, typée ou non : le refus y est seulement prudent.)
 	 */
 	private static boolean argumentReadLate(LeekFunctionCall call, int index) {
 		if (!(call.getParameter(index).trim() instanceof LeekVariable v) || v.getDeclaration() == null) return false;

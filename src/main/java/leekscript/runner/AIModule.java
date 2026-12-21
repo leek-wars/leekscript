@@ -1095,6 +1095,10 @@ public abstract class AIModule {
 		return ai.putv4(a0, a1, a2, a3);
 	}
 
+	public final java.lang.Object putv4Long(java.lang.Object a0, long a1, java.lang.Object a2, leekscript.runner.values.ClassLeekValue a3) throws leekscript.runner.LeekRunException {
+		return ai.putv4Long(a0, a1, a2, a3);
+	}
+
 	public final leekscript.runner.values.ArrayLeekValue range(java.lang.Object a0, java.lang.Object a1, java.lang.Object a2) throws leekscript.runner.LeekRunException {
 		return ai.range(a0, a1, a2);
 	}

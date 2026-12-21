@@ -236,7 +236,17 @@ public class ArrayLeekValue extends ArrayList<Object> implements GenericArrayLee
 
 	public Object putv4(Object keyValue, Object value) throws LeekRunException {
 		ai.opsNoCheck(ArrayLeekValue.WRITE_OPERATIONS);
-		int i = boundedIndex(ai, keyValue);
+		return storeAt(boundedIndex(ai, keyValue), value);
+	}
+
+	/** putv4 d'un indice entier (cf AI.putv4Long) : même comptage, mêmes bornes, sans emballer l'indice. */
+	public Object putv4At(long key, Object value) throws LeekRunException {
+		ai.opsNoCheck(ArrayLeekValue.WRITE_OPERATIONS);
+		return storeAt(boundedIndex(ai, (int) key), value);
+	}
+
+	/** putv4, l'indice borné (cf boundedIndex) : rien hors bornes. */
+	private Object storeAt(int i, Object value) {
 		if (i < 0) return null;
 		set(i, value);
 		return value;
@@ -505,7 +515,17 @@ public class ArrayLeekValue extends ArrayList<Object> implements GenericArrayLee
 	 */
 	public Object get(AI ai, Object key) throws LeekRunException {
 		ai.opsNoCheck(ArrayLeekValue.READ_OPERATIONS);
-		var i = ai.longint(key);
+		return boundedGet(ai, ai.longint(key));
+	}
+
+	/** get(AI, Object) d'un indice entier (cf AI.getLong) : même comptage, mêmes bornes, sans emballer l'indice. */
+	public Object getAt(AI ai, long i) throws LeekRunException {
+		ai.opsNoCheck(ArrayLeekValue.READ_OPERATIONS);
+		return boundedGet(ai, i);
+	}
+
+	/** La case `i` (négatif : depuis la fin), null et une erreur hors bornes ; sans opération. */
+	private Object boundedGet(AI ai, long i) throws LeekRunException {
 		if (i < 0) i += size();
 		if (i < 0 || i >= size()) {
 			wrongIndexError(ai, i);
@@ -536,7 +556,10 @@ public class ArrayLeekValue extends ArrayList<Object> implements GenericArrayLee
 	 * une erreur si l'index est hors-bornes ; sinon retourne l'index valide.
 	 */
 	private int boundedIndex(AI ai, Object key) throws LeekRunException {
-		int i = (int) ai.integer(key);
+		return boundedIndex(ai, (int) ai.integer(key));
+	}
+
+	private int boundedIndex(AI ai, int i) throws LeekRunException {
 		if (i < 0) i += size();
 		if (i < 0 || i >= size()) {
 			wrongIndexError(ai, i);
