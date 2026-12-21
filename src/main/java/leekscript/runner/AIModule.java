@@ -931,6 +931,10 @@ public abstract class AIModule {
 		return ai.operations();
 	}
 
+	public final long operationsLeft() {
+		return ai.operationsLeft();
+	}
+
 	public final boolean operatorIn(java.lang.Object a0, java.lang.Object a1) throws leekscript.runner.LeekRunException {
 		return ai.operatorIn(a0, a1);
 	}
@@ -1097,6 +1101,10 @@ public abstract class AIModule {
 
 	public final java.lang.Object putv4Long(java.lang.Object a0, long a1, java.lang.Object a2, leekscript.runner.values.ClassLeekValue a3) throws leekscript.runner.LeekRunException {
 		return ai.putv4Long(a0, a1, a2, a3);
+	}
+
+	public final long ramLeft() {
+		return ai.ramLeft();
 	}
 
 	public final leekscript.runner.values.ArrayLeekValue range(java.lang.Object a0, java.lang.Object a1, java.lang.Object a2) throws leekscript.runner.LeekRunException {
@@ -1421,6 +1429,10 @@ public abstract class AIModule {
 
 	public final leekscript.runner.values.SetLeekValue toSetOrNull(int a0, java.lang.Object a1) throws leekscript.runner.LeekRunException {
 		return ai.toSetOrNull(a0, a1);
+	}
+
+	public final leekscript.runner.AI.RamUsage transferRAM(leekscript.runner.AI.RamUsage a0, java.lang.Object a1, int a2) {
+		return ai.transferRAM(a0, a1, a2);
 	}
 
 	public static java.lang.String userClassName(java.lang.Class<?> a0) {

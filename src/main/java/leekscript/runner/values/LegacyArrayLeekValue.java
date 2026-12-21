@@ -27,6 +27,26 @@ public class LegacyArrayLeekValue implements Iterable<Entry<Object, Object>>, Ge
 	public final static int ARRAY_CELL_ACCESS_OPERATIONS = 2;
 	public final static int ARRAY_CELL_CREATE_OPERATIONS = 2; // + sqrt(size) / 5
 
+	/** Opérations vérifiées de LeekOperations.clone d'un tableau de n cases, avant le constructeur de copie. */
+	public static int copyOperations(int n) {
+		return 1 + n * ARRAY_CELL_CREATE_OPERATIONS;
+	}
+
+	/** Opérations (sans vérification) de la création d'une case quand le tableau compte size cases avec elle. */
+	private static int createOperations(int size) {
+		return ARRAY_CELL_CREATE_OPERATIONS + (int) Math.sqrt(size) / 3;
+	}
+
+	/** Capacité posée par initTable(n) : puissance de 2, getIndex masque les bits de poids faible. */
+	private static int tableCapacity(int n) {
+		return Integer.highestOneBit(Math.max(START_CAPACITY, n) - 1) << 1;
+	}
+
+	/** Opérations (sans vérification) de initTable(n). */
+	private static int initTableOperations(int n) {
+		return Math.max(START_CAPACITY, n) / 5;
+	}
+
 	// Coûts en cases de RAM (8 octets) : le tableau vide (l'objet et son RamUsage), puis chaque
 	// élément (Element, Box, valeur, place dans la table de hachage)
 	private final static int BASE_RAM = 6;
@@ -480,7 +500,183 @@ public class LegacyArrayLeekValue implements Iterable<Entry<Object, Object>>, Ge
 			var b = dBoxes[i];
 			if (b != null) return b.mValue;
 		}
-		return dVals[i];
+		var v = dVals[i];
+		return dLazy && v instanceof Snap s ? realize(i, s) : v;
+	}
+
+	/*
+	 * Copie paresseuse (v1) : une copie profonde v1 recopie tous les sous-tableaux. Elle naît ici dense, ses
+	 * sous-tableaux restant des Snap (instantanés immuables) tant que personne ne les lit. Elle compte d'un coup les
+	 * opérations et la RAM de la copie d'origine, et seulement quand celle-ci n'aurait pu lever aucune limite (cf
+	 * lazyCopy) ; son RamUsage porte la RAM de tout son sous-arbre virtuel, qu'elle cède à chaque sous-tableau réalisé.
+	 */
+
+	/** false : toute copie v1 passe par le constructeur de copie d'origine. */
+	public static final boolean LAZY_COPY = true;
+	/** Au-delà, la copie d'origine (un cycle par référence la fait déborder de la pile : on la laisse faire). */
+	private static final int FREEZE_MAX_DEPTH = 256;
+
+	/** Né d'un instantané : seules ses cases peuvent être des Snap (les autres tableaux ne testent pas leurs valeurs). */
+	private boolean dLazy;
+
+	/** Instantané immuable d'un tableau dense v1 : valeurs, sous-tableaux en Snap, coût de sa copie d'origine. */
+	static final class Snap {
+		final Object[] vals;
+		final long ops;
+		final long ram;
+		/** Repris tel quel dans un autre instantané : vals est vu de deux tableaux, la réalisation le copie. */
+		boolean shared;
+
+		Snap(Object[] vals, long ops, long ram) {
+			this.vals = vals;
+			this.ops = ops;
+			this.ram = ram;
+		}
+	}
+
+	/**
+	 * Copie profonde v1 (LeekOperations.cloneV1), paresseuse, ou null : tableau non gelable (mode table, valeur
+	 * copiée autrement qu'à l'identique, trop profond ou cyclique), ou une limite d'opérations ou de RAM pourrait
+	 * tomber pendant la copie. La copie d'origine la fait alors, et lève au même endroit que d'habitude.
+	 */
+	public LegacyArrayLeekValue lazyCopy(AI ai) throws LeekRunException {
+		if (!LAZY_COPY) return null;
+		Snap s;
+		try {
+			s = new Freezer(ai.operationsLeft(), ai.ramLeft()).freeze(this, 0);
+		} catch (StackOverflowError e) {
+			return null; // la copie d'origine débordera de la pile depuis le même cadre
+		}
+		if (s == null) return null;
+		// Le Freezer a vérifié s.ops < operationsLeft() (< 2^31 tant qu'on compte) et s.ram <= ramLeft() : rien ne lève
+		ai.opsNoCheck((int) Math.min(s.ops, Integer.MAX_VALUE));
+		return new LegacyArrayLeekValue(ai, s.vals, (int) s.ram, null); // Snap neuf, vu de personne d'autre
+	}
+
+	/**
+	 * Construit l'instantané d'un tableau et le coût de sa copie d'origine. Pour un tableau dense de n cases :
+	 * copyOperations(n) de cloneSlow, allocateRAM(BASE_RAM), initTable(n) si n > 0, puis par case k = 1..n la copie
+	 * de sa valeur, set (ARRAY_CELL_ACCESS_OPERATIONS), denseInsert (increaseRAM(ELEMENT_RAM), ops(1) de la Box,
+	 * createOperations(k)). S'arrête dès que le coût dépasse ce que l'IA peut encore compter : la copie d'origine
+	 * lèvera, et un tableau qui partage ses sous-tableaux par référence ne fait pas parcourir un arbre exponentiel.
+	 */
+	private static final class Freezer {
+		private long opsLeft;
+		private long ramLeft;
+
+		Freezer(long opsLeft, long ramLeft) {
+			this.opsLeft = opsLeft;
+			this.ramLeft = ramLeft;
+		}
+
+		/** false si le budget est dépassé. */
+		private boolean charge(long ops, long ram) {
+			opsLeft -= ops;
+			ramLeft -= ram;
+			return opsLeft > 0 && ramLeft >= 0;
+		}
+
+		Snap freeze(LegacyArrayLeekValue a, int depth) {
+			var src = a.dVals;
+			if (src == null || depth > FREEZE_MAX_DEPTH) return null;
+			int n = a.dLen;
+			long ops = copyOperations(n) + (n > 0 ? initTableOperations(n) : 0) + cellsOperations(n);
+			long ram = BASE_RAM + (long) ELEMENT_RAM * n;
+			if (!charge(ops, ram)) return null;
+			var boxes = a.dBoxes;
+			var vals = new Object[n];
+			for (int i = 0; i < n; i++) {
+				Object v = src[i];
+				if (boxes != null) {
+					var b = boxes[i];
+					if (b != null) v = b.mValue;
+				}
+				if (v instanceof LegacyArrayLeekValue sub) {
+					var c = freeze(sub, depth + 1);
+					if (c == null) return null;
+					ops += c.ops;
+					ram += c.ram;
+					v = c;
+				} else if (v instanceof Snap c) {
+					if (!charge(c.ops, c.ram)) return null;
+					c.shared = true;
+					ops += c.ops;
+					ram += c.ram;
+				} else if (!(v == null || v instanceof Number || v instanceof Boolean || v instanceof String
+						|| v instanceof FunctionLeekValue)) {
+					return null; // copiée autrement que telle quelle (Box, tableau v4, map, objet…) : pas en v1
+				}
+				vals[i] = v;
+			}
+			return new Snap(vals, ops, ram);
+		}
+	}
+
+	/** Opérations par case de la copie d'origine (set puis denseInsert), cumulées pour k = 1..n. */
+	private static long cellsOperations(int n) {
+		if (n < CELLS_OPERATIONS.length) return CELLS_OPERATIONS[n];
+		long ops = CELLS_OPERATIONS[CELLS_OPERATIONS.length - 1];
+		for (int k = CELLS_OPERATIONS.length; k <= n; k++) ops += cellOperations(k);
+		return ops;
+	}
+
+	private static int cellOperations(int k) {
+		return ARRAY_CELL_ACCESS_OPERATIONS + 1 + createOperations(k);
+	}
+
+	private static final long[] CELLS_OPERATIONS = new long[4096];
+	static {
+		for (int k = 1; k < CELLS_OPERATIONS.length; k++) CELLS_OPERATIONS[k] = CELLS_OPERATIONS[k - 1] + cellOperations(k);
+	}
+
+	/**
+	 * L'état où la copie d'origine laisse un tableau de vals.length cases : dense, sans Box, clés 0..n-1, capacité de
+	 * initTable(n). Sa RAM (tout le sous-arbre) est comptée à neuf (from null : lazyCopy) ou prise à from (réalisation).
+	 */
+	private LegacyArrayLeekValue(AI ai, Object[] vals, int ram, RamUsage from) throws LeekRunException {
+		this.ai = ai;
+		this.ram = from == null ? ai.allocateRAM(this, ram) : ai.transferRAM(from, this, ram);
+		int n = vals.length;
+		if (n > 0) {
+			capacity = tableCapacity(n);
+			dVals = vals;
+			dLazy = true;
+		}
+		dLen = n;
+		mSize = n;
+		mIndex = n;
+	}
+
+	/** La case i, un sous-tableau virtuel, devient un vrai tableau (paresseux à son tour). */
+	private LegacyArrayLeekValue realize(int i, Snap s) {
+		try {
+			var vals = s.vals;
+			if (s.shared) { // vals reste aussi à l'autre tableau : on le copie, ses sous-tableaux virtuels sont vus deux fois
+				vals = vals.clone();
+				for (var v : vals) if (v instanceof Snap c) c.shared = true;
+			}
+			var child = new LegacyArrayLeekValue(ai, vals, (int) s.ram, ram);
+			dVals[i] = child;
+			return child;
+		} catch (LeekRunException e) {
+			throw new IllegalStateException(e); // transferRAM ne lève rien
+		}
+	}
+
+	/** Toutes les cases virtuelles réalisées (avant un code qui lit dVals directement). */
+	private void realizeAll() {
+		if (!dLazy) return;
+		for (int i = 0; i < dLen; i++) {
+			if (dVals[i] instanceof Snap s) realize(i, s);
+		}
+	}
+
+	/**
+	 * La case i va être écrasée : un sous-tableau virtuel qu'elle portait devient inaccessible. Sa RAM est rendue au
+	 * prochain GC, comme celle de la copie d'origine qui ne serait plus référencée.
+	 */
+	private void dropCell(int i) {
+		if (dLazy && dVals[i] instanceof Snap s) ai.transferRAM(ram, new Object(), (int) s.ram);
 	}
 
 	/** Element.value.set(value) d'une case existante. */
@@ -492,7 +688,9 @@ public class LegacyArrayLeekValue implements Iterable<Entry<Object, Object>>, Ge
 				return;
 			}
 		}
-		dVals[i] = Box.setValue(ai, value);
+		value = Box.setValue(ai, value);
+		dropCell(i);
+		dVals[i] = value;
 	}
 
 	/** Element.value.setRef(value) d'une case existante. */
@@ -504,7 +702,9 @@ public class LegacyArrayLeekValue implements Iterable<Entry<Object, Object>>, Ge
 				return;
 			}
 		}
-		dVals[i] = Box.refValue(value);
+		value = Box.refValue(value);
+		dropCell(i);
+		dVals[i] = value;
 	}
 
 	/** La Box de la case, créée à la demande (son opération a été comptée à la création de la case). */
@@ -513,7 +713,7 @@ public class LegacyArrayLeekValue implements Iterable<Entry<Object, Object>>, Ge
 		var b = dBoxes[i];
 		if (b == null) {
 			b = new Box(ai);
-			b.mValue = dVals[i];
+			b.mValue = cell(i);
 			dVals[i] = null;
 			dBoxes[i] = b;
 		}
@@ -554,7 +754,7 @@ public class LegacyArrayLeekValue implements Iterable<Entry<Object, Object>>, Ge
 		dLen = n + 1;
 		dShape++;
 		if (key >= mIndex) mIndex = key + 1;
-		ai.opsNoCheck(ARRAY_CELL_CREATE_OPERATIONS + (int) Math.sqrt(mSize) / 3);
+		ai.opsNoCheck(createOperations(mSize));
 	}
 
 	/** destroyElement + décrochage de la case i (sans reindex) ; rend sa valeur. */
@@ -604,6 +804,7 @@ public class LegacyArrayLeekValue implements Iterable<Entry<Object, Object>>, Ge
 	}
 
 	private void materializeDense() {
+		realizeAll();
 		var vals = dVals;
 		var boxes = dBoxes;
 		int n = dLen;
@@ -640,6 +841,7 @@ public class LegacyArrayLeekValue implements Iterable<Entry<Object, Object>>, Ge
 	 * (comparateur incohérent) laisse le tableau intact, comme la liste chaînée d'origine.
 	 */
 	private void sortCells(Comparator<Object> c) {
+		realizeAll();
 		if (dBoxes == null) {
 			var sorted = Arrays.copyOf(dVals, dVals.length);
 			Arrays.sort(sorted, 0, dLen, c);
@@ -999,10 +1201,8 @@ public class LegacyArrayLeekValue implements Iterable<Entry<Object, Object>>, Ge
 	}
 
 	private void initTable(AI ai, int capacity) throws LeekRunException {
-		int wanted = Math.max(START_CAPACITY, capacity);
-		ai.opsNoCheck(wanted / 5);
-		// Puissance de 2 : getIndex masque les bits de poids faible
-		this.capacity = Integer.highestOneBit(wanted - 1) << 1;
+		ai.opsNoCheck(initTableOperations(capacity));
+		this.capacity = tableCapacity(capacity);
 		if (dVals == null) mTable = new Element[this.capacity];
 	}
 
@@ -2206,8 +2406,7 @@ public class LegacyArrayLeekValue implements Iterable<Entry<Object, Object>>, Ge
 		addToHashMap(ai, e);
 
 		// System.out.println("ops createElement");
-		int operations = LegacyArrayLeekValue.ARRAY_CELL_CREATE_OPERATIONS + (int) Math.sqrt(mSize) / 3;
-		ai.opsNoCheck(operations);
+		ai.opsNoCheck(createOperations(mSize));
 
 		return e;
 	}

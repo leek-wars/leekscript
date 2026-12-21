@@ -55,6 +55,12 @@ public class TestLegacyArrayDense {
 			alive.add(obj);
 			return super.allocateRAM(obj, ram);
 		}
+
+		@Override
+		public RamUsage transferRAM(RamUsage from, Object obj, int ram) {
+			alive.add(obj); // sous-tableau d'une copie paresseuse v1, réalisé ou lâché
+			return super.transferRAM(from, obj, ram);
+		}
 	}
 
 	/** Une des deux exécutions. */

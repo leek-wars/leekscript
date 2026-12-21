@@ -902,6 +902,28 @@ public abstract class AI {
 		return usage;
 	}
 
+	/** > 0 pendant une copie v1 d'origine (cf LeekOperations.cloneV1) : ses sous-tableaux sont copiés de même. */
+	public int eagerCopies;
+
+	/** Opérations qu'on peut encore compter sans lever TOO_MUCH_OPERATIONS ; 0 avec un pool d'opérations (console). */
+	public long operationsLeft() {
+		return operationsPool != null ? 0 : maxOperations - mOperations;
+	}
+
+	/** RAM qu'on peut encore compter sans que checkRamOverflow agisse. */
+	public long ramLeft() {
+		return ramTracking ? maxRAM - mRAM : Long.MAX_VALUE;
+	}
+
+	/** Une part de la RAM suivie par from passe à un nouveau suivi, celui de obj (mRAM ne change pas). */
+	public RamUsage transferRAM(RamUsage from, Object obj, int ram) {
+		if (!ramTracking) return UNTRACKED;
+		from.remove(ram);
+		var usage = new RamUsage(ram, obj);
+		trackRAM(usage);
+		return usage;
+	}
+
 	public void increaseRAM(RamUsage ram, int value) throws LeekRunException {
 		if (!ramTracking) return;
 		ram.add(value);

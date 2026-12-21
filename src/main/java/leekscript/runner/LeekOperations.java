@@ -61,7 +61,9 @@ public class LeekOperations {
 		if (value instanceof LegacyArrayLeekValue) {
 			if (level == 0) return value;
 			var array = (LegacyArrayLeekValue) value;
-			ai.ops(1 + array.size() * (LegacyArrayLeekValue.ARRAY_CELL_CREATE_OPERATIONS));
+			// v1 : copie profonde paresseuse (hors de ce cadre, que la copie d'origine empile à chaque niveau)
+			if (ai.getVersion() == 1 && ai.eagerCopies == 0) return cloneV1(ai, array, level);
+			ai.ops(LegacyArrayLeekValue.copyOperations(array.size()));
 			return new LegacyArrayLeekValue(ai, array, level);
 		} else if (value instanceof ArrayLeekValue) {
 			if (level == 0) return value;
@@ -108,6 +110,24 @@ public class LeekOperations {
 			return object;
 		}
 		return value;
+	}
+
+	/**
+	 * Copie v1 d'un tableau : paresseuse (mêmes opérations et RAM, sous-tableaux copiés à leur première lecture),
+	 * sinon d'origine jusqu'en bas, sans retenter de copie paresseuse dessous : chaque sous-tableau regèlerait son
+	 * sous-arbre, et un tableau cyclique doit déborder de la pile comme avant. Le chemin d'origine est recopié ici
+	 * plutôt qu'appelé : un cadre de plus par niveau changerait la profondeur où il déborde.
+	 */
+	private static Object cloneV1(AI ai, LegacyArrayLeekValue array, int level) throws LeekRunException {
+		var copy = array.lazyCopy(ai);
+		if (copy != null) return copy;
+		ai.eagerCopies++;
+		try {
+			ai.ops(LegacyArrayLeekValue.copyOperations(array.size()));
+			return new LegacyArrayLeekValue(ai, array, level);
+		} finally {
+			ai.eagerCopies--;
+		}
 	}
 
 	public static boolean equals_equals(AI ai, Object v1, Object v2) throws LeekRunException {
