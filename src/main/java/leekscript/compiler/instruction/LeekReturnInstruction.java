@@ -17,6 +17,7 @@ import leekscript.compiler.bloc.AnonymousFunctionBlock;
 import leekscript.compiler.bloc.MainLeekBlock;
 import leekscript.compiler.bloc.FunctionBlock;
 import leekscript.compiler.bloc.AbstractLeekBlock;
+import leekscript.compiler.bloc.ClassMethodBlock;
 import leekscript.compiler.exceptions.LeekCompilerException;
 import leekscript.compiler.expression.Expression;
 import leekscript.compiler.expression.LeekExpressionException;
@@ -79,6 +80,7 @@ public class LeekReturnInstruction extends LeekInstruction {
 		this.returnType = Type.ANY;
 		this.inference = compiler.getMainBlock().varInference(compiler);
 		this.version = compiler.getVersion();
+		if (compiler.getCurrentFunction() instanceof ClassMethodBlock method) method.setMayHaveReturned();
 		if (expression != null) {
 			expression.analyze(compiler);
 			// @tailrec : marque les appels récursifs atteignables en position terminale.

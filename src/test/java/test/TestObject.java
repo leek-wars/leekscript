@@ -543,23 +543,36 @@ public class TestObject extends TestCommon {
 		code_v2_("class A { x constructor() { x = 1 } } class B extends A { constructor() { var f = function() { super() } f() } } return new B().x").equals("1");
 		code_v2_("class A { x constructor() { x = 1 } } class B extends A { constructor() { var f = function() { super() } f() } } return new B().x").noWarning();
 
-		// Constructeur qui appelle super() (forum 11710) : jusqu'à la v4, le constructeur sans
-		// argument du parent est appelé avant le corps, puis une 2e fois par super().
-		code_v2_4("global s = '' class A { constructor() { s += 'A' } } class B extends A { constructor() { s += 'B' super() } } new B() return s").equals("\"ABA\"");
-		code_v5_("global s = '' class A { constructor() { s += 'A' } } class B extends A { constructor() { s += 'B' super() } } new B() return s").equals("\"BA\"");
-		code_v5_("global s = '' class A { constructor() { s += 'A' } } class B extends A { constructor() { super() s += 'B' } } new B() return s").equals("\"AB\"");
-		code_v5_("global s = '' class A { constructor(x) { s += 'A' + x } } class B extends A { constructor() { s += 'B' super(2) } } new B() return s").equals("\"BA2\"");
-		code_v5_("global s = '' class A { constructor() { s += 'A' } } class B extends A { constructor() { s += 'B' } } new B() return s").equals("\"AB\"");
-		code_v5_("global s = '' class A { constructor() { s += 'A' } } class B extends A { } new B() return s").equals("\"A\"");
-		code_v5_("global s = '' class A { constructor() { s += 'A' } } class B extends A { constructor() { s += 'B' super() } } class C extends B { constructor() { s += 'C' super() } } new C() return s").equals("\"CBA\"");
+		// Constructeur qui appelle super() (forum 11710) : le constructeur sans argument du parent
+		// n'est pas appelé en plus avant le corps.
+		code_v2_("global s = '' class A { constructor() { s += 'A' } } class B extends A { constructor() { s += 'B' super() } } new B() return s").equals("\"BA\"");
+		code_v2_("global s = '' class A { constructor() { s += 'A' } } class B extends A { constructor() { super() s += 'B' } } new B() return s").equals("\"AB\"");
+		code_v2_("global s = '' class A { constructor(x) { s += 'A' + x } } class B extends A { constructor() { s += 'B' super(2) } } new B() return s").equals("\"BA2\"");
+		code_v2_("global s = '' class A { constructor() { s += 'A' } } class B extends A { constructor() { s += 'B' } } new B() return s").equals("\"AB\"");
+		code_v2_("global s = '' class A { constructor() { s += 'A' } } class B extends A { } new B() return s").equals("\"A\"");
+		code_v2_("global s = '' class A { constructor() { s += 'A' } } class B extends A { constructor() { s += 'B' super() } } class C extends B { constructor() { s += 'C' super() } } new C() return s").equals("\"CBA\"");
 		// super() hors du premier niveau du corps (if, boucle) : l'appel implicite reste, le parent
 		// est construit même quand la branche n'est pas prise
-		code_v5_("global s = '' class A { constructor() { s += 'A' } } class B extends A { constructor(x = 1) { if (x > 0) { super() } s += 'B' + x } } new B() new B(0) return s").equals("\"AAB1AB0\"");
-		code_v5_("class A { x = 0 constructor() { x = x + 1 } constructor(a) { x = a } } class B extends A { constructor(c) { if (c) super(5) } } return [new B(true).x, new B(false).x]").equals("[5, 1]");
+		code_v2_("global s = '' class A { constructor() { s += 'A' } } class B extends A { constructor(x = 1) { if (x > 0) { super() } s += 'B' + x } } new B() new B(0) return s").equals("\"AAB1AB0\"");
+		code_v2_("class A { x = 0 constructor() { x = x + 1 } constructor(a) { x = a } } class B extends A { constructor(c) { if (c) super(5) } } return [new B(true).x, new B(false).x]").equals("[5, 1]");
 		// Le champ du parent rempli par la fille avant super() est visible du constructeur parent
-		code_v5_("class Item { string name = 'x' string seen = '' constructor() { seen = name } } class Arme extends Item { constructor(n) { name = n super() } } return new Arme('pistol').seen").equals("\"pistol\"");
+		code_v2_("class Item { string name = 'x' string seen = '' constructor() { seen = name } } class Arme extends Item { constructor(n) { name = n super() } } return new Arme('pistol').seen").equals("\"pistol\"");
 		// super() dans une fonction anonyme du constructeur : l'appel implicite reste
-		code_v5_("global s = '' class A { constructor() { s += 'A' } } class B extends A { constructor() { var f = function() { super() } f() } } new B() return s").equals("\"AA\"");
+		code_v2_("global s = '' class A { constructor() { s += 'A' } } class B extends A { constructor() { var f = function() { super() } f() } } new B() return s").equals("\"AA\"");
+		// super() qui peut ne pas s'exécuter (après un return, dans une expression) : l'appel implicite reste
+		code_v2_("class A { x constructor() { x = 1 } } class B extends A { constructor(c) { if (c) { return null } super() } } return [new B(true).x, new B(false).x]").equals("[1, 1]");
+		code_v2_("class A { x = 0 constructor() { x = 1 } constructor(a) { x = a } } class B extends A { constructor(c) { c && super(5) } } return [new B(true).x, new B(false).x]").equals("[5, 1]");
+		// Un return dans une fonction anonyme ne quitte pas le constructeur
+		code_v2_("global n = 0 class A { constructor() { n++ } } class B extends A { constructor() { var f = function() { return 1 } super() } } new B() return n").equals("1");
+		// super(5) hérité du grand-parent : le constructeur du parent direct s'exécute quand même
+		code_v2_("class A { constructor(x) {} } class M extends A { m constructor() { m = 1 } } class C extends M { constructor() { super(5) } } return new C().m").equals("1");
+		// ... mais un parent direct sans constructeur ne change rien
+		code_v2_("global n = 0 class A { constructor() { n++ } constructor(x) { n++ } } class M extends A { } class C extends M { constructor() { super(5) } } new C() return n").equals("1");
+		// Constructeur sans argument privé jamais appelé : rien à signaler
+		code_v2_("class A { x private constructor() { x = 1 } constructor(a) { x = a } } class B extends A { constructor() { super(5) } } return new B().x").noWarning();
+		// Parent avec valeurs par défaut, et parent direct sans constructeur sans argument
+		code_v2_("global n = 0 class A { constructor(x = 1) { n++ } } class B extends A { constructor() { super(5) } } new B() return n").equals("1");
+		code_v2_("global n = 0 class A { constructor() { n++ } } class M extends A { constructor(x) { super() } } class C extends M { constructor() { super(1) } } new C() return n").equals("1");
 
 		// super(...) hors d'un constructeur : avertissement dans une méthode d'instance (qui
 		// relance toujours le constructeur parent), erreur dans une méthode statique (le Java

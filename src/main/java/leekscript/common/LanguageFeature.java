@@ -73,9 +73,6 @@ public enum LanguageFeature {
 	/** Une variable capturée par une closure et jamais réécrite y est copiée, sans Box (même compte d'opérations). */
 	CAPTURE_BY_VALUE(5),
 
-	/** Un constructeur qui appelle {@code super(...)} n'appelle pas en plus le constructeur sans argument du parent. */
-	EXPLICIT_SUPER_CONSTRUCTOR(5),
-
 	/** {@code &}, {@code ^} et {@code |} passent avant les comparaisons, comme en Rust : {@code a & b == c} vaut {@code (a & b) == c}. */
 	BITWISE_PRECEDENCE(5),
 

@@ -319,6 +319,12 @@ public class ClassDeclarationInstruction extends LeekInstruction implements leek
 		return constructors.containsKey(param_count);
 	}
 
+	/** Constructeur écrit dans cette classe même : ni hérité, ni celui sans argument ajouté par défaut. */
+	public boolean declaresConstructor(int param_count) {
+		var constructor = constructors.get(param_count);
+		return constructor != null && constructor.block != null;
+	}
+
 	public ClassDeclarationMethod getConstructor(int param_count) {
 		// Search existing constructor
 		var constructor = constructors.get(param_count);
@@ -644,12 +650,13 @@ public class ClassDeclarationInstruction extends LeekInstruction implements leek
 				constructor.block.analyze(compiler);
 			}
 		}
-		// Tout constructeur d'une classe fille émet un `super.init()` implicite (cf. codegen),
-		// y compris quand la fille n'en déclare aucun. Si le constructeur sans argument du
-		// parent est privé, cet appel est illégal : `new Fille()` exécutait le constructeur
+		// Un constructeur d'une classe fille émet un `super.init()` implicite (cf. codegen), y compris
+		// quand la fille n'en déclare aucun, sauf s'il appelle lui-même super(...). Si le constructeur
+		// sans argument du parent est privé, cet appel est illégal : `new Fille()` exécutait le constructeur
 		// privé sans un mot, alors que `new Parent()` était bien refusé. Avertissement
 		// hors strict pour ne pas refuser des IA qui compilaient.
-		if (parent != null && !parent.internal) {
+		boolean implicitSuper = constructorsList.isEmpty() || constructorsList.stream().anyMatch(c -> !c.block.hasExplicitSuperCall());
+		if (parent != null && !parent.internal && implicitSuper) {
 			// Lookup NON hérité : le `super.init()` vise l'init du parent direct. Passer par
 			// getConstructor(0), qui remonte la hiérarchie, signalait aussi les classes
 			// intermédiaires qui ne déclarent aucun constructeur — en les nommant à tort, et

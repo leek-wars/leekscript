@@ -5,6 +5,7 @@ import leekscript.compiler.JavaWriter;
 import leekscript.compiler.OpsGroups;
 import leekscript.compiler.Location;
 import leekscript.compiler.WordCompiler;
+import leekscript.compiler.bloc.ClassMethodBlock;
 import leekscript.compiler.bloc.MainLeekBlock;
 import leekscript.compiler.exceptions.LeekCompilerException;
 import leekscript.compiler.expression.Expression;
@@ -199,8 +200,11 @@ public class LeekExpressionInstruction extends LeekInstruction {
 	@Override
 	public void analyze(WordCompiler compiler) throws LeekCompilerException {
 		mExpression.analyze(compiler);
-		// @nodiscard / @pure : warn when the return value of an annotated function is discarded
 		var expr = mExpression.trim();
+		if (expr instanceof LeekFunctionCall fc && compiler.getCurrentBlock() instanceof ClassMethodBlock method) {
+			method.checkExplicitSuperCall(fc);
+		}
+		// @nodiscard / @pure : warn when the return value of an annotated function is discarded
 		if (expr instanceof LeekFunctionCall fc && fc.getResolvedFunction() != null) {
 			var func = fc.getResolvedFunction();
 			if (func.hasAnnotation(Annotation.NODISCARD) || func.hasAnnotation(Annotation.PURE)) {

@@ -19,6 +19,7 @@ import leekscript.compiler.AnalyzeError.AnalyzeErrorLevel;
 import leekscript.compiler.exceptions.LeekCompilerException;
 import leekscript.compiler.expression.Expression;
 import leekscript.compiler.expression.LeekExpressionException;
+import leekscript.compiler.expression.LeekFunctionCall;
 import leekscript.compiler.expression.LeekVariable;
 import leekscript.compiler.expression.ConstantFolder;
 import leekscript.compiler.expression.LeekVariable.VariableType;
@@ -286,6 +287,8 @@ public class ClassMethodBlock extends AbstractLeekBlock implements Annotatable, 
 	@Override
 	public void analyze(WordCompiler compiler) throws LeekCompilerException {
 		resetPurity();
+		explicitSuperCall = false;
+		mayHaveReturned = false;
 		AbstractLeekBlock initialFunction = compiler.getCurrentFunction();
 		compiler.setCurrentFunction(this);
 		compiler.getMainBlock().invalidateFieldNarrowings(); // cf FunctionBlock.analyze
@@ -391,11 +394,35 @@ public class ClassMethodBlock extends AbstractLeekBlock implements Annotatable, 
 		return true;
 	}
 
-	/** Constructeur dont le corps appelle lui-même `super(...)` : pas d'appel implicite au constructeur parent en v5. */
+	/**
+	 * Constructeur qui appelle lui-même, à coup sûr, un constructeur du parent : pas d'appel
+	 * implicite au constructeur sans argument du parent, qui serait exécuté deux fois.
+	 */
 	private boolean explicitSuperCall = false;
+	/** Un `return` a déjà été rencontré dans ce corps : la suite peut ne pas s'exécuter. */
+	private boolean mayHaveReturned = false;
 
-	public void setExplicitSuperCall() {
-		explicitSuperCall = true;
+	/**
+	 * `call` est une instruction du premier niveau de ce corps. Un super(...) dans un if, une boucle,
+	 * une expression ou une fonction anonyme, ou après un return, peut ne pas s'exécuter ; un
+	 * super(...) hérité d'un ancêtre peut sauter le constructeur sans argument d'une classe
+	 * intermédiaire. Dans ces cas l'appel implicite reste : sans lui, elle ne serait pas construite.
+	 */
+	public void checkExplicitSuperCall(LeekFunctionCall call) {
+		if (!isConstructor || mayHaveReturned) return;
+		if (!(call.getCallExpression() instanceof LeekVariable v) || v.getVariableType() != VariableType.SUPER) return;
+		int count = call.getParameterCount();
+		for (var ancestor = clazz.getParent(); ancestor != null && !ancestor.internal; ancestor = ancestor.getParent()) {
+			if (ancestor.declaresConstructor(count)) {
+				explicitSuperCall = true;
+				return;
+			}
+			if (ancestor.declaresConstructor(0)) return;
+		}
+	}
+
+	public void setMayHaveReturned() {
+		mayHaveReturned = true;
 	}
 
 	public boolean hasExplicitSuperCall() {
