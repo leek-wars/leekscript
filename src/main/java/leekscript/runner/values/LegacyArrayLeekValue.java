@@ -495,13 +495,24 @@ public class LegacyArrayLeekValue implements Iterable<Entry<Object, Object>>, Ge
 	/** Change à chaque changement de structure (ajout, retrait, permutation, matérialisation). */
 	private int dShape;
 
+	/*
+	 * cell et setCell sont lus et écrits à chaque accès dense : ils restent sous la taille que le JIT inline partout.
+	 * Tout ce qui est rare (Box d'une case, case virtuelle d'une copie paresseuse) passe par dBoxes != null : un
+	 * tableau qui a des cases virtuelles a toujours un dBoxes, rendu à null quand il n'y en a plus (cf snapGone).
+	 */
 	private Object cell(int i) {
-		if (dBoxes != null) {
-			var b = dBoxes[i];
-			if (b != null) return b.mValue;
-		}
+		if (dBoxes != null) return cellSlow(i);
+		return dVals[i];
+	}
+
+	private Object cellSlow(int i) {
+		var b = dBoxes[i];
+		if (b != null) return b.mValue;
 		var v = dVals[i];
-		return dSnaps != 0 && v instanceof Snap s ? realize(i, s) : v;
+		if (!(v instanceof Snap)) return v;
+		// Tout le niveau d'un coup : le tableau repasse aussitôt par le chemin rapide (ses sous-tableaux restent paresseux)
+		realizeAll();
+		return dVals[i];
 	}
 
 	/*
@@ -518,7 +529,7 @@ public class LegacyArrayLeekValue implements Iterable<Entry<Object, Object>>, Ge
 
 	/**
 	 * Cases encore virtuelles (Snap) : 0 pour tout tableau qui n'est pas né d'un instantané, ou dont tous les
-	 * sous-tableaux ont été lus ou écrasés. Les lectures ne testent leur valeur que tant qu'il en reste.
+	 * sous-tableaux ont été lus ou écrasés. Tant qu'il en reste, dBoxes n'est pas null (cf cell).
 	 */
 	private int dSnaps;
 
@@ -644,6 +655,7 @@ public class LegacyArrayLeekValue implements Iterable<Entry<Object, Object>>, Ge
 			capacity = tableCapacity(n);
 			dVals = vals;
 			for (var v : vals) if (v instanceof Snap) dSnaps++;
+			if (dSnaps > 0) dBoxes = new Box[n]; // les lectures et écritures passent par le chemin lent (cf cell)
 		}
 		dLen = n;
 		mSize = n;
@@ -660,7 +672,7 @@ public class LegacyArrayLeekValue implements Iterable<Entry<Object, Object>>, Ge
 			}
 			var child = new LegacyArrayLeekValue(ai, vals, (int) s.ram, ram);
 			dVals[i] = child;
-			dSnaps--;
+			snapGone();
 			return child;
 		} catch (LeekRunException e) {
 			throw new IllegalStateException(e); // transferRAM ne lève rien
@@ -680,20 +692,33 @@ public class LegacyArrayLeekValue implements Iterable<Entry<Object, Object>>, Ge
 	 * prochain GC, comme celle de la copie d'origine qui ne serait plus référencée.
 	 */
 	private void dropCell(int i) {
-		if (dSnaps != 0 && dVals[i] instanceof Snap s) {
-			dSnaps--;
+		if (dVals[i] instanceof Snap s) {
+			snapGone();
 			ai.transferRAM(ram, new Object(), (int) s.ram);
 		}
+	}
+
+	/** Une case virtuelle de moins ; à la dernière, sans Box de case, les accès reprennent le chemin rapide. */
+	private void snapGone() {
+		if (--dSnaps > 0) return;
+		for (var b : dBoxes) if (b != null) return;
+		dBoxes = null;
 	}
 
 	/** Element.value.set(value) d'une case existante. */
 	private void setCell(int i, Object value) throws LeekRunException {
 		if (dBoxes != null) {
-			var b = dBoxes[i];
-			if (b != null) {
-				b.set(value);
-				return;
-			}
+			setCellSlow(i, value);
+			return;
+		}
+		dVals[i] = Box.setValue(ai, value);
+	}
+
+	private void setCellSlow(int i, Object value) throws LeekRunException {
+		var b = dBoxes[i];
+		if (b != null) {
+			b.set(value);
+			return;
 		}
 		value = Box.setValue(ai, value);
 		dropCell(i);
@@ -710,20 +735,21 @@ public class LegacyArrayLeekValue implements Iterable<Entry<Object, Object>>, Ge
 			}
 		}
 		value = Box.refValue(value);
-		dropCell(i);
+		if (dBoxes != null) dropCell(i);
 		dVals[i] = value;
 	}
 
 	/** La Box de la case, créée à la demande (son opération a été comptée à la création de la case). */
 	private Box boxAt(int i) {
-		if (dBoxes == null) dBoxes = new Box[dVals.length];
-		var b = dBoxes[i];
-		if (b == null) {
-			b = new Box(ai);
-			b.mValue = cell(i);
-			dVals[i] = null;
-			dBoxes[i] = b;
+		if (dBoxes != null) {
+			var b = dBoxes[i];
+			if (b != null) return b;
 		}
+		var b = new Box(ai);
+		b.mValue = cell(i); // réalise une case virtuelle, ce qui peut rendre dBoxes à null
+		if (dBoxes == null) dBoxes = new Box[dVals.length];
+		dVals[i] = null;
+		dBoxes[i] = b;
 		return b;
 	}
 
