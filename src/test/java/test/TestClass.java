@@ -116,6 +116,21 @@ public class TestClass extends TestCommon {
 		code_v4_("global MyClass var1 = new MyClass(); global MyClass var2 = new MyClass(); class MyClass {} return var1 != null && var2 != null").equals("true");
 		// Idem en déclarations séparées avec valeurs ensuite
 		code_v4_("global MyClass a = new MyClass() global MyClass b = new MyClass() class MyClass { public integer x = 7 } return a.x + b.x").equals("14");
+		// Dans un type composé, comme en tête
+		code_v2_("global Array<A> a global Set<A> b global A c class A {} global Array<A> d return [a, b, c, d]").equals("[[], <>, null, []]");
+		code_v2_("global Map<string, A> a global Map<A, integer> b global Array<Array<A>> c class A {} return [a, b, c]").equals("[[:], [:], []]");
+		code_v2_("global Function<A => integer> a global Function<integer, A => A> b global Function< => A> c class A {} return [a, b, c]").equals("[null, null, null]");
+		code_v2_("global A? a global A? b global A | null c global integer | A d class A {} return [a, b, c, d]").equals("[null, null, null, null]");
+		code_v2_("global Array<A> a = [new A()] class A { x = 7 } return a[0].x").equals("7");
+		// Dans la valeur d'une globale
+		code_v2_("global a = [] as Array<A> class A {} return a").equals("[]");
+		code_v2_("global f = (A a, Array<A> b) => a.x class A { x = 7 } return f(new A(), [])").equals("7");
+		code_v5("global Array<Color> a global Color? b global Color? c enum Color { RED, BLUE } return [a, b, c]").equals("[[], null, null]");
+		// Un nom inconnu reste une erreur
+		code_v2_("global integer | Unknown a class A {} return a").error(Error.TYPE_EXPECTED);
+		code_v2_("global a = [] as Unknown class A {} return a").error(Error.TYPE_EXPECTED);
+		// `class` suivi d'un nom à la ligne ne définit pas de classe
+		code_v2_("global a = 1 global b = 2 class A { m() { var c = this.class b = 3 return c } } return a + b").equals("3");
 	}
 
 	@Test

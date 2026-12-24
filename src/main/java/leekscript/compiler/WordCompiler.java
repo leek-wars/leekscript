@@ -96,6 +96,8 @@ public class WordCompiler {
 	private final ArrayList<PureCall> mDeferredPureCalls = new ArrayList<>();
 	private record PureCall(FunctionBlock callee, Location location) {}
 	private int mLine;
+	// Classes du fichier, même définies plus loin. Première passe seulement, null sinon (cf eatPrimaryType)
+	private Set<String> mFileClasses = null;
 	private AIFile mAI = null;
 	private final int version;
 	// Version du lexer, celle du fichier pour un include
@@ -314,15 +316,13 @@ public class WordCompiler {
 			parse();
 			mTokens.reset();
 
-			// Pré-collecte des noms de classes : au firstPass, une classe définie
-			// plus loin n'est pas encore enregistrée via defineClass, donc eatType
-			// ne peut pas la résoudre dans une déclaration `global MaClasse v`. On
-			// récupère ces noms ici pour distinguer `global <Type> <nom>` de
-			// `global <nom>` (deux instructions accolées).
-			Set<String> classNames = new HashSet<>();
+			// Pré-collecte des noms de classes : distingue `global <Type> <nom>` de
+			// `global <nom>` (deux instructions accolées)
+			mFileClasses = new HashSet<>();
 			while (mTokens.hasMoreTokens()) {
-				if (isClassKeyword(mTokens.get().getType()) && mTokens.get(1).getType() == TokenType.STRING) {
-					classNames.add(mTokens.get(1).getWord());
+				if (isClassKeyword(mTokens.get().getType()) && mTokens.get(1).getType() == TokenType.STRING
+						&& isClassHeaderNext(mTokens.get(2))) {
+					mFileClasses.add(mTokens.get(1).getWord());
 				}
 				mTokens.skip();
 			}
@@ -362,16 +362,6 @@ public class WordCompiler {
 					mPendingExport = false;
 					mTokens.skip();
 					eatType(true, false);
-					// Type-classe défini plus loin : eatType ne l'a pas résolu (pas
-					// encore enregistré) ni consommé. Si le token courant est un nom de
-					// classe connu suivi d'un autre identifiant (le vrai nom), c'est le
-					// type : on le saute pour ne pas le prendre pour le nom de la
-					// globale (sinon deux globales du même type -> faux doublon).
-					if (mTokens.get().getType() == TokenType.STRING
-							&& classNames.contains(mTokens.get().getWord())
-							&& mTokens.get(1).getType() == TokenType.STRING) {
-						mTokens.skip();
-					}
 					var global = mTokens.eat();
 					// System.out.println("global = " + global.getWord() + " " + global.getLine());
 					if (!isGlobalAvailable(global) || mMain.hasDeclaredGlobal(global.getWord()) || !declareTopLevel(global)) {
@@ -569,6 +559,8 @@ public class WordCompiler {
 		} catch (IndexOutOfBoundsException e) {
 			e.printStackTrace(System.out);
 			addError(new AnalyzeError(mTokens.get(), AnalyzeErrorLevel.ERROR, Error.END_OF_SCRIPT_UNEXPECTED));
+		} finally {
+			mFileClasses = null;
 		}
 	}
 
@@ -1423,7 +1415,8 @@ public class WordCompiler {
 			if (mTokens.get().getType() == TokenType.OPERATOR && mTokens.get().getWord().equals("<")) {
 				functionType = new LeekParameterType(token, mTokens.eat());
 
-				var value = eatType(false, false);
+				// Pas d'argument (`Function< => integer>`) ou un nom, qui est forcément un type
+				var value = eatType(false, mTokens.get().getType() == TokenType.STRING);
 				var function = new FunctionType(Type.ANY);
 				if (value != null) function.add_argument(value.getType(), false);
 
@@ -1468,6 +1461,13 @@ public class WordCompiler {
 			// Une enum type par ses valeurs (integer ou string) et garde son nom pour les contrôles
 			if (clazz.isEnum()) return new LeekType(mTokens.eat(), clazz);
 			return new LeekType(mTokens.eat(), clazz.getType());
+		}
+
+		// Première passe : une classe définie plus loin, ou dans un include pas encore lu, n'est pas
+		// enregistrée. Là où un type est obligatoire, tout nom passe : la seconde passe, qui les
+		// connaît toutes, relit le type et signale un nom inconnu.
+		if (mFileClasses != null && ttype == TokenType.STRING && (mandatory || mFileClasses.contains(word))) {
+			return new LeekType(mTokens.eat(), Type.ANY);
 		}
 
 		if (mandatory) {
@@ -2304,6 +2304,13 @@ public class WordCompiler {
 	/** `class`, ou `enum` à partir de la v5 : une déclaration de classe, enregistrée à la première passe. */
 	private boolean isClassKeyword(TokenType type) {
 		return type == TokenType.CLASS || type == TokenType.ENUM && LanguageFeature.ENUMS.enabledIn(getVersion());
+	}
+
+	// Après `class <nom>` : le corps, le parent ou les paramètres de type. Sinon ce n'est pas une
+	// définition : `this.class` suivi d'un nom à la ligne (`b = 3`)
+	private boolean isClassHeaderNext(Token next) {
+		return next.getType() == TokenType.ACCOLADE_LEFT || next.getType() == TokenType.EXTENDS
+			|| next.getWord().equals("<") && LanguageFeature.GENERICS.enabledIn(getVersion());
 	}
 
 	private static boolean isEnumConstantEnd(Token name, Token next) {

@@ -131,6 +131,14 @@ public class TestIncludeCache {
 		assertEquals("[\"a\"b\", [1, 2.5, 3], true, [1, 2.5]]", run(main));
 	}
 
+	/** Une globale d'un include typée par une classe du fichier principal, définie après l'include. */
+	@Test
+	public void includedGlobalTypedByLaterClass() throws Exception {
+		write("lib.leek", "global Array<Entity> list;");
+		String main = writeMain("include('lib');\nglobal Set<Entity> set;\nclass Entity {}\nreturn [list, set];");
+		assertEquals("[[], <>]", run(main));
+	}
+
 	@Test
 	public void colorConstantDeclaredInInclude() throws Exception {
 		// Avant la v5, COLOR_BLACK n'est pas une constante : la globale d'un include garde sa valeur
